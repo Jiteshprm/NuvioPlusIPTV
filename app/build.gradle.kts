@@ -453,6 +453,19 @@ if (livetvIsTestBuild) {
     android.sourceSets.getByName("release").res.srcDir("src/livetvTest/res")
 }
 
+// -PnuvioAbis=armeabi-v7a (or a comma list, e.g. armeabi-v7a,arm64-v8a): only those processors'
+// native code, for a smaller, quicker build to sideload on one box. Without it, nothing changes.
+val nuvioAbis = (findProperty("nuvioAbis") as String?)?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+if (nuvioAbis.isNotEmpty()) {
+    if (android.splits.abi.isEnable) {
+        android.splits.abi.reset()
+        android.splits.abi.include(*nuvioAbis.toTypedArray())
+    } else {
+        android.defaultConfig.ndk.abiFilters.clear()
+        android.defaultConfig.ndk.abiFilters.addAll(nuvioAbis)
+    }
+}
+
 androidComponents {
     onVariants(selector().withBuildType("debug")) { variant ->
         val isPlaystore = variant.productFlavors.any { it.second == "playstore" }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Live TV fork: test builds' launcher name, so the launcher can tell them from the real app.
+     One per language the real app's name has, or that language's "Nuvio + IPTV" would win. -->
+<resources>
+    <string name="app_name">Nuvio + IPTV Test</string>
+</resources>
