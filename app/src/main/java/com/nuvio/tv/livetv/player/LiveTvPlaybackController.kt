@@ -603,6 +603,8 @@ class LiveTvPlaybackController @Inject constructor(
     /** Lets go of the provider connection, so a recording of this channel can use it. */
     suspend fun handOverForRecording() {
         val p = _player ?: return
+        // The recording takes this connection over (and counts it from now on).
+        com.nuvio.tv.livetv.data.ProviderConnections.release(com.nuvio.tv.livetv.data.ProviderConnections.PLAYER)
         pendingProviderTune?.cancel()
         if (fastLive != null || _shiftStartedAt.value != null) stopShift()
         reconnectJob?.cancel()
@@ -737,6 +739,8 @@ class LiveTvPlaybackController @Inject constructor(
     /** Plays [playlist] (a recording that's still being made), a few seconds behind live. */
     fun playFromRecording(playlist: java.io.File, fromStart: Boolean = false) {
         val p = _player ?: return
+        // Watching from the recording: its connection is the recording's, not the player's.
+        com.nuvio.tv.livetv.data.ProviderConnections.release(com.nuvio.tv.livetv.data.ProviderConnections.PLAYER)
         _recordingPlayback.value = playlist
         shiftJob?.cancel()
         if (appInBackground) {
@@ -1145,6 +1149,10 @@ class LiveTvPlaybackController @Inject constructor(
     ) {
         releaseNow()
         releaseJob?.cancel()
+        // The pane's provider connection is the player's now (the pane let go of its count).
+        if (!resolved.url.startsWith("file:") && !resolved.url.contains("127.0.0.1"))
+            com.nuvio.tv.livetv.data.ProviderConnections.hold(com.nuvio.tv.livetv.data.ProviderConnections.PLAYER, source.sourceId,
+                { context.getString(com.nuvio.tv.R.string.iptv_connections_watching, source.name) })
         _player = p
         currentChannel = source.copy(headers = resolved.headers)
         currentUrl = resolved.url
@@ -1224,6 +1232,21 @@ class LiveTvPlaybackController @Inject constructor(
         sourceLater: Boolean = false,
         startFullscreen: Boolean = false,
     ) {
+        // A provider connection for this channel. Refused (and what's on carries on) when the
+        // provider's connections are all in use on this TV, by recordings or Multiview, rather
+        // than opening one more and having the provider cut one of the others off.
+        val local = sourceLater || overrideUrl?.startsWith("file:") == true || overrideUrl?.contains("127.0.0.1") == true
+        if (local) com.nuvio.tv.livetv.data.ProviderConnections.release(com.nuvio.tv.livetv.data.ProviderConnections.PLAYER)
+        else {
+            val denied = com.nuvio.tv.livetv.data.ProviderConnections.tryHold(
+                com.nuvio.tv.livetv.data.ProviderConnections.PLAYER, channel.sourceId
+            ) { context.getString(com.nuvio.tv.R.string.iptv_connections_watching, channel.name) }
+            if (denied != null) {
+                com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Connections: not opening ${channel.name} (${denied.inUse} of ${denied.max} in use on ${denied.providerName})")
+                com.nuvio.tv.livetv.record.LiveTvNotice.show(com.nuvio.tv.livetv.data.ProviderConnections.message(context, denied))
+                return
+            }
+        }
         pendingProviderTune?.cancel()
         pendingProviderTune = null
         if (catchupTitle == null && !sourceLater && (currentChannel?.key != channel.key ||
@@ -1705,6 +1728,7 @@ class LiveTvPlaybackController @Inject constructor(
     }
 
     fun stop() {
+        com.nuvio.tv.livetv.data.ProviderConnections.release(com.nuvio.tv.livetv.data.ProviderConnections.PLAYER)
         retireDirectResponse()
         pendingProviderTune?.cancel()
         pendingProviderTune = null

@@ -229,6 +229,11 @@ class LiveTvSettingsViewModel @Inject constructor(
     }
     fun movePlaylist(id: String, delta: Int) = viewModelScope.launch { repository.movePlaylist(id, delta) }
     fun setPlaylistGuideShift(id: String, minutes: Int) = viewModelScope.launch { repository.setPlaylistGuideShift(id, minutes) }
+
+    /** How many connections this playlist's provider allows at once (0: not set). */
+    fun setPlaylistMaxConnections(id: String, max: Int) = viewModelScope.launch {
+        prefs.updatePlaylists { list -> list.map { if (it.id == id) it.copy(maxConnections = max.coerceAtLeast(0)) else it } }
+    }
     fun setPlaylistCatchupShift(id: String, minutes: Int) = viewModelScope.launch { repository.setPlaylistCatchupShift(id, minutes) }
     fun setEpgShift(id: String, minutes: Int) = viewModelScope.launch { repository.setEpgShift(id, minutes) }
 

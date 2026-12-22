@@ -216,6 +216,8 @@ class LiveTvPlayerHooks @Inject constructor(
             }
         }
         scope.launch { prefs.userState.collect { playback.channelAudio = it.channelAudio; playback.channelCaptions = it.channelCaptions } }
+        // Connection limits per provider (also started by the recorder; whichever comes first).
+        com.nuvio.tv.livetv.data.ProviderConnections.follow(prefs, scope)
         scope.launch {
             prefs.settings.collect {
                 playback.autoReconnect = it.autoReconnect

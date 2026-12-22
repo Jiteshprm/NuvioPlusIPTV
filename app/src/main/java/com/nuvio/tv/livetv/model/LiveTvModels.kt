@@ -122,7 +122,12 @@ data class PlaylistSource(
     /** Ordered alternate addresses for this same Xtream login. */
     val xtreamBackupHosts: List<String> = emptyList(),
     /** Import live channels and listings for Sports Hub, but omit them from normal Live TV. */
-    val sportsOnly: Boolean = false
+    val sportsOnly: Boolean = false,
+    /**
+     * How many connections the provider allows at once, set by hand (0: not set, no limit
+     * checked). For providers that don't report it; an Xtream login's own number is used instead.
+     */
+    val maxConnections: Int = 0
 ) {
     /** The user agent requests for this playlist go out with ("" = the app default). */
     val effectiveUserAgent: String get() = userAgent.ifBlank { fallbackUserAgent }
@@ -808,6 +813,11 @@ data class LiveTvSettings(
     val timeshiftMinutes: Int = 10,
     /** Rewind anytime: a rolling buffer of the channel you watch full screen (not only after pausing). */
     val rewindAlways: Boolean = false,
+    /**
+     * Count the connections this TV uses on each provider and refuse a new one once the
+     * provider's limit is reached. Off by default: off, nothing is refused (as before).
+     */
+    val limitProviderConnections: Boolean = false,
     /** Turn closed captions on automatically when a channel has them. */
     val captionsByDefault: Boolean = false,
     val subtitleAppearance: LiveSubtitleAppearance = LiveSubtitleAppearance(),

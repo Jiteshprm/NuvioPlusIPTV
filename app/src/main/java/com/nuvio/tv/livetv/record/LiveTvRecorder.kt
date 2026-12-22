@@ -126,6 +126,8 @@ class LiveTvRecorder @Inject constructor(
 
     init {
         NetworkFolderStore.init(context)
+        // Connection limits per provider (also started by the player; whichever comes first).
+        com.nuvio.tv.livetv.data.ProviderConnections.follow(prefs, scope)
         // The network folder follows Live TV sync (set up once, every TV and phone gets it).
         NetworkFolderStore.bindSync(context, prefs, scope)
         scope.launch {
@@ -334,6 +336,20 @@ class LiveTvRecorder @Inject constructor(
             runCatching { onFinished(failed) }
             return failed
         }
+        // A provider connection for this recording: refused when the provider's connections are
+        // all in use on this TV (what's playing, other recordings, Multiview). Recording the
+        // channel being watched takes the player's connection over (released before this).
+        com.nuvio.tv.livetv.data.ProviderConnections.tryHold(
+            com.nuvio.tv.livetv.data.ProviderConnections.recordingToken(id), channel.sourceId
+        ) { context.getString(R.string.iptv_connections_recording, title) }?.let { denied ->
+            val problem = com.nuvio.tv.livetv.data.ProviderConnections.message(context, denied)
+            val failed = rec.copy(status = RecordingStatus.FAILED, endedAtMs = now, problem = problem)
+            save(failed); update(failed)
+            LiveTvNotice.show(context.getString(R.string.iptv_guide_recording_start_failed, title, problem))
+            com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Connections: not recording \"$title\" (${denied.inUse} of ${denied.max} in use on ${denied.providerName})")
+            runCatching { onFinished(failed) }
+            return failed
+        }
         save(rec)
         update(rec)
         LiveTvRecordingService.start(context)
@@ -351,6 +367,8 @@ class LiveTvRecorder @Inject constructor(
                 record(rec, addonLink?.url ?: url, addonLink?.headers ?: channel.headers, finite, fallbacks, onFinished, channel.sourceId, resumeFrom, expectedSec,
                     stalkerStream?.let { ref -> { stalker.prepare(channel.sourceId, ref) } })
             } finally {
+                // Also when it was stopped before it ever connected (record() never ran).
+                com.nuvio.tv.livetv.data.ProviderConnections.release(com.nuvio.tv.livetv.data.ProviderConnections.recordingToken(id))
                 catchupSources.remove(id)
                 // Its last pieces are joined (and go across) now, and the file gets its name.
                 recordingFiles.track(dir)
@@ -409,6 +427,7 @@ class LiveTvRecorder @Inject constructor(
         )
         forced += id
         stopReasons.remove(id)
+        com.nuvio.tv.livetv.data.ProviderConnections.release(com.nuvio.tv.livetv.data.ProviderConnections.recordingToken(id))
         save(done); update(done)
         optimizationWorker.request(done)
         recordingFiles.track(dir)
@@ -1046,6 +1065,9 @@ class LiveTvRecorder @Inject constructor(
             problemCode = RecordingProblemCode.fromText(e.message)
         } finally {
             policy?.retire()
+            // Its connection is closed: free for the next channel (before the playlist is marked
+            // ended, which is what moves someone watching it back to live).
+            com.nuvio.tv.livetv.data.ProviderConnections.release(com.nuvio.tv.livetv.data.ProviderConnections.recordingToken(start.id))
             run {
                 // Already ended by [forceFinish] (and maybe deleted since): nothing more to do.
                 if (forced.remove(rec.id)) {
