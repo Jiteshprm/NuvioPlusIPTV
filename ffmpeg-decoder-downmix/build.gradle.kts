@@ -25,6 +25,9 @@ android {
     ndkVersion = "29.0.14206865"
 
     defaultConfig {
+        // -PnuvioAbis=armeabi-v7a (or a comma list): native code for those processors only.
+        (findProperty("nuvioAbis") as String?)?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
+            ?.takeIf { it.isNotEmpty() }?.let { ndk.abiFilters.addAll(it) }
         minSdk = 24
 
         externalNativeBuild {
