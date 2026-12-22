@@ -77,6 +77,7 @@ import com.nuvio.tv.livetv.model.ChannelSort
 import com.nuvio.tv.livetv.model.EpgSource
 import com.nuvio.tv.livetv.model.LiveSubtitleAppearance
 import com.nuvio.tv.livetv.model.LiveTvSettings
+import com.nuvio.tv.livetv.model.rewindAnytimeOn
 import com.nuvio.tv.livetv.model.PlaylistSource
 import com.nuvio.tv.livetv.model.completePlaylistAddress
 import com.nuvio.tv.livetv.model.playlistAddressPrefix
@@ -241,6 +242,7 @@ private sealed interface LiveDialog {
     data class XtreamLineup(val source: PlaylistSource) : LiveDialog
     data class PlaylistProfiles(val playlistId: String) : LiveDialog
     data class PlaylistCatchupShift(val source: PlaylistSource) : LiveDialog
+    data class PlaylistMaxConnections(val source: PlaylistSource) : LiveDialog
     data class EpgSourceShift(val source: EpgSource) : LiveDialog
     data object ClockMode : LiveDialog
     data object FrameRate : LiveDialog
@@ -400,6 +402,8 @@ internal fun LiveTvSettingsContent(
     val user by viewModel.userState.collectAsStateWithLifecycle()
     val status by viewModel.status.collectAsStateWithLifecycle()
     val accounts by viewModel.accounts.collectAsStateWithLifecycle()
+    // Connections in use on this TV change as channels, recordings and Multiview panes open.
+    val connectionsVersion by com.nuvio.tv.livetv.data.ProviderConnections.version.collectAsState()
     val profiles by viewModel.profiles.collectAsStateWithLifecycle()
     val hiddenPlaylistsByProfile by viewModel.hiddenPlaylistsByProfile.collectAsStateWithLifecycle()
     var dialog by remember { mutableStateOf<LiveDialog?>(null) }
@@ -1847,6 +1851,28 @@ internal fun LiveTvSettingsContent(
                             onClick = { pickingNetworkSpace = true }
                         )
                     }
+                    // Recording the channel you're watching on the same connection: it rides on the
+                    // Rewind Anytime buffer, so it's greyed out (saying why, and where to turn that
+                    // on) until Rewind Anytime is on.
+                    val rewindOn = s.rewindAnytimeOn
+                    SettingsToggleRow(
+                        context.getString(R.string.iptv_settings_record_share_connection),
+                        context.getString(
+                            if (rewindOn) R.string.iptv_settings_record_share_connection_desc
+                            else R.string.iptv_settings_record_share_connection_needs_rewind
+                        ),
+                        rewindOn && s.recordShareConnection,
+                        { update { it.copy(recordShareConnection = !it.recordShareConnection) } },
+                        enabled = rewindOn,
+                        expandSubtitleOnFocus = true
+                    )
+                    SettingsToggleRow(
+                        context.getString(R.string.iptv_settings_limit_provider_connections),
+                        context.getString(R.string.iptv_settings_limit_provider_connections_desc),
+                        s.limitProviderConnections,
+                        { update { it.copy(limitProviderConnections = !it.limitProviderConnections) } },
+                        expandSubtitleOnFocus = true
+                    )
                     SettingsToggleRow(
                         context.getString(R.string.iptv_settings_skip_commercials),
                         context.getString(R.string.iptv_settings_skip_commercials_summary),
@@ -2220,6 +2246,19 @@ internal fun LiveTvSettingsContent(
             },
             actions = listOfNotNull(
                 context.getString(R.string.iptv_settings_edit) to { withLogins { dialog = LiveDialog.EditPlaylist(d.source) } },
+                // Connections: the provider's own limit when its Xtream login reports one (shown
+                // only), otherwise how many it allows, set here. This TV opens no more than that.
+                run {
+                    connectionsVersion // read so the count below stays current
+                    val used = com.nuvio.tv.livetv.data.ProviderConnections.inUse(d.source.id)
+                    val reported = accounts[d.source.id]?.maxConnections?.takeIf { it > 0 }
+                    if (reported != null) {
+                        context.getString(R.string.iptv_settings_connections_from_provider, reported, used) to { }
+                    } else {
+                        (if (d.source.maxConnections > 0) context.getString(R.string.iptv_settings_connections_set, d.source.maxConnections, used)
+                        else context.getString(R.string.iptv_settings_connections_not_set)) to { dialog = LiveDialog.PlaylistMaxConnections(d.source) }
+                    }
+                }.takeIf { !d.source.isAddon },
                 if (d.source.isXtream) context.getString(
                     if (d.source.lineupM3uUrl.isNullOrBlank()) R.string.iptv_settings_xtream_lineup_provider else R.string.iptv_settings_xtream_lineup_m3u
                 ) to { withLogins { dialog = LiveDialog.XtreamLineup(d.source) } } else null,
@@ -2641,6 +2680,19 @@ internal fun LiveTvSettingsContent(
             options = EPG_OFFSETS.map { SettingsPickerOption(it, offsetLabel(context, it)) },
             selectedValue = d.source.guideShiftMinutes,
             onOptionSelected = { v -> viewModel.setPlaylistGuideShift(d.source.id, v); close() },
+            onDismiss = close
+        )
+        is LiveDialog.PlaylistMaxConnections -> SettingsSingleChoiceDialog(
+            title = context.getString(
+                R.string.iptv_settings_connections_title,
+                if (d.source.maxConnections > 0) d.source.maxConnections.toString() else context.getString(R.string.iptv_settings_connections_option_not_set)
+            ),
+            subtitle = context.getString(R.string.iptv_settings_connections_subtitle),
+            options = (0..10).map { n ->
+                SettingsPickerOption(n, if (n == 0) context.getString(R.string.iptv_settings_connections_option_not_set) else n.toString())
+            },
+            selectedValue = d.source.maxConnections.coerceIn(0, 10),
+            onOptionSelected = { v -> viewModel.setPlaylistMaxConnections(d.source.id, v); close() },
             onDismiss = close
         )
         is LiveDialog.EpgSourceShift -> SettingsSingleChoiceDialog(

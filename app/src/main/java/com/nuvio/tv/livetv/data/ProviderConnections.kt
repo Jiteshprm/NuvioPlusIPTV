@@ -1,0 +1,181 @@
+package com.nuvio.tv.livetv.data
+
+import android.content.Context
+import com.nuvio.tv.R
+import com.nuvio.tv.livetv.model.PlaylistAccount
+import com.nuvio.tv.livetv.model.PlaylistSource
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Counts the provider connections this TV is using right now (the channel playing, each
+ * recording, each Multiview pane), per provider account, and refuses a new one once the
+ * account's limit is reached, instead of letting the provider cut one of the others off.
+ *
+ *  - Playlists that are the same login (one imported as Xtream and as M3U, say) share one count.
+ *  - The limit is the provider's own (Xtream `max_connections`) when it reports one, otherwise
+ *    the number set on the playlist ([PlaylistSource.maxConnections]). No limit known: no check.
+ *  - Each user of a connection holds it under a token. Holding again with the same token (a
+ *    channel change, a reconnect) moves it rather than counting it twice.
+ *  - A use can ride on another's connection ([Use.sharesWith]: a recording fed from the player's
+ *    buffer). It counts as one with it, except for the one it shares with: if the player moves to
+ *    another channel, the recording will need a connection of its own.
+ *  - Only this TV's connections are counted: other devices on the same account aren't seen.
+ *  - Nothing is refused unless [enforce] is on (Settings → Live TV → Recordings, off by default):
+ *    off, connections are still counted (for the providers menu) but everything opens as before.
+ */
+object ProviderConnections {
+
+    /** A connection in use: which playlist, and what for ("Watching BBC One", worked out only when shown). */
+    class Use(val sourceId: String, val label: () -> String, val sharesWith: String? = null)
+
+    /** [fromProvider]: the provider reported it (Xtream); otherwise set by hand on the playlist. */
+    data class Limit(val max: Int, val fromProvider: Boolean)
+
+    /** Why a new connection was refused. */
+    data class Denied(val providerName: String, val inUse: Int, val max: Int, val uses: List<String>)
+
+    private val uses = LinkedHashMap<String, Use>()
+    /** Playlist id → the account it belongs to (playlists with the same login share one). */
+    @Volatile private var accountOf: Map<String, Any> = emptyMap()
+    @Volatile private var limits: Map<Any, Limit> = emptyMap()
+    @Volatile private var names: Map<Any, String> = emptyMap()
+
+    private val _version = MutableStateFlow(0L)
+    /** Changes whenever a connection is held or let go, or the limits change (for screens showing counts). */
+    val version: StateFlow<Long> = _version.asStateFlow()
+
+    private val following = AtomicBoolean(false)
+
+    /** Settings: refuse new connections at the limit. Off: count only, refuse nothing. */
+    @Volatile var enforce: Boolean = false
+        set(value) { if (field != value) { field = value; _version.value++ } }
+
+    /** Keeps the playlists and their limits up to date (once per process; later calls do nothing). */
+    fun follow(prefs: LiveTvPreferences, scope: CoroutineScope) {
+        if (!following.compareAndSet(false, true)) return
+        scope.launch {
+            combine(prefs.playlists, prefs.playlistAccounts) { p, a -> p to a }.collect { (p, a) -> configure(p, a) }
+        }
+        scope.launch { prefs.settings.collect { enforce = it.limitProviderConnections } }
+    }
+
+    /** Works out which playlists share an account, and each account's limit. */
+    @Synchronized
+    fun configure(playlists: List<PlaylistSource>, accounts: Map<String, PlaylistAccount>) {
+        val owner = HashMap<String, Any>()
+        val limit = HashMap<Any, Limit>()
+        val name = HashMap<Any, String>()
+        for (p in playlists) {
+            val key: Any = p.playlistAccountKey() ?: "source:${p.id}"
+            owner[p.id] = key
+            name.putIfAbsent(key, p.name)
+            val reported = accounts[p.id]?.maxConnections?.takeIf { it > 0 }
+            val candidate = when {
+                reported != null -> Limit(reported, fromProvider = true)
+                p.maxConnections > 0 -> Limit(p.maxConnections, fromProvider = false)
+                else -> null
+            } ?: continue
+            val current = limit[key]
+            // The provider's own number wins over a hand-set one; otherwise the lowest.
+            limit[key] = when {
+                current == null -> candidate
+                current.fromProvider != candidate.fromProvider -> if (candidate.fromProvider) candidate else current
+                else -> if (candidate.max < current.max) candidate else current
+            }
+        }
+        accountOf = owner
+        limits = limit
+        names = name
+        _version.value++
+    }
+
+    private fun accountKey(sourceId: String): Any = accountOf[sourceId] ?: "source:$sourceId"
+
+    /** The limit for [sourceId]'s account, or null when none is known. */
+    fun limitFor(sourceId: String?): Limit? = sourceId?.let { limits[accountKey(it)] }
+
+    /** How many connections this TV is using on [sourceId]'s account. */
+    @Synchronized
+    fun inUse(sourceId: String?): Int {
+        val key = sourceId?.let(::accountKey) ?: return 0
+        return uses.values.count { accountKey(it.sourceId) == key && !(it.sharesWith != null && uses.containsKey(it.sharesWith)) }
+    }
+
+    /**
+     * Would [token] be allowed a connection on [sourceId] (not counting what [token] already holds)?
+     * Null when yes.
+     */
+    @Synchronized
+    fun check(token: String, sourceId: String?): Denied? {
+        if (sourceId == null || !enforce) return null
+        val key = accountKey(sourceId)
+        val limit = limits[key] ?: return null
+        val others = uses.filter { (t, u) ->
+            t != token && accountKey(u.sourceId) == key &&
+                // Riding on another's connection: one with it, unless that's the one asking.
+                !(u.sharesWith != null && u.sharesWith != token && uses.containsKey(u.sharesWith))
+        }
+        if (others.size < limit.max) return null
+        return Denied(names[key] ?: sourceId, others.size, limit.max, others.values.map { runCatching { it.label() }.getOrDefault("") })
+    }
+
+    /**
+     * Holds a connection for [token] on [sourceId], or says why not (and holds nothing new: what
+     * [token] held before is kept). A null [sourceId] (a local file, nothing from a provider)
+     * just lets go.
+     */
+    @Synchronized
+    fun tryHold(token: String, sourceId: String?, label: () -> String): Denied? {
+        if (sourceId == null) { release(token); return null }
+        check(token, sourceId)?.let { return it }
+        uses[token] = Use(sourceId, label)
+        _version.value++
+        return null
+    }
+
+    /** Holds without checking (a connection that is already open, kept for the count). */
+    @Synchronized
+    fun hold(token: String, sourceId: String?, label: () -> String, sharesWith: String? = null) {
+        if (sourceId == null) { release(token); return }
+        uses[token] = Use(sourceId, label, sharesWith)
+        _version.value++
+    }
+
+    @Synchronized
+    fun release(token: String) {
+        if (uses.remove(token) != null) _version.value++
+    }
+
+    /** "No free connection on X: 2 of 2 in use (Watching A, Recording B)." */
+    fun message(context: Context, denied: Denied): String =
+        context.getString(R.string.iptv_connections_exhausted, *messageArgs(denied))
+
+    /** What fills in [R.string.iptv_connections_exhausted]: provider, in use, allowed, what's using them. */
+    internal fun messageArgs(denied: Denied): Array<Any> = arrayOf(
+        denied.providerName, denied.inUse, denied.max,
+        denied.uses.filter { it.isNotBlank() }.joinToString(", ").ifBlank { "—" }
+    )
+
+    /** Tests only: forget every connection, limit and setting (this is one object per process). */
+    @androidx.annotation.VisibleForTesting
+    @Synchronized
+    internal fun resetForTests() {
+        uses.clear()
+        accountOf = emptyMap()
+        limits = emptyMap()
+        names = emptyMap()
+        enforce = false
+        _version.value++
+    }
+
+    /** Token for the full-screen / preview player (one per app). */
+    const val PLAYER = "player"
+    fun recordingToken(id: String) = "rec:$id"
+    fun multiviewToken(pane: Any) = "mv:${System.identityHashCode(pane)}"
+}

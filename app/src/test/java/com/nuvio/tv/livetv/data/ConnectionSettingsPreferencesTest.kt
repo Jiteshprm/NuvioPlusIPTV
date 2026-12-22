@@ -1,0 +1,118 @@
+package com.nuvio.tv.livetv.data
+
+import android.content.Context
+import com.nuvio.tv.core.profile.ProfileManager
+import com.nuvio.tv.domain.model.UserProfile
+import com.nuvio.tv.livetv.model.PlaylistSource
+import com.nuvio.vpn.android.VpnBackup
+import io.mockk.Runs
+import io.mockk.every
+import io.mockk.just
+import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runTest
+import org.json.JSONArray
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+
+/**
+ * The two Recordings-tab options and the per-playlist connection count are saved, start off,
+ * and leave saved data exactly as upstream writes it while they're unused.
+ */
+class ConnectionSettingsPreferencesTest {
+    private lateinit var tempDir: File
+    private lateinit var preferences: LiveTvPreferences
+    private val source = PlaylistSource("plain", "Plain", "https://fixture.invalid/plain.m3u")
+
+    @Before fun setUp() {
+        tempDir = Files.createTempDirectory("live_tv_connection_prefs_test").toFile()
+        val context = mockk<Context>(relaxed = true) {
+            every { applicationContext } returns this
+            every { filesDir } returns tempDir
+        }
+        val profileManager = mockk<ProfileManager> {
+            every { activeProfileId } returns MutableStateFlow(1)
+            every { profiles } returns MutableStateFlow(listOf(UserProfile(1, "Primary", "#1E88E5")))
+        }
+        preferences = LiveTvPreferences(context, profileManager, mockk(relaxed = true), mockk(relaxed = true),
+            mockk(relaxed = true), mockk(relaxed = true) { every { changes } returns kotlinx.coroutines.flow.flowOf(Unit) },
+            sharingNative = mockk(relaxed = true))
+        mockkStatic(VpnBackup::class)
+        every { VpnBackup.prepareExport(any<Context>(), null) } returns "{\"version\":1,\"profiles\":[]}"
+        every { VpnBackup.restoreSetup(any<Context>(), any<String>()) } just Runs
+    }
+
+    @After fun cleanUp() {
+        unmockkStatic(VpnBackup::class)
+        tempDir.deleteRecursively()
+    }
+
+    @Test fun `both options start off`() = runTest {
+        val s = preferences.currentSettings()
+        assertFalse(s.recordShareConnection)
+        assertFalse(s.limitProviderConnections)
+    }
+
+    @Test fun `both options are kept once turned on, and off again`() = runTest {
+        preferences.updateSettings { it.copy(recordShareConnection = true, limitProviderConnections = true) }
+        preferences.currentSettings().let {
+            assertTrue(it.recordShareConnection)
+            assertTrue(it.limitProviderConnections)
+        }
+        preferences.updateSettings { it.copy(recordShareConnection = false) }
+        preferences.currentSettings().let {
+            assertFalse(it.recordShareConnection)
+            assertTrue("Changing one leaves the other alone", it.limitProviderConnections)
+        }
+        preferences.updateSettings { it.copy(limitProviderConnections = false) }
+        assertFalse(preferences.currentSettings().limitProviderConnections)
+    }
+
+    @Test fun `unrelated setting changes keep both options`() = runTest {
+        preferences.updateSettings { it.copy(recordShareConnection = true, limitProviderConnections = true) }
+        preferences.updateSettings { it.copy(rewindAlways = !it.rewindAlways) }
+        preferences.currentSettings().let {
+            assertTrue(it.recordShareConnection)
+            assertTrue(it.limitProviderConnections)
+        }
+    }
+
+    @Test fun `a playlist's connection count is saved and read back`() = runTest {
+        preferences.updatePlaylists { listOf(source.copy(maxConnections = 3)) }
+        assertEquals(3, preferences.currentPlaylists().single().maxConnections)
+        preferences.updatePlaylists { list -> list.map { it.copy(maxConnections = 0) } }
+        assertEquals(0, preferences.currentPlaylists().single().maxConnections)
+    }
+
+    @Test fun `unset, a playlist is saved exactly as upstream saves it`() = runTest {
+        preferences.updatePlaylists { listOf(source) }
+        val saved = JSONArray(preferences.exportForSync().getJSONObject("playlists").getString("v")).getJSONObject(0)
+        assertFalse("No new field written while it's unset", saved.has("maxConnections"))
+    }
+
+    @Test fun `a set count goes into sync and backups and comes back`() = runTest {
+        preferences.updatePlaylists { listOf(source.copy(maxConnections = 2)) }
+        val exported = preferences.exportForSync()
+        val saved = JSONArray(exported.getJSONObject("playlists").getString("v")).getJSONObject(0)
+        assertEquals(2, saved.getInt("maxConnections"))
+        preferences.updatePlaylists { list -> list.map { it.copy(maxConnections = 0) } }
+        preferences.importFromSync(exported)
+        assertEquals(2, preferences.currentPlaylists().single().maxConnections)
+    }
+
+    @Test fun `playlists saved by upstream (without the field) read as not set`() = runTest {
+        preferences.updatePlaylists { listOf(source) }
+        val exported = preferences.exportForSync()
+        preferences.updatePlaylists { list -> list.map { it.copy(maxConnections = 4) } }
+        preferences.importFromSync(exported)
+        assertEquals(0, preferences.currentPlaylists().single().maxConnections)
+    }
+}

@@ -289,6 +289,8 @@ class LiveTvPreferences @Inject internal constructor(
         val timeshiftEnabled = booleanPreferencesKey("timeshift_enabled")
         val timeshiftMinutes = intPreferencesKey("timeshift_minutes")
         val rewindAlways = booleanPreferencesKey("rewind_always")
+        val recordShareConnection = booleanPreferencesKey("record_share_connection")
+        val limitProviderConnections = booleanPreferencesKey("limit_provider_connections")
         val captionsByDefault = booleanPreferencesKey("captions_by_default")
         val subtitleSizePercent = intPreferencesKey("subtitle_size_percent")
         val subtitleVerticalOffsetPercent = intPreferencesKey("subtitle_vertical_offset_percent")
@@ -977,6 +979,8 @@ class LiveTvPreferences @Inject internal constructor(
             timeshiftEnabled = p[Keys.timeshiftEnabled] ?: d.timeshiftEnabled,
             timeshiftMinutes = p[Keys.timeshiftMinutes] ?: d.timeshiftMinutes,
             rewindAlways = p[Keys.rewindAlways] ?: d.rewindAlways,
+            recordShareConnection = p[Keys.recordShareConnection] ?: d.recordShareConnection,
+            limitProviderConnections = p[Keys.limitProviderConnections] ?: d.limitProviderConnections,
             captionsByDefault = p[Keys.captionsByDefault] ?: d.captionsByDefault,
             subtitleAppearance = LiveSubtitleAppearance(
                 sizePercent = p[Keys.subtitleSizePercent] ?: d.subtitleAppearance.sizePercent,
@@ -1437,6 +1441,8 @@ class LiveTvPreferences @Inject internal constructor(
         p[Keys.timeshiftEnabled] = s.timeshiftEnabled
         p[Keys.timeshiftMinutes] = s.timeshiftMinutes
         p[Keys.rewindAlways] = s.rewindAlways
+        p[Keys.recordShareConnection] = s.recordShareConnection
+        p[Keys.limitProviderConnections] = s.limitProviderConnections
         p[Keys.captionsByDefault] = s.captionsByDefault
         val subtitleAppearance = s.subtitleAppearance.clamped()
         p[Keys.subtitleSizePercent] = subtitleAppearance.sizePercent
@@ -2855,6 +2861,7 @@ class LiveTvPreferences @Inject internal constructor(
                     importVod = o.optBoolean("importVod", false),
                     importLive = o.optBoolean("importLive", true),
                     sportsOnly = o.optBoolean("sportsOnly", false),
+                    maxConnections = o.optInt("maxConnections", 0).coerceAtLeast(0),
                     streamFormat = o.optString("streamFormat").ifBlank { "auto" },
                     serverTimezone = o.optString("serverTimezone"),
                     catchupTimezone = o.optString("catchupTimezone"),
@@ -2902,6 +2909,7 @@ class LiveTvPreferences @Inject internal constructor(
                     .put("importVod", s.importVod)
                     .put("importLive", s.importLive)
                     .apply { if (s.sportsOnly) put("sportsOnly", true) }
+                    .apply { if (s.maxConnections > 0) put("maxConnections", s.maxConnections) }
                     .put("streamFormat", s.streamFormat)
                     .put("serverTimezone", s.serverTimezone)
                     .put("catchupTimezone", s.catchupTimezone)

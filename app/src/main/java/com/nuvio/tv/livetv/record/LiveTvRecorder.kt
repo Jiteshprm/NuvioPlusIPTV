@@ -126,6 +126,8 @@ class LiveTvRecorder @Inject constructor(
 
     init {
         NetworkFolderStore.init(context)
+        // Connection limits per provider (also started by the player; whichever comes first).
+        com.nuvio.tv.livetv.data.ProviderConnections.follow(prefs, scope)
         // The network folder follows Live TV sync (set up once, every TV and phone gets it).
         NetworkFolderStore.bindSync(context, prefs, scope)
         scope.launch {
@@ -280,14 +282,21 @@ class LiveTvRecorder @Inject constructor(
         expectedSec: Double? = null,
         stalkerStream: StalkerStreamRef? = channel.stalkerRef,
         preparedStorage: PreparedStorage? = null,
+        /**
+         * Record while watching: the bytes come from the player's buffer connection (TS), so the
+         * player keeps it. If that buffer stops, the recording connects for itself from [url].
+         */
+        sharedTs: com.nuvio.tv.livetv.player.LiveTvTimeshift.SharedTap? = null,
     ): LiveTvRecording {
         if (!finite) activeFor(channel.key)?.let {
             preparedStorage?.let(::discardPreparedStorage)
+            sharedTs?.close()
             return it
         }
         // Scheduled starts come here without preparing first: a folder that can't be made must
         // end as a failed recording, not an error thrown into the scheduler (that closes the app).
         val prepared = preparedStorage ?: try { prepareStorage(title) } catch (e: Exception) {
+            sharedTs?.close()
             val problem = e.message ?: context.getString(R.string.iptv_rec_folder_create_failed)
             LiveTvNotice.show(context.getString(R.string.iptv_guide_recording_start_failed, title, problem))
             val failedAt = System.currentTimeMillis()
@@ -326,11 +335,31 @@ class LiveTvRecorder @Inject constructor(
         )
         // Not enough room to start: make room (if allowed) or say so.
         if (!prepared.hasSpace) {
+            sharedTs?.close()
             val failed = rec.copy(status = RecordingStatus.FAILED, endedAtMs = now,
                 problem = context.getString(R.string.iptv_rec_problem_no_space),
                 problemCode = RecordingProblemCode.STORAGE)
             save(failed); update(failed)
             LiveTvNotice.show(context.getString(R.string.iptv_rec_not_enough_space_title, title))
+            runCatching { onFinished(failed) }
+            return failed
+        }
+        // A provider connection for this recording: refused when the provider's connections are
+        // all in use on this TV (what's playing, other recordings, Multiview).
+        // Fed from the player's buffer: no new connection now (it rides on the player's), but
+        // it's counted, so the player can't move to another channel that would leave it none.
+        val recordingLabel = { context.getString(R.string.iptv_connections_recording, title) }
+        if (sharedTs != null) com.nuvio.tv.livetv.data.ProviderConnections.hold(
+            com.nuvio.tv.livetv.data.ProviderConnections.recordingToken(id), channel.sourceId, recordingLabel,
+            sharesWith = com.nuvio.tv.livetv.data.ProviderConnections.PLAYER
+        ) else com.nuvio.tv.livetv.data.ProviderConnections.tryHold(
+            com.nuvio.tv.livetv.data.ProviderConnections.recordingToken(id), channel.sourceId, recordingLabel
+        )?.let { denied ->
+            val problem = com.nuvio.tv.livetv.data.ProviderConnections.message(context, denied)
+            val failed = rec.copy(status = RecordingStatus.FAILED, endedAtMs = now, problem = problem)
+            save(failed); update(failed)
+            LiveTvNotice.show(context.getString(R.string.iptv_guide_recording_start_failed, title, problem))
+            com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Connections: not recording \"$title\" (${denied.inUse} of ${denied.max} in use on ${denied.providerName})")
             runCatching { onFinished(failed) }
             return failed
         }
@@ -344,13 +373,21 @@ class LiveTvRecorder @Inject constructor(
             // Accounts with one connection can refuse a new one while the old is still closing.
             if (startDelayMs > 0) delay(startDelayMs)
             try {
-                // An add-on channel: recorded from the link the add-on gives for it now.
-                val addonLink = if (com.nuvio.tv.livetv.data.AddonChannels.isRef(url)) runCatching {
+                // An add-on channel: recorded from the link the add-on gives for it now (only
+                // needed once it connects for itself; a shared recording asks when it has to).
+                val addonLink = if (sharedTs == null && com.nuvio.tv.livetv.data.AddonChannels.isRef(url)) runCatching {
                     com.nuvio.tv.livetv.data.AddonChannels.pick(channel)
                 }.onFailure { LiveTvNotice.show(com.nuvio.tv.livetv.data.AddonChannels.failureMessage(context, it, channel)) }.getOrNull() else null
+                val ownLink: (suspend () -> Pair<String, Map<String, String>>?)? =
+                    if (sharedTs != null && com.nuvio.tv.livetv.data.AddonChannels.isRef(url)) suspend {
+                        runCatching { com.nuvio.tv.livetv.data.AddonChannels.pick(channel) }.getOrNull()?.let { it.url to it.headers }
+                    } else null
                 record(rec, addonLink?.url ?: url, addonLink?.headers ?: channel.headers, finite, fallbacks, onFinished, channel.sourceId, resumeFrom, expectedSec,
-                    stalkerStream?.let { ref -> { stalker.prepare(channel.sourceId, ref) } })
+                    stalkerStream?.let { ref -> { stalker.prepare(channel.sourceId, ref) } }, sharedTs, ownLink)
             } finally {
+                sharedTs?.close()
+                // Also when it was stopped before it ever connected (record() never ran).
+                com.nuvio.tv.livetv.data.ProviderConnections.release(com.nuvio.tv.livetv.data.ProviderConnections.recordingToken(id))
                 catchupSources.remove(id)
                 // Its last pieces are joined (and go across) now, and the file gets its name.
                 recordingFiles.track(dir)
@@ -409,6 +446,7 @@ class LiveTvRecorder @Inject constructor(
         )
         forced += id
         stopReasons.remove(id)
+        com.nuvio.tv.livetv.data.ProviderConnections.release(com.nuvio.tv.livetv.data.ProviderConnections.recordingToken(id))
         save(done); update(done)
         optimizationWorker.request(done)
         recordingFiles.track(dir)
@@ -863,6 +901,10 @@ class LiveTvRecorder @Inject constructor(
         resumeFrom: ((doneMs: Long) -> String?)? = null,
         expectedSec: Double? = null,
         resolveStream: (suspend () -> StalkerPlayback)? = null,
+        /** Fed from the player's buffer connection first; see [start]. */
+        sharedTs: com.nuvio.tv.livetv.player.LiveTvTimeshift.SharedTap? = null,
+        /** Add-on channels sharing the player's connection: their own link, asked for once needed. */
+        ownLink: (suspend () -> Pair<String, Map<String, String>>?)? = null,
     ) {
         val links = ArrayDeque((listOf(firstUrl) + fallbacks).distinct())
         /** Why a connection failed, in words, and whether watching may have caused it. */
@@ -884,11 +926,13 @@ class LiveTvRecorder @Inject constructor(
         // Catch-up saved as HLS: the plain (TS) form to switch to if the HLS one sends nothing,
         // as the player does when watching (some providers' HLS replays never deliver).
         try {
-            resolveStream?.invoke()?.let { stream ->
+            // Sharing the player's (TS) connection: asking a portal for a new link now could
+            // cut the player's off, so that waits until the recording has to connect itself.
+            if (sharedTs == null) resolveStream?.invoke()?.let { stream ->
                 url = stream.url; headers = stream.headers; policy = stream.policy; streamMimeType = stream.mimeType
             }
             if (streamMimeType == StalkerMimeProbe.DASH) throw java.io.IOException(StalkerMimeProbe.DASH_RECORDING_UNAVAILABLE)
-            isHls = streamMimeType == StalkerMimeProbe.HLS || looksHls(url)
+            isHls = sharedTs == null && (streamMimeType == StalkerMimeProbe.HLS || looksHls(url))
             val tsLink = if (finite && isHls) links.firstOrNull { !looksHls(it) } else null
             if (isHls) {
                 val hlsOutcome = try {
@@ -914,7 +958,59 @@ class LiveTvRecorder @Inject constructor(
                 val segmenter = TsSegmenter(dir) { _ -> }
                 var first = true
                 var tries = 0
-                try { while (scope.isActive && rec.id !in stopRequested && System.currentTimeMillis() < currentStop(rec.id)) {
+                try {
+                if (sharedTs != null) {
+                    // Record while watching: the player's buffer connection feeds this too.
+                    com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Recording \"${rec.title}\": sharing the player's connection")
+                    var sizeNow = dirSize(dir)
+                    var lastSave = 0L
+                    var lowChecks = 0
+                    try {
+                        while (scope.isActive && rec.id !in stopRequested && System.currentTimeMillis() < currentStop(rec.id)) {
+                            currentCoroutineContext().ensureActive()
+                            when (val chunk = sharedTs.take(1_000)) {
+                                null -> Unit
+                                is com.nuvio.tv.livetv.player.LiveTvTimeshift.SharedTap.Chunk.Bytes -> {
+                                    segmenter.write(chunk.data, 0, chunk.data.size)
+                                    sizeNow += chunk.data.size
+                                }
+                                com.nuvio.tv.livetv.player.LiveTvTimeshift.SharedTap.Chunk.Gap -> segmenter.reconnected()
+                                com.nuvio.tv.livetv.player.LiveTvTimeshift.SharedTap.Chunk.End -> break
+                            }
+                            val now = System.currentTimeMillis()
+                            if (now - lastSave > 5_000) {
+                                lastSave = now
+                                rec = progress(rec, segmenter.totalSec, sizeNow)
+                                if (ensureSpace(dir, protect = rec.id)) lowChecks = 0
+                                else if (++lowChecks >= 3) {
+                                    stopReasons.putIfAbsent(rec.id, context.getString(R.string.iptv_rec_problem_storage_ran_out) to RecordingProblemCode.STORAGE)
+                                    stopRequested += rec.id
+                                }
+                            }
+                        }
+                    } finally {
+                        sharedTs.close()
+                    }
+                    if (rec.id !in stopRequested && System.currentTimeMillis() < currentStop(rec.id)) {
+                        // Its own connection from now on: counted on its own (stopped if there's none free).
+                        val title = rec.title
+                        val denied = com.nuvio.tv.livetv.data.ProviderConnections.tryHold(
+                            com.nuvio.tv.livetv.data.ProviderConnections.recordingToken(rec.id), sourceId
+                        ) { context.getString(R.string.iptv_connections_recording, title) }
+                        if (denied != null) {
+                            val reason = com.nuvio.tv.livetv.data.ProviderConnections.message(context, denied)
+                            stopReasons.putIfAbsent(rec.id, reason to null)
+                            stopRequested += rec.id
+                            LiveTvNotice.show(reason)
+                        } else {
+                            com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Recording \"${rec.title}\": the player's connection ended; connecting for the recording")
+                            ownLink?.invoke()?.let { (u, h) -> url = u; headers = h }
+                        }
+                    }
+                    // Anything left of the recording connects for itself below (gap marked).
+                    first = false
+                }
+                while (scope.isActive && rec.id !in stopRequested && System.currentTimeMillis() < currentStop(rec.id)) {
                     val refreshLink = !first && !finite && resolveStream != null
                     if (!first) {
                         if (finite) {
@@ -1046,6 +1142,9 @@ class LiveTvRecorder @Inject constructor(
             problemCode = RecordingProblemCode.fromText(e.message)
         } finally {
             policy?.retire()
+            // Its connection is closed: free for the next channel (before the playlist is marked
+            // ended, which is what moves someone watching it back to live).
+            com.nuvio.tv.livetv.data.ProviderConnections.release(com.nuvio.tv.livetv.data.ProviderConnections.recordingToken(start.id))
             run {
                 // Already ended by [forceFinish] (and maybe deleted since): nothing more to do.
                 if (forced.remove(rec.id)) {

@@ -348,6 +348,9 @@
     <string name="iptv_settings_pause_and_rewind_live_tv">"Pause and Rewind Live TV"</string>
     <string name="iptv_settings_on_channels_without_catch_up_pausing_records_the">"On channels without catch-up, pausing records the channel to this device, so it carries on from where you paused"</string>
     <string name="iptv_settings_rewind_anytime">"Rewind Anytime"</string>
+    <string name="iptv_settings_record_share_connection">"Use same connection for playing and recording"</string>
+    <string name="iptv_settings_record_share_connection_desc">"Recording the channel you're watching shares its connection instead of taking it over, so the picture keeps playing (TS channels). For providers with 1 connection available only, it prevents opening a second connection when recording starts, which stops the playback for a few seconds and prevents recording errors. Works also for providers with multiple connections."</string>
+    <string name="iptv_settings_record_share_connection_needs_rewind">"Unavailable: this needs Rewind Anytime, whose buffer the recording shares. To turn it on, go to the Playback tab → Pause &amp; Catch-Up, turn on Pause and Rewind Live TV, then Rewind Anytime."</string>
     <string name="iptv_settings_full_screen_channels_keep_a_rolling_recording_so">"Full-screen channels keep a rolling recording, so you can skip back without pausing first (Left / Right once you\'re behind live, or from the panel). Channels take a second longer to start."</string>
     <string name="iptv_settings_keep_up_to">"Keep Up To"</string>
     <string name="iptv_settings_how_far_back_you_can_go_saved_to">"How far back you can go. Saved to the drive set in Recordings, and deleted when you change channel or leave Live TV."</string>

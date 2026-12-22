@@ -122,7 +122,12 @@ data class PlaylistSource(
     /** Ordered alternate addresses for this same Xtream login. */
     val xtreamBackupHosts: List<String> = emptyList(),
     /** Import live channels and listings for Sports Hub, but omit them from normal Live TV. */
-    val sportsOnly: Boolean = false
+    val sportsOnly: Boolean = false,
+    /**
+     * How many connections the provider allows at once, set by hand (0: not set, no limit
+     * checked). For providers that don't report it; an Xtream login's own number is used instead.
+     */
+    val maxConnections: Int = 0
 ) {
     /** The user agent requests for this playlist go out with ("" = the app default). */
     val effectiveUserAgent: String get() = userAgent.ifBlank { fallbackUserAgent }
@@ -808,6 +813,16 @@ data class LiveTvSettings(
     val timeshiftMinutes: Int = 10,
     /** Rewind anytime: a rolling buffer of the channel you watch full screen (not only after pausing). */
     val rewindAlways: Boolean = false,
+    /**
+     * Record while watching shares the player's connection (TS channels, through the Rewind
+     * Anytime buffer, which it needs) instead of taking it over, so playback doesn't stop. Off by default.
+     */
+    val recordShareConnection: Boolean = false,
+    /**
+     * Count the connections this TV uses on each provider and refuse a new one once the
+     * provider's limit is reached. Off by default: off, nothing is refused (as before).
+     */
+    val limitProviderConnections: Boolean = false,
     /** Turn closed captions on automatically when a channel has them. */
     val captionsByDefault: Boolean = false,
     val subtitleAppearance: LiveSubtitleAppearance = LiveSubtitleAppearance(),
@@ -1376,3 +1391,12 @@ val LiveTvSettings.effectiveGuideSize: String
 
 /** Match Frame Rate is on (either way). */
 val LiveTvSettings.matchFrameRate: Boolean get() = frameRateMode != "OFF"
+
+/** Rewind Anytime is running: Pause and Rewind Live TV is on, and Rewind Anytime with it. */
+val LiveTvSettings.rewindAnytimeOn: Boolean get() = timeshiftEnabled && rewindAlways
+
+/**
+ * "Use same connection for playing and recording" is in effect: it rides on the Rewind Anytime
+ * buffer, so it only counts when that's on too (greyed out in settings otherwise).
+ */
+val LiveTvSettings.sharesRecordingConnection: Boolean get() = rewindAnytimeOn && recordShareConnection

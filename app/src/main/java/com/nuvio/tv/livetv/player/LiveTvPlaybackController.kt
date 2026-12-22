@@ -177,6 +177,8 @@ class LiveTvPlaybackController @Inject constructor(
     var timeshiftMinutes: Int = 10
     /** Rewind anytime: full-screen channels play through a rolling buffer (see [startAlwaysBuffer]). */
     var rewindAlways: Boolean = false
+    /** Settings: Record while watching shares the buffer's connection ([shareForRecording]). Off by default. */
+    @Volatile var shareConnectionForRecording: Boolean = false
     @Volatile private var bufferStorageId: String? = null
 
     /** The buffer goes on the drive set for recordings (a USB drive has far more room). */
@@ -307,6 +309,7 @@ class LiveTvPlaybackController @Inject constructor(
     /** Drops the buffer and plays the channel again from now (a new buffer, if it's on). */
     private fun goLiveFresh() {
         val ch = currentChannel ?: return
+        if (moveOntoSharedRecording()) return
         val url = currentUrl
         stopShift()
         currentUrl = null
@@ -600,9 +603,70 @@ class LiveTvPlaybackController @Inject constructor(
     private val _recordingStarting = MutableStateFlow(false)
     val recordingStarting: StateFlow<Boolean> = _recordingStarting.asStateFlow()
 
+    /**
+     * The recording of this channel that's fed from the buffer's connection ([shareForRecording]),
+     * so if the buffer has to go, playback can move onto that recording (one connection, as before)
+     * instead of opening a second connection beside it.
+     */
+    @Volatile private var sharedRecordingPlaylist: java.io.File? = null
+
+    /**
+     * Record while watching without letting go of the connection: a timeshift-style buffer owns
+     * the provider connection, the player keeps reading from it, and the recording gets a copy of
+     * the same bytes. Uses the Rewind Anytime / pause buffer if one is running on this channel;
+     * otherwise starts one (TS channels the shared buffer can play). Null: not possible here
+     * (HLS, catch-up, DRM…); the recording takes the connection over as before.
+     */
+    suspend fun shareForRecording(channel: LiveChannel): LiveTvTimeshift.SharedTap? {
+        if (!shareConnectionForRecording) return null
+        val p = _player ?: return null
+        if (currentChannel?.key != channel.key || _state.value.catchupTitle != null ||
+            _recordingPlayback.value != null || savedRecordingId != null || replayLocal) return null
+        timeshift.shareWithRecording()?.let { tap ->
+            com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Record while watching: sharing the running buffer's connection")
+            return tap
+        }
+        // A buffer that can't be shared (HLS) or one that has stopped: the usual hand-over.
+        if (timeshift.session != null || _shiftStartedAt.value != null) return null
+        val url = currentUrl ?: return null
+        val mime = forcedMime ?: stalkerMimeType
+        if (!timeshiftEnabled || tuneMediaId == null || channel.key == bufferFailedKey || mime == StalkerMimeProbe.DASH ||
+            !fastTsCandidate(channel, url, mime)) return null
+        com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Record while watching: moving ${channel.name} onto a shared buffer")
+        // The direct player lets go once; from then on the buffer owns the one connection.
+        handOverForRecording()
+        if (!startAlwaysBuffer(channel, url, fastTs = true, handoff = true)) return null
+        p.playWhenReady = true
+        return timeshift.shareWithRecording()
+    }
+
+    /** The shared recording started: remembered in case the buffer has to go (see [sharedRecordingPlaylist]). */
+    fun sharedRecordingStarted(playlist: java.io.File) {
+        sharedRecordingPlaylist = playlist
+    }
+
+    /**
+     * The buffer is about to be dropped on this channel while a recording shares its connection:
+     * watch from the recording instead (it connects for itself), rather than opening a second
+     * connection to the provider beside it. True if it did.
+     */
+    private fun moveOntoSharedRecording(): Boolean {
+        val playlist = sharedRecordingPlaylist ?: return false
+        if (!timeshift.sharedWithRecording || !playlist.exists()) return false
+        com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Record while watching: buffer dropped; watching from the recording")
+        // Let go of the player's slot first: the recording needs it once the buffer stops.
+        com.nuvio.tv.livetv.data.ProviderConnections.release(com.nuvio.tv.livetv.data.ProviderConnections.PLAYER)
+        stopShift()
+        sharedRecordingPlaylist = null
+        playFromRecording(playlist)
+        return true
+    }
+
     /** Lets go of the provider connection, so a recording of this channel can use it. */
     suspend fun handOverForRecording() {
         val p = _player ?: return
+        // The recording takes this connection over (and counts it from now on).
+        com.nuvio.tv.livetv.data.ProviderConnections.release(com.nuvio.tv.livetv.data.ProviderConnections.PLAYER)
         pendingProviderTune?.cancel()
         if (fastLive != null || _shiftStartedAt.value != null) stopShift()
         reconnectJob?.cancel()
@@ -737,6 +801,8 @@ class LiveTvPlaybackController @Inject constructor(
     /** Plays [playlist] (a recording that's still being made), a few seconds behind live. */
     fun playFromRecording(playlist: java.io.File, fromStart: Boolean = false) {
         val p = _player ?: return
+        // Watching from the recording: its connection is the recording's, not the player's.
+        com.nuvio.tv.livetv.data.ProviderConnections.release(com.nuvio.tv.livetv.data.ProviderConnections.PLAYER)
         _recordingPlayback.value = playlist
         shiftJob?.cancel()
         if (appInBackground) {
@@ -991,6 +1057,12 @@ class LiveTvPlaybackController @Inject constructor(
         if (alwaysBuffer && _shiftStartedAt.value != null && shiftPrepared) {
             _player?.seekToDefaultPosition(); _player?.play(); return
         }
+        // A pause buffer that a recording shares: keep it (dropping it would mean a second
+        // connection for live beside the recording's) and go to its newest part.
+        if (timeshift.sharedWithRecording && _shiftStartedAt.value != null) {
+            if (shiftPrepared) { _player?.seekToDefaultPosition(); _player?.play() } else resumeShift()
+            return
+        }
         // Watching from a recording of this channel: jump to its newest part (live, a few
         // seconds behind), keeping the one connection the recording uses.
         if (_recordingPlayback.value != null) { _player?.seekToDefaultPosition(); _player?.play(); return }
@@ -1145,6 +1217,10 @@ class LiveTvPlaybackController @Inject constructor(
     ) {
         releaseNow()
         releaseJob?.cancel()
+        // The pane's provider connection is the player's now (the pane let go of its count).
+        if (!resolved.url.startsWith("file:") && !resolved.url.contains("127.0.0.1"))
+            com.nuvio.tv.livetv.data.ProviderConnections.hold(com.nuvio.tv.livetv.data.ProviderConnections.PLAYER, source.sourceId,
+                { context.getString(com.nuvio.tv.R.string.iptv_connections_watching, source.name) })
         _player = p
         currentChannel = source.copy(headers = resolved.headers)
         currentUrl = resolved.url
@@ -1224,6 +1300,21 @@ class LiveTvPlaybackController @Inject constructor(
         sourceLater: Boolean = false,
         startFullscreen: Boolean = false,
     ) {
+        // A provider connection for this channel. Refused (and what's on carries on) when the
+        // provider's connections are all in use on this TV, by recordings or Multiview, rather
+        // than opening one more and having the provider cut one of the others off.
+        val local = sourceLater || overrideUrl?.startsWith("file:") == true || overrideUrl?.contains("127.0.0.1") == true
+        if (local) com.nuvio.tv.livetv.data.ProviderConnections.release(com.nuvio.tv.livetv.data.ProviderConnections.PLAYER)
+        else {
+            val denied = com.nuvio.tv.livetv.data.ProviderConnections.tryHold(
+                com.nuvio.tv.livetv.data.ProviderConnections.PLAYER, channel.sourceId
+            ) { context.getString(com.nuvio.tv.R.string.iptv_connections_watching, channel.name) }
+            if (denied != null) {
+                com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Connections: not opening ${channel.name} (${denied.inUse} of ${denied.max} in use on ${denied.providerName})")
+                com.nuvio.tv.livetv.record.LiveTvNotice.show(com.nuvio.tv.livetv.data.ProviderConnections.message(context, denied))
+                return
+            }
+        }
         pendingProviderTune?.cancel()
         pendingProviderTune = null
         if (catchupTitle == null && !sourceLater && (currentChannel?.key != channel.key ||
@@ -1433,6 +1524,9 @@ class LiveTvPlaybackController @Inject constructor(
         savedRecordingId = null
         savedRecordingPlaylist = null
         _ownTimeline.value = false
+        // Another channel (or the same one again): a recording sharing the buffer carries on
+        // with its own connection once the buffer stops.
+        sharedRecordingPlaylist = null
         if (fastLive != null || _shiftStartedAt.value != null) stopShift()
         if (_recordingPlayback.value != null) { _recordingPlayback.value = null; shiftJob?.cancel() }
         archiveStartWallMs = if (catchupTitle != null) catchupStartMs else null
@@ -1705,6 +1799,7 @@ class LiveTvPlaybackController @Inject constructor(
     }
 
     fun stop() {
+        com.nuvio.tv.livetv.data.ProviderConnections.release(com.nuvio.tv.livetv.data.ProviderConnections.PLAYER)
         retireDirectResponse()
         pendingProviderTune?.cancel()
         pendingProviderTune = null

@@ -861,6 +861,24 @@ private class AndroidMultiviewPanePlayer(
         mediaPolicy = null
         val expected = ++generation
         error = null
+        // A provider connection for this pane: refused when the provider's connections are all
+        // in use on this TV (other panes, recordings). The pane says why instead of playing.
+        com.nuvio.tv.livetv.data.ProviderConnections.tryHold(
+            com.nuvio.tv.livetv.data.ProviderConnections.multiviewToken(this), channel.sourceId
+        ) { appContext.getString(com.nuvio.tv.R.string.iptv_connections_multiview, channel.name) }?.let { denied ->
+            resolving = false
+            player.stop()
+            player.clearMediaItems()
+            reconnectJob?.cancel()
+            reconnectJob = null
+            reconnecting = false
+            error = com.nuvio.tv.livetv.data.ProviderConnections.message(appContext, denied)
+            player.volume = 0f
+            player.playWhenReady = false
+            LiveTvLoadReport.add("Multiview: ${channel.name} not opened (${denied.inUse} of ${denied.max} connections in use on ${denied.providerName})")
+            onChanged()
+            return
+        }
         val addon = com.nuvio.tv.livetv.data.AddonChannels.isRef(channel.url)
         resolving = channel.stalkerRef != null || addon
         if (addon) {
@@ -984,6 +1002,8 @@ private class AndroidMultiviewPanePlayer(
 
     private fun unlink() {
         released = true
+        // Released, or handed over to the full-screen player (which counts it from then on).
+        com.nuvio.tv.livetv.data.ProviderConnections.release(com.nuvio.tv.livetv.data.ProviderConnections.multiviewToken(this))
         diagnosticReader?.close()
         diagnosticReader = null
         player.removeAnalyticsListener(decoderReport)

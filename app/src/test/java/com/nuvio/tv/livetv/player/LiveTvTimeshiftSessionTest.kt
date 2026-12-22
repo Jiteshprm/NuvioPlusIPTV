@@ -190,6 +190,79 @@ class LiveTvTimeshiftSessionTest {
         assertTrue("The replaced HLS job must not clear the new session's recording flag", recorder.isRecording)
     }
 
+    // --- "Use same connection for playing and recording" ----------------------------------
+
+    @Test fun `there is nothing to share without a running TS buffer`() {
+        assertNull(recorder.shareWithRecording())
+        assertFalse(recorder.sharedWithRecording)
+    }
+
+    @Test fun `without a shared recording the buffer reads exactly as before`() {
+        val stream = gate(late = packet(256))
+        start("plain", stream, reconnect = false)
+        stream.awaitBlocked()
+        stream.release.countDown()
+        stream.finish.countDown()
+        join(jobs.single())
+        assertFalse(recorder.sharedWithRecording)
+        assertTrue(recorder.savedMs >= 2_000L)
+    }
+
+    @Test fun `a shared recording gets the same bytes the provider sends, then a gap and the end`() {
+        val late = packet(256)
+        val stream = gate(late = late)
+        start("shared", stream, reconnect = false)
+        stream.awaitBlocked()
+        val tap = requireNotNull(recorder.shareWithRecording())
+        assertTrue(recorder.sharedWithRecording)
+        stream.release.countDown()  // the provider sends one more packet...
+        val first = tap.take(10_000)
+        assertTrue("Expected bytes, got $first", first is LiveTvTimeshift.SharedTap.Chunk.Bytes)
+        assertArrayEquals(late, (first as LiveTvTimeshift.SharedTap.Chunk.Bytes).data)
+        stream.finish.countDown()   // ...then the connection ends, and the buffer doesn't reconnect
+        assertSame(LiveTvTimeshift.SharedTap.Chunk.Gap, tap.take(10_000))
+        assertSame(LiveTvTimeshift.SharedTap.Chunk.End, tap.take(10_000))
+        join(jobs.single())
+        assertFalse(recorder.sharedWithRecording)
+    }
+
+    @Test fun `stopping the buffer ends a shared recording's feed so it connects for itself`() {
+        val stream = gate()
+        start("stopped", stream)
+        stream.awaitBlocked()
+        val tap = requireNotNull(recorder.shareWithRecording())
+        recorder.stop()
+        assertSame(LiveTvTimeshift.SharedTap.Chunk.End, tap.take(10_000))
+        assertTrue(tap.ended)
+        assertFalse(recorder.sharedWithRecording)
+        assertNull(recorder.shareWithRecording())
+    }
+
+    @Test fun `a recording that closes its feed stops being fed`() {
+        val stream = gate(late = packet(256))
+        start("closed", stream, reconnect = false)
+        stream.awaitBlocked()
+        val tap = requireNotNull(recorder.shareWithRecording())
+        tap.close()
+        assertFalse(recorder.sharedWithRecording)
+        stream.release.countDown()
+        stream.finish.countDown()
+        join(jobs.single())
+        assertNull(tap.take(100))
+    }
+
+    @Test fun `a new buffer never inherits a previous buffer's shared recording`() {
+        val old = gate()
+        start("first", old)
+        old.awaitBlocked()
+        val tap = requireNotNull(recorder.shareWithRecording())
+        start("second", gate())
+        assertSame(LiveTvTimeshift.SharedTap.Chunk.End, tap.take(10_000))
+        assertFalse(recorder.sharedWithRecording)
+        old.release.countDown()
+        old.finish.countDown()
+    }
+
     private fun start(name: String, stream: GateStream, reconnect: Boolean = true, hls: Boolean = false): LiveTvTimeshift.Session {
         recorder.baseDir = temporary.newFolder("base-$name")
         val url = "http://fixture.invalid/$name.${if (hls) "m3u8" else "ts"}"

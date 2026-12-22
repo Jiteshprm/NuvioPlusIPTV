@@ -57,6 +57,95 @@ class LiveTvTimeshift(private val context: Context) {
     @Volatile private var recording = false
     private var liveFeed: LiveTsFeed? = null
     private var retiringProvider: Job? = null
+
+    /**
+     * A recording fed from this buffer's own provider connection (Record while watching), so the
+     * player keeps the connection and playback doesn't stop. The provider thread only copies
+     * bytes into a queue; the recording's own thread writes them to its drive, so a slow USB
+     * drive or network folder can't hold up what's on screen. If the queue fills (the drive
+     * can't keep up), bytes are dropped and the recording gets a marked gap instead.
+     */
+    class SharedTap internal constructor(private val maxQueuedBytes: Long = 24L * 1024 * 1024) {
+        sealed class Chunk {
+            class Bytes(val data: ByteArray) : Chunk()
+            /** The connection dropped and a new one started: the recording marks a gap. */
+            object Gap : Chunk()
+            /** The buffer stopped (channel changed, buffer dropped): the recording must connect itself. */
+            object End : Chunk()
+        }
+        private val queue = java.util.concurrent.LinkedBlockingQueue<Chunk>()
+        private val queued = java.util.concurrent.atomic.AtomicLong()
+        @Volatile private var overflowing = false
+        /** Closed by the recording (done, stopped, failed): the buffer stops feeding it. */
+        @Volatile var closed = false
+            private set
+        @Volatile var ended = false
+            private set
+
+        internal fun offer(buf: ByteArray, n: Int) {
+            if (closed || ended || n <= 0) return
+            val size = queued.get()
+            if (overflowing) {
+                if (size > maxQueuedBytes / 2) return
+                overflowing = false
+            } else if (size + n > maxQueuedBytes) {
+                overflowing = true
+                queue.offer(Chunk.Gap)
+                return
+            }
+            queued.addAndGet(n.toLong())
+            queue.offer(Chunk.Bytes(buf.copyOf(n)))
+        }
+
+        internal fun gap() { if (!closed && !ended) queue.offer(Chunk.Gap) }
+
+        internal fun end() {
+            if (ended) return
+            ended = true
+            queue.offer(Chunk.End)
+        }
+
+        /** The next chunk, or null if nothing came in [timeoutMs]. */
+        fun take(timeoutMs: Long): Chunk? =
+            queue.poll(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)?.also {
+                if (it is Chunk.Bytes) queued.addAndGet(-it.data.size.toLong())
+            }
+
+        fun close() {
+            closed = true
+            queue.clear()
+            queued.set(0)
+        }
+    }
+
+    private val taps = java.util.concurrent.CopyOnWriteArrayList<SharedTap>()
+
+    /** A recording is fed from this buffer's connection right now. */
+    val sharedWithRecording: Boolean get() = taps.any { !it.closed && !it.ended }
+
+    /**
+     * Shares this buffer's provider connection with a recording. Null when there's no TS buffer
+     * reading from the provider now (no buffer, an HLS one, or it has stopped).
+     */
+    @Synchronized fun shareWithRecording(): SharedTap? {
+        val s = session ?: return null
+        if (s.kind != Kind.TS || !recording) return null
+        return SharedTap().also { taps += it }
+    }
+
+    private fun feedTaps(buf: ByteArray, n: Int) {
+        if (taps.isEmpty()) return
+        for (t in taps) if (t.closed) taps.remove(t) else t.offer(buf, n)
+    }
+
+    private fun gapTaps() { for (t in taps) t.gap() }
+
+    /** Called with the monitor held: the session is over, recordings carry on by themselves. */
+    private fun endTaps() {
+        for (t in taps) t.end()
+        taps.clear()
+    }
+
     @Synchronized fun pendingLiveRelease(): Job? = retiringProvider?.takeUnless { it.isCompleted }
     // A replacement may start before a canceled provider read has actually returned.
     private val fastProvider = kotlinx.coroutines.sync.Mutex()
@@ -174,6 +263,7 @@ class LiveTvTimeshift(private val context: Context) {
 
     /** Stops recording and deletes it. */
     @Synchronized fun stop() {
+        endTaps()
         recording = false
         historyAvailable = false
         val previous = job
@@ -309,6 +399,9 @@ class LiveTvTimeshift(private val context: Context) {
                                 checkWriter(writer, dir)
                                 if (n < 0) break
                                 bytes += n
+                                // A recording sharing this connection gets its copy first: the
+                                // player's buffer can make append() wait, the recording shouldn't.
+                                feedTaps(buf, n)
                                 if (feed != null) feed.bytes.append(buf, n) else {
                                     segmenter.write(buf, 0, n)
                                     publishProgress(writer, dir, segmenter)
@@ -331,6 +424,7 @@ class LiveTvTimeshift(private val context: Context) {
                     }
                 }
                 feed?.bytes?.disconnected()
+                gapTaps()
                 if (!recording) break
                 // A replay that came in and ended: it's all saved (no reconnecting, which would
                 // start the replay again from its beginning).
@@ -365,6 +459,8 @@ class LiveTvTimeshift(private val context: Context) {
                 if (job === writer && session?.dir == dir) {
                     if (complete && historyAvailable) savedMs = (segmenter.totalSec * 1000).toLong()
                     recording = false
+                    // The buffer gave up on the provider: recordings sharing it connect themselves.
+                    endTaps()
                 }
             }
         }

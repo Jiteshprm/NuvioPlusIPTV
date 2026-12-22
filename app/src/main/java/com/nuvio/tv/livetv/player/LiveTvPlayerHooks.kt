@@ -10,6 +10,7 @@ import com.nuvio.tv.data.watchstats.WatchStatsSession
 import com.nuvio.tv.livetv.data.LiveTvPreferences
 import com.nuvio.tv.livetv.data.LiveTvRepository
 import com.nuvio.tv.livetv.model.LiveChannel
+import com.nuvio.tv.livetv.model.sharesRecordingConnection
 import com.nuvio.tv.livetv.ui.LiveTvFullscreen
 import com.nuvio.tv.livetv.ui.backupName
 import com.nuvio.tv.livetv.ui.backupNameNormalizer
@@ -216,6 +217,8 @@ class LiveTvPlayerHooks @Inject constructor(
             }
         }
         scope.launch { prefs.userState.collect { playback.channelAudio = it.channelAudio; playback.channelCaptions = it.channelCaptions } }
+        // Connection limits per provider (also started by the recorder; whichever comes first).
+        com.nuvio.tv.livetv.data.ProviderConnections.follow(prefs, scope)
         scope.launch {
             prefs.settings.collect {
                 playback.autoReconnect = it.autoReconnect
@@ -226,6 +229,8 @@ class LiveTvPlayerHooks @Inject constructor(
                 playback.timeshiftEnabled = it.timeshiftEnabled
                 playback.timeshiftMinutes = it.timeshiftMinutes
                 playback.rewindAlways = it.timeshiftEnabled && it.rewindAlways
+                // Needs Rewind Anytime (its buffer is what the recording shares); greyed out without it.
+                playback.shareConnectionForRecording = it.sharesRecordingConnection
                 playback.setBufferStorage(it.recordingStorage)
                 playback.captionsByDefault = it.captionsByDefault
             }
