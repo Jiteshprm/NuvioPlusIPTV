@@ -72,6 +72,12 @@ class ConnectionSettingsPreferencesTest {
         assertTrue(preferences.currentSettings().limitProviderConnections)
     }
 
+    @Test fun `sharing the connection starts off, and is kept once turned on`() = runTest {
+        assertFalse(preferences.currentSettings().recordShareConnection)
+        preferences.updateSettings { it.copy(recordShareConnection = true) }
+        assertTrue(preferences.currentSettings().recordShareConnection)
+    }
+
     @Test fun `the recordings order is ascending until changed, and is kept`() = runTest {
         assertFalse(preferences.currentSettings().recordingsDescending)
         preferences.updateSettings { it.copy(recordingsDescending = true) }

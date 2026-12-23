@@ -1479,7 +1479,7 @@ private fun LiveTvGuideScreenBody(
                 onMultiview = {
                     val playback = viewModel.playback.state.value
                     openMultiview(playback.channelKey.takeIf {
-                        playback.catchupTitle == null && viewModel.playback.recordingPlayback.value == null
+                        playback.catchupTitle == null && !viewModel.playback.watchingThroughRecording
                     })
                 },
                 playlistName = if (settings.showPlaylistInInfo) headerChannel?.sourceId?.let { playlistNames[it] } else null,

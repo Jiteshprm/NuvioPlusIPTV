@@ -127,7 +127,7 @@ fun MultiviewScreen(
     val originalKey = remember {
         val playing = viewModel.playback.state.value
         val liveKey = playing.takeIf {
-            it.catchupTitle == null && viewModel.playback.recordingPlayback.value == null
+            it.catchupTitle == null && !viewModel.playback.watchingThroughRecording
         }?.channelKey
         (restore?.originalKey ?: request?.channelKey ?: openingChannel ?: liveKey)?.let(ChannelPlacement::baseKeyOf)
     }

@@ -152,6 +152,57 @@ class RecordingStartTest {
         } finally { release.countDown(); h.store.clear() }
     }
 
+    @Test fun `sharing the connection starts recording without touching playback`() = runTest {
+        val h = Harness()
+        val lease = mockk<com.nuvio.tv.livetv.player.LiveConnection.Lease>(relaxed = true)
+        coEvery { h.playback.shareForRecording(h.channel, any(), any()) } returns lease
+        every { h.recorder.start(channel = any(), url = any(), title = any(), episode = any(), description = any(), programStartMs = any(),
+            programStopMs = any(), stopAtMs = any(), startDelayMs = any(), preparedStorage = any(), live = lease) } returns h.recording
+        h.settings.value = LiveTvSettings(recordShareConnection = true)
+        try {
+            until { h.viewModel.settings.value.recordShareConnection }
+            h.viewModel.startRecording(h.channel, null, h.messages::add)
+            until { h.messages.size == 2 }
+            verify(exactly = 1) { h.recorder.start(channel = h.channel, url = any(), title = any(), episode = any(), description = any(),
+                programStartMs = any(), programStopMs = any(), stopAtMs = any(), startDelayMs = 0L, preparedStorage = h.storage, live = lease) }
+            coVerify(exactly = 0) { h.playback.handOverForRecording() }
+            verify(exactly = 0) { h.playback.playFromRecording(any()) }
+        } finally { h.store.clear() }
+    }
+
+    @Test fun `a channel that can't be shared is handed over as before`() = runTest {
+        val h = Harness()
+        coEvery { h.playback.shareForRecording(any(), any(), any()) } returns null
+        h.settings.value = LiveTvSettings(recordShareConnection = true)
+        try {
+            until { h.viewModel.settings.value.recordShareConnection }
+            h.viewModel.startRecording(h.channel, null, h.messages::add)
+            until { h.messages.size == 2 }
+            coVerifyOrder {
+                h.playback.handOverForRecording()
+                h.recorder.start(channel = h.channel, url = any(), title = any(), episode = any(), description = any(),
+                    programStartMs = any(), programStopMs = any(), stopAtMs = any(), startDelayMs = 1_500L, preparedStorage = h.storage)
+                h.playback.playFromRecording(any())
+            }
+        } finally { h.store.clear() }
+    }
+
+    @Test fun `a recording that can't start gives the shared connection back`() = runTest {
+        val h = Harness()
+        val lease = mockk<com.nuvio.tv.livetv.player.LiveConnection.Lease>(relaxed = true)
+        coEvery { h.playback.shareForRecording(any(), any(), any()) } returns lease
+        every { h.recorder.start(channel = any(), url = any(), title = any(), episode = any(), description = any(), programStartMs = any(),
+            programStopMs = any(), stopAtMs = any(), startDelayMs = any(), preparedStorage = any(), live = lease) } throws IOException("USB unavailable")
+        h.settings.value = LiveTvSettings(recordShareConnection = true)
+        try {
+            until { h.viewModel.settings.value.recordShareConnection }
+            h.viewModel.startRecording(h.channel, null, h.messages::add)
+            until { h.messages.size == 2 }
+            verify { lease.handBack() }
+            coVerify(exactly = 0) { h.playback.handOverForRecording(); h.playback.resumeAfterRecordingFailure() }
+        } finally { h.store.clear() }
+    }
+
     private fun TestScope.until(condition: () -> Boolean) {
         val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
         do { runCurrent(); if (condition()) return; Thread.sleep(1) } while (System.nanoTime() < end)

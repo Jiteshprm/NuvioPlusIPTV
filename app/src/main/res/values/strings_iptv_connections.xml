@@ -14,6 +14,8 @@
     <string name="iptv_settings_connections_subtitle">"How many channels this provider lets you watch or record at the same time. With Limit Connections per Provider on (Recordings tab), this TV won't open more than this at once (playing, recordings and Multiview together)."</string>
 
     <!-- Recordings tab. -->
+    <string name="iptv_settings_record_share_connection">"Use same connection for playing and recording"</string>
+    <string name="iptv_settings_record_share_connection_desc">"Experimental. Recording the channel you\'re watching carries on with the connection that\'s already open, so the picture doesn\'t stop. For providers with 1 connection available only, it prevents opening a second connection when recording starts, which stops the playback for a few seconds and prevents recording errors. Works also for providers with multiple connections. For TS channels; HLS (m3u8), Stalker and add-on channels record as before. Applies from the next channel you open."</string>
     <string name="iptv_settings_limit_provider_connections">"Limit connections per provider"</string>
     <string name="iptv_settings_limit_provider_connections_desc">"Counts the connections this TV uses on each provider (playing, recordings and Multiview) and won't open another once the provider's limit is reached, showing how many are in use instead. The limit comes from the provider (Xtream) or is set on each playlist in the Setup tab. When a recording uses the last free connection, you stay on that channel until it ends. Off: everything opens as before."</string>
     <string name="iptv_settings_connections_option_not_set">"Not set"</string>

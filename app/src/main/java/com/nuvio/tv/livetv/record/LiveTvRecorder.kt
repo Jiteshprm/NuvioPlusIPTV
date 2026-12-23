@@ -186,6 +186,9 @@ class LiveTvRecorder @Inject constructor(
 
     fun playlistFile(rec: LiveTvRecording): File = File(rec.dir, "index.m3u8")
 
+    /** Where [playlistFile] will be for a recording that hasn't started yet. */
+    internal fun preparedPlaylist(prepared: PreparedStorage): File = playlistFileOf(prepared.dir)
+
     /** A link the player can open (recordings are served to the player on this device only). */
     @Synchronized
     fun playUrl(rec: LiveTvRecording): String {
@@ -282,14 +285,18 @@ class LiveTvRecorder @Inject constructor(
         expectedSec: Double? = null,
         stalkerStream: StalkerStreamRef? = channel.stalkerRef,
         preparedStorage: PreparedStorage? = null,
+        /** The connection that's playing this channel, to carry on with instead of opening another. */
+        live: com.nuvio.tv.livetv.player.LiveConnection.Lease? = null,
     ): LiveTvRecording {
         if (!finite) activeFor(channel.key)?.let {
             preparedStorage?.let(::discardPreparedStorage)
+            live?.handBack()
             return it
         }
         // Scheduled starts come here without preparing first: a folder that can't be made must
         // end as a failed recording, not an error thrown into the scheduler (that closes the app).
         val prepared = preparedStorage ?: try { prepareStorage(title) } catch (e: Exception) {
+            live?.handBack()
             val problem = e.message ?: context.getString(R.string.iptv_rec_folder_create_failed)
             LiveTvNotice.show(context.getString(R.string.iptv_guide_recording_start_failed, title, problem))
             val failedAt = System.currentTimeMillis()
@@ -328,6 +335,7 @@ class LiveTvRecorder @Inject constructor(
         )
         // Not enough room to start: make room (if allowed) or say so.
         if (!prepared.hasSpace) {
+            live?.handBack()
             val failed = rec.copy(status = RecordingStatus.FAILED, endedAtMs = now,
                 problem = context.getString(R.string.iptv_rec_problem_no_space),
                 problemCode = RecordingProblemCode.STORAGE)
@@ -342,6 +350,7 @@ class LiveTvRecorder @Inject constructor(
         com.nuvio.tv.livetv.data.ProviderConnections.tryHold(
             com.nuvio.tv.livetv.data.ProviderConnections.recordingToken(id), channel.sourceId
         ) { context.getString(R.string.iptv_connections_recording, title) }?.let { denied ->
+            live?.handBack()
             val problem = com.nuvio.tv.livetv.data.ProviderConnections.message(context, denied)
             val failed = rec.copy(status = RecordingStatus.FAILED, endedAtMs = now, problem = problem)
             save(failed); update(failed)
@@ -365,7 +374,7 @@ class LiveTvRecorder @Inject constructor(
                     com.nuvio.tv.livetv.data.AddonChannels.pick(channel)
                 }.onFailure { LiveTvNotice.show(com.nuvio.tv.livetv.data.AddonChannels.failureMessage(context, it, channel)) }.getOrNull() else null
                 record(rec, addonLink?.url ?: url, addonLink?.headers ?: channel.headers, finite, fallbacks, onFinished, channel.sourceId, resumeFrom, expectedSec,
-                    stalkerStream?.let { ref -> { stalker.prepare(channel.sourceId, ref) } })
+                    stalkerStream?.let { ref -> { stalker.prepare(channel.sourceId, ref) } }, live)
             } finally {
                 // Also when it was stopped before it ever connected (record() never ran).
                 com.nuvio.tv.livetv.data.ProviderConnections.release(com.nuvio.tv.livetv.data.ProviderConnections.recordingToken(id))
@@ -373,6 +382,9 @@ class LiveTvRecorder @Inject constructor(
                 // Its last pieces are joined (and go across) now, and the file gets its name.
                 recordingFiles.track(dir)
             }
+        }.also { job ->
+            // However it ended, also before it began: the player keeps the connection it lent.
+            if (live != null) job.invokeOnCompletion { live.handBack() }
         }
         com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Recording \"$title\" on ${channel.name} until ${java.util.Date(stopAtMs)}")
         return rec
@@ -882,6 +894,8 @@ class LiveTvRecorder @Inject constructor(
         resumeFrom: ((doneMs: Long) -> String?)? = null,
         expectedSec: Double? = null,
         resolveStream: (suspend () -> StalkerPlayback)? = null,
+        /** An open connection to start with; see [start]. */
+        live: com.nuvio.tv.livetv.player.LiveConnection.Lease? = null,
     ) {
         val links = ArrayDeque((listOf(firstUrl) + fallbacks).distinct())
         /** Why a connection failed, in words, and whether watching may have caused it. */
@@ -933,6 +947,7 @@ class LiveTvRecorder @Inject constructor(
                 val segmenter = TsSegmenter(dir) { _ -> }
                 var first = true
                 var tries = 0
+                var opened = live
                 try { while (scope.isActive && rec.id !in stopRequested && System.currentTimeMillis() < currentStop(rec.id)) {
                     val refreshLink = !first && !finite && resolveStream != null
                     if (!first) {
@@ -958,8 +973,11 @@ class LiveTvRecorder @Inject constructor(
                             if (policy !== stream.policy) policy?.retire()
                             url = stream.url; headers = stream.headers; policy = stream.policy
                         }
-                        val c = com.nuvio.tv.livetv.player.LiveHttp.open(url, headers, 30_000, policy)
-                        if (c.responseCode !in 200..299) {
+                        // The connection that's already playing the channel, the first time (if it was lent).
+                        val lent = opened
+                        opened = null
+                        val c = if (lent == null) com.nuvio.tv.livetv.player.LiveHttp.open(url, headers, 30_000, policy) else null
+                        if (c != null && c.responseCode !in 200..299) {
                             problem = dropped(context.getString(R.string.iptv_rec_problem_http, c.responseCode))
                             problemCode = null
                             rec = noteProblem(rec, problem)
@@ -968,7 +986,7 @@ class LiveTvRecorder @Inject constructor(
                             if (finite && links.isNotEmpty()) url = links.removeFirst()
                             continue
                         }
-                        c.inputStream.use { input ->
+                        (lent ?: checkNotNull(c).inputStream).use { input ->
                             val buf = ByteArray(64 * 1024)
                             var lastSave = 0L
                             // The size so far, counted as it's written: adding up every piece on the
@@ -978,7 +996,8 @@ class LiveTvRecorder @Inject constructor(
                             // Catch-up to the network folder comes in only as fast as it goes across.
                             val holdForNetwork = finite && NetworkFolderStore.isNetworkDir(dir)
                             var sinceHoldCheck = 0L
-                            while (scope.isActive && rec.id !in stopRequested && System.currentTimeMillis() < currentStop(rec.id)) {
+                            while (scope.isActive && rec.id !in stopRequested && System.currentTimeMillis() < currentStop(rec.id) &&
+                                (lent == null || currentCoroutineContext().isActive)) {
                                 val n = input.read(buf)
                                 if (n < 0) break
                                 segmenter.write(buf, 0, n)
@@ -1002,6 +1021,8 @@ class LiveTvRecorder @Inject constructor(
                                     }
                                 }
                             }
+                            // Finished with it: whoever is watching carries on with the connection.
+                            lent?.handBack()
                         }
                         problem = null
                         problemCode = null

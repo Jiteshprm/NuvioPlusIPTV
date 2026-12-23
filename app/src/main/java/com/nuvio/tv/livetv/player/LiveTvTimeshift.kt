@@ -65,6 +65,13 @@ class LiveTvTimeshift(private val context: Context) {
     val liveReaderViable: Boolean get() = synchronized(this) { liveFeed?.bytes?.liveReaderViable == true }
     @Synchronized fun setLivePaused(paused: Boolean) { liveFeed?.bytes?.setPaused(paused) }
 
+    /** Connections opened from now on can be lent to a recording ([lendToRecording]). */
+    @Volatile internal var shareConnections = false
+
+    /** Lends a shared TS buffer's provider connection to a recording; the buffer carries on. */
+    internal fun lendToRecording(unplayed: Double): LiveConnection.Lease? =
+        synchronized(this) { liveFeed }?.lend(unplayed)
+
     /**
      * The recording stopped because the channel stopped sending (not because you went live):
      * once play reaches the end of what was saved, say why it went back to live.
@@ -295,12 +302,14 @@ class LiveTvTimeshift(private val context: Context) {
                     val c = if (feed == null) LiveHttp.open(address, requestHeaders, 20_000, policy)
                     else LiveHttp.openObserved(address, requestHeaders, 20_000, policy, feed::opening)
                     var acceptedPlayback = false
+                    var connection: LiveConnection? = null
                     try {
                         val code = c.responseCode
                         acceptedPlayback = code in 200..299
                         checkWriter(writer, dir)
                         if (!acceptedPlayback) "HTTP $code"
-                        else c.inputStream.use { input ->
+                        else (if (feed != null && shareConnections) shareable(c).also { connection = it; feed.shareable(it) }.asStream()
+                            else c.inputStream).use { input ->
                             val buf = ByteArray(64 * 1024)
                             var end = "the provider ended the stream"
                             while (writer.isActive && recording && ownsWriter(writer, dir)) {
@@ -318,10 +327,16 @@ class LiveTvTimeshift(private val context: Context) {
                             end
                         }
                     } finally {
-                        try { c.disconnect() } finally { feed?.released(c, acceptedPlayback) }
+                        // Lent to a recording: the recording closes it.
+                        try { if (connection?.lent != true) c.disconnect() } finally { feed?.released(c, acceptedPlayback) }
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
+                } catch (_: RecordingHasConnection) {
+                    // It connects for itself from here; another connection for this buffer could cut it off.
+                    writer.ensureActive()
+                    report.add("$label: the recording sharing its connection lost it; buffer ended")
+                    break
                 } catch (e: Exception) {
                     writer.ensureActive()
                     when {
@@ -368,6 +383,14 @@ class LiveTvTimeshift(private val context: Context) {
                 }
             }
         }
+    }
+
+    private fun shareable(c: HttpURLConnection): LiveConnection {
+        val input = c.inputStream
+        return LiveConnection(object : LiveInput {
+            override fun read(buffer: ByteArray, offset: Int, length: Int) = input.read(buffer, offset, length)
+            override fun close() { try { input.close() } finally { c.disconnect() } }
+        })
     }
 
     private fun publishProgress(writer: Job, dir: File, segmenter: TsSegmenter) = withWriter(writer, dir) {

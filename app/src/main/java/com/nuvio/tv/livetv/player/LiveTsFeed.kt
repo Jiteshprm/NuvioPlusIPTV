@@ -18,6 +18,9 @@ internal class LiveTsFeed : DataSource.Factory {
     val providerReleased = CompletableDeferred<Unit>()
     private var closed = false
     private var connection: HttpURLConnection? = null
+    private var shared: LiveConnection? = null
+    /** A recording has the connection: it isn't this feed's to close. */
+    private var lent = false
     @Volatile var requestedProvider = false
         private set
     private var lastPlaybackCloseNs: Long? = null
@@ -36,6 +39,16 @@ internal class LiveTsFeed : DataSource.Factory {
         if (acceptedPlayback) lastPlaybackCloseNs = System.nanoTime()
     }
 
+    /** The open connection, once it's one a recording can carry on with. */
+    @Synchronized fun shareable(c: LiveConnection) { shared = c; lent = false }
+
+    /** Lends the provider connection to a recording; this feed keeps getting a copy. */
+    fun lend(unplayed: Double): LiveConnection.Lease? {
+        val open = synchronized(this) { shared.takeUnless { closed } } ?: return null
+        return open.lend(unplayed) { synchronized(this) { if (!closed) lent = true; !closed } }
+            ?.also { lease -> lease.onReturned = { synchronized(this) { lent = false } } }
+    }
+
     /** A one-slot server can observe its socket closing shortly after disconnect() returns. */
     @Synchronized fun remainingSettleMs(): Long {
         val closedAt = lastPlaybackCloseNs ?: return 0
@@ -45,8 +58,12 @@ internal class LiveTsFeed : DataSource.Factory {
 
     /** Revoke synchronously; the caller disconnects this socket on an IO worker. */
     fun retire(): HttpURLConnection? {
-        val active = synchronized(this) { closed = true; connection.also { connection = null } }
+        val active = synchronized(this) {
+            closed = true
+            connection.takeUnless { lent }.also { connection = null }
+        }
         bytes.stop()
+        synchronized(this) { shared }?.leave()
         firstReader.cancel()
         return active
     }

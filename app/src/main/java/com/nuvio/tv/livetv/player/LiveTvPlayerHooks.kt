@@ -228,6 +228,7 @@ class LiveTvPlayerHooks @Inject constructor(
                 playback.timeshiftEnabled = it.timeshiftEnabled
                 playback.timeshiftMinutes = it.timeshiftMinutes
                 playback.rewindAlways = it.timeshiftEnabled && it.rewindAlways
+                playback.shareConnectionForRecording = it.recordShareConnection
                 playback.setBufferStorage(it.recordingStorage)
                 playback.captionsByDefault = it.captionsByDefault
             }

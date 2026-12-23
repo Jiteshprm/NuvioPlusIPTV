@@ -89,6 +89,37 @@ class LiveTsFeedHttpTest {
         }
     }
 
+    @Test fun `a recording carries on with the rewind buffer's connection, during it and after it`() {
+        val fixture = ByteArray(1_200_000) { (it % 251).toByte() }
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody(Buffer().write(fixture)).throttleBody(8192, 10, TimeUnit.MILLISECONDS))
+            recorder.shareConnections = true
+            val s = checkNotNull(recorder.start(server.url("/channel.ts").toString(), emptyMap(), 10, fastTs = true))
+            val view = checkNotNull(s.liveTs).createDataSource()
+            fun read(count: Int, from: (ByteArray, Int, Int) -> Int): ByteArray {
+                val out = ByteArray(count)
+                var at = 0
+                while (at < count) { val n = from(out, at, count - at); assertTrue(n > 0); at += n }
+                return out
+            }
+            try {
+                view.open(DataSpec(Uri.parse("livetv://local/live.ts")))
+                assertArrayEquals(fixture.copyOf(50_000), read(50_000, view::read))
+                val lease = checkNotNull(recorder.lendToRecording(0.0))
+                val first = read(100_000, lease::read)
+                val start = fixture.indices.first { i -> i >= 50_000 && (0 until 251).all { fixture[i + it] == first[it] } } % 251
+                assertArrayEquals("Watching carries on through the recording", fixture.copyOfRange(50_000, 100_000), read(50_000, view::read))
+                // Another channel: the recording keeps the connection to itself.
+                recorder.stop()
+                view.close()
+                val rest = read(300_000, lease::read)
+                for (i in rest.indices) assertEquals(((start + first.size + i) % 251).toByte(), rest[i])
+                lease.handBack()
+                assertEquals(1, server.requestCount)
+            } finally { view.close(); recorder.stop() }
+        }
+    }
+
     @Test fun `replacement waits for a canceled provider read even when disconnect returns early`() {
         val reading = CountDownLatch(1)
         val canceled = CountDownLatch(1)

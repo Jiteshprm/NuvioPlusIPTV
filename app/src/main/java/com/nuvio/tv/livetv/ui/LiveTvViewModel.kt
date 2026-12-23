@@ -2302,15 +2302,23 @@ class LiveTvViewModel @Inject constructor(
                 // Once the connection is handed over, finish committing it even if this screen
                 // closes. Before that point, cancellation leaves live playback untouched.
                 withContext(NonCancellable) {
-                    if (watching) { playback.handOverForRecording(); handedOver = true }
-                    val rec = withContext(Dispatchers.IO) {
+                    // Sharing it leaves the picture playing; where that can't be done it's handed over.
+                    val shared = if (watching && settings.value.recordShareConnection) playback.shareForRecording(
+                        channel, recorder.preparedPlaylist(storage)
+                    ) { recorder.activeFor(channel.key) != null } else null
+                    val handOver = watching && shared == null && playback.playingChannel?.key == channel.key
+                    if (handOver) { playback.handOverForRecording(); handedOver = true }
+                    val rec = try { withContext(Dispatchers.IO) {
                         recorder.start(
                             channel = channel, url = url, title = title,
                             episode = full?.episode, description = full?.description,
                             programStartMs = show?.startMs ?: 0L, programStopMs = show?.stopMs ?: 0L,
-                            stopAtMs = stopAt, startDelayMs = if (watching) 1_500L else 0L,
-                            preparedStorage = storage,
+                            stopAtMs = stopAt, startDelayMs = if (handOver) 1_500L else 0L,
+                            preparedStorage = storage, live = shared,
                         )
+                    } } catch (failure: Throwable) {
+                        shared?.handBack()
+                        throw failure
                     }
                     if (request.isActive && handedOver && playback.playingChannel?.key == channel.key && playback.state.value.catchupTitle == null) {
                         if (rec.isRecording) playback.playFromRecording(recorder.playlistFile(rec))

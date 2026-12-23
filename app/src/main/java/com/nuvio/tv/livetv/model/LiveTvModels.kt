@@ -771,6 +771,11 @@ data class LiveTvSettings(
     /** Recordings: finished ones older than this many days are deleted by themselves (0 = never). */
     val recordingKeepDays: Int = 0,
     /**
+     * Record while watching carries on with the player's open connection ([com.nuvio.tv.livetv.player.LiveConnection]) instead
+     * of closing it and opening another, so the picture doesn't stop. Experimental, off by default.
+     */
+    val recordShareConnection: Boolean = false,
+    /**
      * Recordings: a show's folder lists its recordings last to first (descending). Off: first to
      * last, as before. Only how they're listed: Play next and Up next keep watching order.
      */

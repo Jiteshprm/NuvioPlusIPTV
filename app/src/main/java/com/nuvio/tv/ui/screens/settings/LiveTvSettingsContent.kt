@@ -1860,6 +1860,13 @@ internal fun LiveTvSettingsContent(
                         onClick = { update { it.copy(recordingsDescending = !it.recordingsDescending) } }
                     )
                     SettingsToggleRow(
+                        context.getString(R.string.iptv_settings_record_share_connection),
+                        context.getString(R.string.iptv_settings_record_share_connection_desc),
+                        s.recordShareConnection,
+                        { update { it.copy(recordShareConnection = !it.recordShareConnection) } },
+                        expandSubtitleOnFocus = true
+                    )
+                    SettingsToggleRow(
                         context.getString(R.string.iptv_settings_limit_provider_connections),
                         context.getString(R.string.iptv_settings_limit_provider_connections_desc),
                         s.limitProviderConnections,

@@ -18,6 +18,7 @@ too. Typing in the box uses the box instead and leaves this file alone.
 
 ## Recordings
 - New recording schedules are saved before they are activated. Check that a scheduled recording survives an app restart and that a failed save shows a warning.
+- New, off by default: Recordings settings, "Use same connection for playing and recording". Open a TS channel, press Record and check that the picture carries on without a break, also when the recording stops. Try a pause of a few seconds and one of over a minute, going to Home and back, and Rewind Anytime on and off.
 
 ## Sports
 - In Modern All Events, press Down from Today to reach the games and Back from a game row to open the side menu.
