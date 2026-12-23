@@ -1908,7 +1908,7 @@ private fun SeriesPosterCard(
 }
 
 /**
- * Scheduled: a heading for each day ("Today · Sat 21 Nov"), then that day's shows in time order.
+ * Scheduled: a heading for each day ("Today 21 Nov"), then that day's shows in time order.
  * Left and Right jump to the previous or next day.
  */
 @Composable
@@ -2043,15 +2043,11 @@ private fun dayStartOf(ms: Long): Long = java.util.Calendar.getInstance().apply 
     set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
 }.timeInMillis
 
-/** "Today · Sat 21 Nov", "Tomorrow · Sun 22 Nov", else "Friday 27 Nov". */
-private fun dayHeading(context: android.content.Context, dayStart: Long): String {
+/** "Today 21 Nov", "Tomorrow 22 Nov", "Yesterday 20 Nov", else "Friday 27 Nov". */
+internal fun dayHeading(context: android.content.Context, dayStart: Long, nowMs: Long = System.currentTimeMillis()): String {
     val noon = dayStart + 12 * 3_600_000L
-    val date = SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(noon))
-    return when (dayOffset(noon)) {
-        0L -> context.getString(R.string.iptv_rec_day_today, date)
-        1L -> context.getString(R.string.iptv_rec_day_tomorrow, date)
-        else -> SimpleDateFormat("EEEE d MMM", Locale.getDefault()).format(Date(noon))
-    }
+    return if (dayOffset(noon, nowMs) in -1L..1L) shortDayLabel(context, noon, nowMs)
+        else SimpleDateFormat("EEEE d MMM", Locale.getDefault()).format(Date(noon))
 }
 
 /** A finished recording: its poster with how much you've watched, then title, day and length. */
@@ -2119,7 +2115,7 @@ internal fun RecordedCard(
         LiveText(
             if (failed) rec.problem ?: androidx.compose.ui.res.stringResource(R.string.iptv_rec_couldnt_record)
             else listOfNotNull(
-                recordedDayLabel(rec.programStartMs.takeIf { it > 0 } ?: rec.startedAtMs),
+                shortDayLabel(context, rec.programStartMs.takeIf { it > 0 } ?: rec.startedAtMs),
                 // Started but not finished: how much is left, instead of the full length.
                 resumeFraction?.takeIf { rec.durationSec > 0 && !watched }
                     ?.let { f -> context.getString(R.string.iptv_rec_minutes_left, (((1f - f) * rec.durationSec) / 60f).toInt().coerceAtLeast(1)) }
@@ -2226,35 +2222,31 @@ private fun savedOnLabel(context: android.content.Context, storage: RecordingsVi
     )
 }
 
-/** The day a recording is from, always as its date ("Sun 29 Nov"), however recent it is. */
-internal fun recordedDayLabel(ms: Long): String = SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(ms))
-
-/** [recordedDayLabel] with the time: "Sun 29 Nov, 8:30 PM". */
-internal fun recordedDateLabel(context: android.content.Context, ms: Long): String = dateLabel(context, ms, recordedDayLabel(ms))
-
-internal fun dateLabel(context: android.content.Context, ms: Long, day: String = shortDayLabel(context, ms)): String {
+internal fun dateLabel(context: android.content.Context, ms: Long): String {
+    val day = shortDayLabel(context, ms)
     return context.getString(R.string.iptv_rec_date_time, day, SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(ms)))
 }
 
 /** Whole days from today to the day [ms] falls on (0 = today, 1 = tomorrow, -1 = yesterday). */
-private fun dayOffset(ms: Long): Long {
+private fun dayOffset(ms: Long, nowMs: Long): Long {
     val cal = java.util.Calendar.getInstance()
+    // Counted in days since 1970 on this device's clock, so it also holds from one year to the next.
     fun dayIndex(t: Long): Long {
         cal.timeInMillis = t
-        return cal.get(java.util.Calendar.YEAR) * 400L + cal.get(java.util.Calendar.DAY_OF_YEAR)
+        return Math.floorDiv(t + cal.get(java.util.Calendar.ZONE_OFFSET) + cal.get(java.util.Calendar.DST_OFFSET), 86_400_000L)
     }
-    return dayIndex(ms) - dayIndex(System.currentTimeMillis())
+    return dayIndex(ms) - dayIndex(nowMs)
 }
 
-/** "Today", "Tomorrow", "Yesterday", the weekday within a week, else the date (recordings to come; ones already made: [recordedDayLabel]). */
-internal fun shortDayLabel(context: android.content.Context, ms: Long): String {
-    return when (val diff = dayOffset(ms)) {
+/** A day, always with its date: "Today 23 Dec", "Tomorrow 24 Dec", "Yesterday 22 Dec", else "Sun 29 Nov". */
+internal fun shortDayLabel(context: android.content.Context, ms: Long, nowMs: Long = System.currentTimeMillis()): String {
+    val name = when (dayOffset(ms, nowMs)) {
         0L -> context.getString(R.string.iptv_manual_recording_today)
         1L -> context.getString(R.string.iptv_manual_recording_tomorrow)
         -1L -> context.getString(R.string.calendar_yesterday)
-        in -6L..6L -> SimpleDateFormat("EEE", Locale.getDefault()).format(Date(ms))
-        else -> SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(ms))
+        else -> return SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(ms))
     }
+    return name + " " + SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(ms))
 }
 
 internal fun durationLabel(context: android.content.Context, sec: Double): String {
