@@ -2119,7 +2119,7 @@ internal fun RecordedCard(
         LiveText(
             if (failed) rec.problem ?: androidx.compose.ui.res.stringResource(R.string.iptv_rec_couldnt_record)
             else listOfNotNull(
-                shortDayLabel(context, rec.programStartMs.takeIf { it > 0 } ?: rec.startedAtMs),
+                recordedDayLabel(rec.programStartMs.takeIf { it > 0 } ?: rec.startedAtMs),
                 // Started but not finished: how much is left, instead of the full length.
                 resumeFraction?.takeIf { rec.durationSec > 0 && !watched }
                     ?.let { f -> context.getString(R.string.iptv_rec_minutes_left, (((1f - f) * rec.durationSec) / 60f).toInt().coerceAtLeast(1)) }
@@ -2226,8 +2226,13 @@ private fun savedOnLabel(context: android.content.Context, storage: RecordingsVi
     )
 }
 
-internal fun dateLabel(context: android.content.Context, ms: Long): String {
-    val day = shortDayLabel(context, ms)
+/** The day a recording is from, always as its date ("Sun 29 Nov"), however recent it is. */
+internal fun recordedDayLabel(ms: Long): String = SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(ms))
+
+/** [recordedDayLabel] with the time: "Sun 29 Nov, 8:30 PM". */
+internal fun recordedDateLabel(context: android.content.Context, ms: Long): String = dateLabel(context, ms, recordedDayLabel(ms))
+
+internal fun dateLabel(context: android.content.Context, ms: Long, day: String = shortDayLabel(context, ms)): String {
     return context.getString(R.string.iptv_rec_date_time, day, SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(ms)))
 }
 
@@ -2241,7 +2246,7 @@ private fun dayOffset(ms: Long): Long {
     return dayIndex(ms) - dayIndex(System.currentTimeMillis())
 }
 
-/** "Today", "Tomorrow", "Yesterday", the weekday within a week, else the date. */
+/** "Today", "Tomorrow", "Yesterday", the weekday within a week, else the date (recordings to come; ones already made: [recordedDayLabel]). */
 internal fun shortDayLabel(context: android.content.Context, ms: Long): String {
     return when (val diff = dayOffset(ms)) {
         0L -> context.getString(R.string.iptv_manual_recording_today)

@@ -31,7 +31,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import android.content.Context
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -152,8 +151,8 @@ internal fun groupRecorded(done: List<LiveTvRecording>, posters: Map<String, Str
 /** Where you are in one recording. */
 internal data class EpisodeState(val watched: Boolean, val resumeMs: Long?)
 
-internal fun episodeLabel(context: Context, rec: LiveTvRecording): String =
-    rec.episode?.takeIf { it.isNotBlank() } ?: shortDayLabel(context, airedMs(rec))
+internal fun episodeLabel(rec: LiveTvRecording): String =
+    rec.episode?.takeIf { it.isNotBlank() } ?: recordedDayLabel(airedMs(rec))
 
 /**
  * The episode's own name: the guide's sub-title when it gave one (and it isn't just the show's
@@ -235,7 +234,7 @@ internal fun RecordedFolderCard(
         )
         LiveText(
             (if (watched >= show.episodes.size) stringResource(R.string.iptv_rec_show_all_watched) else stringResource(R.string.iptv_rec_show_watched_of, watched, show.episodes.size)) +
-                " · " + shortDayLabel(LocalContext.current, airedMs(newest)),
+                " · " + recordedDayLabel(airedMs(newest)),
             size = 12.sp,
             color = colors.TextSecondary
         )
@@ -337,7 +336,7 @@ internal fun RecordedShowPage(
                 )
                 LiveText(show.title, size = 28.sp, weight = FontWeight.Bold, maxLines = 2)
                 PillButton(
-                    (if (nextResume != null) stringResource(R.string.iptv_rec_resume_episode, episodeLabel(LocalContext.current, next)) else stringResource(R.string.iptv_rec_play_episode, episodeLabel(LocalContext.current, next))),
+                    (if (nextResume != null) stringResource(R.string.iptv_rec_resume_episode, episodeLabel(next)) else stringResource(R.string.iptv_rec_play_episode, episodeLabel(next))),
                     primary = true,
                     modifier = Modifier.fillMaxWidth().focusRequester(first).focusRequester(buttons[0])
                         .then(if (pageFocus != null) Modifier.focusRequester(pageFocus) else Modifier),
@@ -490,9 +489,9 @@ private fun EpisodeRow(
                     modifier = Modifier.weight(1f, fill = false)
                 )
                 Spacer(Modifier.width(10.dp))
-                LiveText(episodeLabel(LocalContext.current, rec), size = 13.sp, weight = FontWeight.Medium, color = colors.TextSecondary, maxLines = 1)
+                LiveText(episodeLabel(rec), size = 13.sp, weight = FontWeight.Medium, color = colors.TextSecondary, maxLines = 1)
             } else LiveText(
-                episodeLabel(LocalContext.current, rec),
+                episodeLabel(rec),
                 size = 17.sp,
                 weight = FontWeight.SemiBold,
                 color = if (state.watched) colors.TextSecondary else colors.TextPrimary,
@@ -501,7 +500,7 @@ private fun EpisodeRow(
             LiveText(
                 if (failed) rec.problem ?: stringResource(R.string.iptv_rec_couldnt_record)
                 else listOfNotNull(
-                    dateLabel(LocalContext.current, airedMs(rec)),
+                    recordedDateLabel(LocalContext.current, airedMs(rec)),
                     durationLabel(LocalContext.current, rec.durationSec).takeIf { rec.durationSec > 0 },
                     sizeLabel(rec.sizeBytes).takeIf { rec.sizeBytes > 0 }
                 ).joinToString(" · "),

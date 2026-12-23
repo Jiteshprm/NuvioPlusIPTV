@@ -270,7 +270,7 @@ internal fun MuiRecordedTab(
                     stringResource(R.string.iptv_rec_episodes_count, eps.size),
                     stringResource(R.string.iptv_rec_new_count, fresh).takeIf { fresh > 0 },
                 ).joinToString(" · ") else listOfNotNull(
-                    shortDayLabel(context, airedOf(newest)),
+                    recordedDayLabel(airedOf(newest)),
                     durationLabel(context, newest.durationSec).takeIf { newest.durationSec > 0 },
                 ).joinToString(" · ")
                 val selected = entry.key == shown.key
@@ -278,7 +278,7 @@ internal fun MuiRecordedTab(
                 val rowBytes = eps.sumOf { it.sizeBytes }
                 val channelLine = if (entry is RecordedShow) listOfNotNull(
                     newest.channelName.takeIf { it.isNotBlank() },
-                    shortDayLabel(context, airedOf(newest)),
+                    recordedDayLabel(airedOf(newest)),
                 ).joinToString(" · ") else newest.channelName
                 val detailLine = listOfNotNull(
                     rowArt?.genres?.take(2)?.takeIf { it.isNotEmpty() }?.joinToString(", "),
@@ -395,7 +395,7 @@ internal fun MuiRecordedTab(
                         ?: byAired.firstOrNull { states[it.id]?.first == false }
                         ?: eps.maxByOrNull { airedOf(it) } ?: single
                     MuiActionRound(
-                        androidx.compose.material.icons.Icons.Filled.PlayArrow, stringResource(R.string.mui_play_next) + " · " + episodeLabel(context, next),
+                        androidx.compose.material.icons.Icons.Filled.PlayArrow, stringResource(R.string.mui_play_next) + " · " + episodeLabel(next),
                         requester = buttonReq, onLong = { onMenu(next) }, onClick = { onPlay(next) },
                     )
                     if (rule != null) {
@@ -457,7 +457,7 @@ internal fun MuiRecordedTab(
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         MuiText(
                             if (failed) single.problem ?: stringResource(R.string.iptv_rec_couldnt_record)
-                            else stringResource(R.string.mui_rec_recorded_from, single.channelName, dateLabel(context, airedOf(single))),
+                            else stringResource(R.string.mui_rec_recorded_from, single.channelName, recordedDateLabel(context, airedOf(single))),
                             size = 14, color = if (failed) Mui.Live else Mui.Text,
                         )
                         MuiText(
@@ -539,7 +539,7 @@ private fun MuiEpisodeRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                val label = if (single) null else episodeLabel(context, rec)
+                val label = if (single) null else episodeLabel(rec)
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MuiText(
                         name ?: label ?: rec.title, size = 16, strong = true,
@@ -551,7 +551,7 @@ private fun MuiEpisodeRow(
                 if (failed) {
                     MuiText(rec.problem ?: stringResource(R.string.iptv_rec_couldnt_record), size = 12, color = Mui.Live, modifier = Modifier.widthIn(max = 260.dp))
                 } else {
-                    Box(Modifier.width(96.dp), contentAlignment = Alignment.CenterEnd) { MuiText(shortDayLabel(context, airedOf(rec)), size = 12, color = Mui.Dim) }
+                    Box(Modifier.width(96.dp), contentAlignment = Alignment.CenterEnd) { MuiText(recordedDayLabel(airedOf(rec)), size = 12, color = Mui.Dim) }
                     Box(Modifier.width(60.dp), contentAlignment = Alignment.CenterEnd) {
                         if (rec.durationSec > 0) MuiText(durationLabel(context, rec.durationSec), size = 12, color = Mui.Dim)
                     }
@@ -569,7 +569,7 @@ private fun MuiEpisodeRow(
                 }
                 if (!failed && rec.channelName.isNotBlank()) {
                     MuiText(
-                        listOf(rec.channelName, dateLabel(context, airedOf(rec))).joinToString(" · "),
+                        listOf(rec.channelName, recordedDateLabel(context, airedOf(rec))).joinToString(" · "),
                         size = 12, color = Mui.Dim, modifier = Modifier.padding(top = 4.dp),
                     )
                 }

@@ -17,6 +17,7 @@ too. Typing in the box uses the box instead and leaves this file alone.
 ## Rewind Anytime
 
 ## Recordings
+- The Recordings list always shows a recording's date, like "Sun 29 Nov", also for today, yesterday and the last week. Check a recording from yesterday and one from last weekend. Scheduled recordings still say Today and Tomorrow.
 - New recording schedules are saved before they are activated. Check that a scheduled recording survives an app restart and that a failed save shows a warning.
 - New, off by default: Recordings settings, "Use same connection for playing and recording". Open a TS channel, press Record and check that the picture carries on without a break, also when the recording stops. Try a pause of a few seconds and one of over a minute, going to Home and back, and Rewind Anytime on and off.
 
