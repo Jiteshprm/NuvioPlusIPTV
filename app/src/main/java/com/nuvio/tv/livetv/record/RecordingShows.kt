@@ -149,6 +149,15 @@ internal fun groupRecorded(done: List<LiveTvRecording>, posters: Map<String, Str
     return out
 }
 
+/** The recordings an entry stands for: a show's episodes, or the one recording. */
+internal val RecordedEntry.recordings: List<LiveTvRecording> get() = when (this) {
+    is RecordedShow -> episodes
+    is SingleRecording -> listOf(rec)
+}
+
+/** The entry recording [id] is in now (its own, or its show's folder), or null when it's gone. */
+internal fun List<RecordedEntry>.holding(id: String): RecordedEntry? = firstOrNull { e -> e.recordings.any { it.id == id } }
+
 /** Where you are in one recording. */
 internal data class EpisodeState(val watched: Boolean, val resumeMs: Long?)
 
@@ -266,7 +275,10 @@ internal fun RecordedShowPage(
     /** Lists the episodes last to first. */
     descending: Boolean = false,
     /** Hands the page the highlight again (on its Play button) when it has wandered off. */
-    pageFocus: FocusRequester? = null
+    pageFocus: FocusRequester? = null,
+    /** Back from playing this episode: the page opens with the highlight on it, not on Play. */
+    returnToId: String? = null,
+    onReturned: () -> Unit = {}
 ) {
     androidx.activity.compose.BackHandler(onBack = onClose)
     val colors = NuvioTheme.colors
@@ -279,7 +291,6 @@ internal fun RecordedShowPage(
     val nextResume = states[next.id]?.resumeMs
     val listed = remember(show, descending) { show.listed(descending) }
     val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { kotlinx.coroutines.delay(80); runCatching { first.requestFocus() } }
     // Right and Left go straight across: from a button to the episode you were last on (the next
     // to watch at first), and back to the button you were last on (Play at first). Left to the
     // TV, a button with no episode level with it needed several presses (or did nothing).
@@ -297,6 +308,15 @@ internal fun RecordedShowPage(
             if (listState.layoutInfo.visibleItemsInfo.none { it.index == index }) listState.scrollToItem(index)
             kotlinx.coroutines.delay(16)
             runCatching { episodeFocus[listed[index].id]?.requestFocus() }
+        }
+    }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(80)
+        // Coming into the page always lands on Play; from there it can go across to the episode.
+        runCatching { first.requestFocus() }
+        if (returnToId != null) {
+            if (listed.any { it.id == returnToId }) { lastEpisodeId = returnToId; toEpisodes() }
+            onReturned()
         }
     }
     val totalBytes = show.episodes.sumOf { it.sizeBytes }
