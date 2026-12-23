@@ -17,6 +17,7 @@ too. Typing in the box uses the box instead and leaves this file alone.
 ## Rewind Anytime
 
 ## Recordings
+- After playing a recording, Back returns the highlight to that recording instead of the top of the list. Try one far down the list, an episode inside a show, one played from a show's own page and one played with Play next.
 - New recording schedules are saved before they are activated. Check that a scheduled recording survives an app restart and that a failed save shows a warning.
 - New, off by default: Recordings settings, "Use same connection for playing and recording". Open a TS channel, press Record and check that the picture carries on without a break, also when the recording stops. Try a pause of a few seconds and one of over a minute, going to Home and back, and Rewind Anytime on and off.
 

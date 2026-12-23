@@ -713,15 +713,42 @@ fun RecordingsScreen(
     var launchedShowKey by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { RecordingsLaunch.takeShow()?.let { openShowKey = it; launchedShowKey = it } }
     val openShow = entries.firstOrNull { it.key == openShowKey } as? RecordedShow
+    // The recording being played (kept while it plays), and the one the page has just come back from:
+    // the highlight returns to that one instead of the top.
+    var playedId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var returnTo by remember { mutableStateOf(playedId) }
+    val playRecording: (LiveTvRecording, Boolean) -> Unit = { rec, fromStart ->
+        playedId = rec.id
+        onPlay(viewModel.playUrl(rec), rec.title, posters[rec.id], rec.id, fromStart)
+    }
+    // The Recorded tab's list (it keeps its place while another page is open).
+    val recordedList = androidx.compose.foundation.lazy.rememberLazyListState()
+    val recordedRows = remember { HashMap<String, FocusRequester>() }
+    val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    // The show whose page was open last.
+    var leftShowKey by remember { mutableStateOf<String?>(null) }
+    // The first row, brought back into view when the list is further down: off screen it can't take the highlight.
+    suspend fun highlightTop() {
+        val rows = recordedList.layoutInfo.visibleItemsInfo
+        val cards = gridState.layoutInfo.visibleItemsInfo
+        kotlinx.coroutines.withTimeoutOrNull(200) {
+            if (rows.isNotEmpty() && rows.none { it.index == 0 }) { recordedList.scrollToItem(0); kotlinx.coroutines.delay(16) }
+            if (cards.isNotEmpty() && cards.none { it.index == 0 }) { gridState.scrollToItem(0); kotlinx.coroutines.delay(16) }
+        }
+        runCatching { first.requestFocus() }
+    }
     LaunchedEffect(openShow == null) {
         if (openShow == null) {
+            // Back from the player: the played recording takes the highlight (below).
+            if (returnTo != null && openShowKey == null) return@LaunchedEffect
             // (Opened from Home: give the list a moment to be read before giving up on the folder.)
             if (openShowKey != null) kotlinx.coroutines.delay(1_500)
             openShowKey = null
-            // Back from a folder: the highlight returns to the top of the Recorded tab.
+            // Back from a folder: the highlight returns to the show in the list, else to the top of the Recorded tab.
             kotlinx.coroutines.delay(120)
-            runCatching { first.requestFocus() }
-        }
+            val row = recordedList.layoutInfo.visibleItemsInfo.firstOrNull { it.key == leftShowKey }?.let { recordedRows[leftShowKey] }
+            if (row != null) runCatching { row.requestFocus() } else highlightTop()
+        } else leftShowKey = openShow.key
     }
     // The open folder's page, to hand it the highlight back.
     val folderFocus = remember { FocusRequester() }
@@ -740,7 +767,7 @@ fun RecordingsScreen(
             rec.problem?.let { recContext.getString(R.string.iptv_rec_nothing_yet_problem, rec.title, it) }
                 ?: recContext.getString(R.string.iptv_rec_nothing_yet_wait, rec.title)
         )
-        else onPlay(viewModel.playUrl(rec), rec.title, posters[rec.id], rec.id, false)
+        else playRecording(rec, false)
     }
     // The tabs: Recorded first. Until one is picked, it opens on the first one that has anything.
     var pickedTab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(-1) }
@@ -759,6 +786,9 @@ fun RecordingsScreen(
     val tabReqs = remember { List(3) { FocusRequester() } }
     // Watch on the Recording now strip (Up from the list lands there).
     val nowWatchReq = remember { FocusRequester() }
+    // Watch on the strip above it, when two are recording.
+    val nowFirstReq = remember { FocusRequester() }
+    val returnReq = remember { FocusRequester() }
     // Posters for the shows set to record (the recordings' own are looked up above).
     val titlePosters by viewModel.titlePosters.collectAsStateWithLifecycle()
     LaunchedEffect(schedules, seriesRules, repeatRules) {
@@ -866,14 +896,15 @@ fun RecordingsScreen(
                             onStop = { viewModel.stop(rec) },
                             onMenu = { menuFor = rec },
                             // The last strip takes Up from the list; Up from a strip goes to the tab you're on.
-                            watchRequester = if (rec === now.take(2).last()) nowWatchReq else null,
+                            watchRequester = if (rec === now.take(2).last()) nowWatchReq else nowFirstReq,
                             upTo = if (rec === now.first()) tabReqs[tab] else null,
                         ) else RecordingNowCard(
                             rec = rec,
                             nowMs = nowMs,
                             onWatch = { playNow(rec) },
                             onStop = { viewModel.stop(rec) },
-                            onMenu = { menuFor = rec }
+                            onMenu = { menuFor = rec },
+                            watchRequester = if (rec === now.take(2).last()) nowWatchReq else nowFirstReq
                         )
                     }
                     if (now.size > 2) {
@@ -924,12 +955,17 @@ fun RecordingsScreen(
                             onOpenFolder = { openShowKey = it },
                             onSeriesOptions = { seriesMenu = it },
                             art = art,
-                            onPlayFromStart = { rec -> onPlay(viewModel.playUrl(rec), rec.title, posters[rec.id], rec.id, true) },
+                            onPlayFromStart = { rec -> playRecording(rec, true) },
                             onMove = if (storage.choices.size > 1) ({ recs -> movePick = recs }) else null,
                             onDelete = { confirmDelete = it },
                             onDeleteAll = { confirmDeleteShow = it },
                             onSeriesBackups = { seriesBackupMenu = it.id },
                             descending = look.recordingsDescending,
+                            showsState = recordedList,
+                            rowReqs = recordedRows,
+                            // Not while a show's page is open on top: that one takes the highlight itself.
+                            returnToId = returnTo.takeIf { id -> openShowKey == null && now.take(2).none { it.id == id } },
+                            onReturned = { returnTo = null },
                             nextOf = { title ->
                                 val ruleId = seriesRules.firstOrNull { !it.matchKeyword && posterKey(it.title) == posterKey(title) }?.id
                                 if (ruleId == null) null else schedules.filter { it.seriesId == ruleId && it.startMs > System.currentTimeMillis() }.minOfOrNull { it.startMs }
@@ -937,12 +973,14 @@ fun RecordingsScreen(
                         )
                         else LazyVerticalGrid(
                             columns = GridCells.Fixed(POSTER_COLUMNS),
+                            state = gridState,
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
                             verticalArrangement = Arrangement.spacedBy(18.dp),
                             contentPadding = PaddingValues(top = 4.dp, bottom = 40.dp)
                         ) {
                             gridItems(entries, key = { it.key }) { entry ->
                                 val isFirst = entry.key == entries.firstOrNull()?.key
+                                val isReturn = returnTo?.let { id -> entry.recordings.any { it.id == id } } == true
                                 when (entry) {
                                     is RecordedShow -> {
                                         val counts = remember(entry, resumeTick) {
@@ -954,7 +992,8 @@ fun RecordingsScreen(
                                             poster = entry.episodes.firstNotNullOfOrNull { posters[it.id] } ?: titlePosters[posterKey(entry.title)],
                                             watched = counts.first,
                                             fresh = counts.second,
-                                            modifier = if (isFirst) Modifier.focusRequester(first) else Modifier,
+                                            modifier = (if (isFirst) Modifier.focusRequester(first) else Modifier)
+                                                .then(if (isReturn) Modifier.focusRequester(returnReq) else Modifier),
                                             onClick = { openShowKey = entry.key },
                                             onMenu = { openShowKey = entry.key }
                                         )
@@ -968,9 +1007,10 @@ fun RecordingsScreen(
                                             resumeFraction = resumeTick.let { viewModel.resume(rec) }?.let { ms ->
                                                 if (rec.durationSec > 0) (ms / 1000.0 / rec.durationSec).toFloat().coerceIn(0f, 1f) else null
                                             },
-                                            modifier = if (isFirst) Modifier.focusRequester(first) else Modifier,
+                                            modifier = (if (isFirst) Modifier.focusRequester(first) else Modifier)
+                                                .then(if (isReturn) Modifier.focusRequester(returnReq) else Modifier),
                                             onClick = {
-                                                if (rec.status != RecordingStatus.FAILED) onPlay(viewModel.playUrl(rec), rec.title, posters[rec.id], rec.id, false)
+                                                if (rec.status != RecordingStatus.FAILED) playRecording(rec, false)
                                                 else menuFor = rec
                                             },
                                             onMenu = { menuFor = rec }
@@ -1120,7 +1160,9 @@ fun RecordingsScreen(
                 },
                 backdrop = look.guideBackdrop,
                 descending = look.recordingsDescending,
-                pageFocus = folderFocus
+                pageFocus = folderFocus,
+                returnToId = returnTo,
+                onReturned = { returnTo = null }
             )
         }
         if (moving == null && showOptimization) optimization?.let { state ->
@@ -1170,14 +1212,38 @@ fun RecordingsScreen(
     }
     val anything = recordings.isNotEmpty() || schedules.isNotEmpty() || seriesRules.isNotEmpty() || repeatRules.isNotEmpty()
     LaunchedEffect(anything) {
+        val back = returnTo
+        playedId = null
         kotlinx.coroutines.delay(120)
         // A folder open (back from watching one of its episodes): the folder keeps the highlight.
         if (openShowKey != null) return@LaunchedEffect
+        // Back from the player: to Watch on its strip while it still records, else to it in the
+        // list (the Modern list does that itself). When it's gone, the top as usual.
+        if (back != null) {
+            val strip = now.take(2).indexOfFirst { it.id == back }
+            val at = if (tab == TAB_RECORDED) entries.indexOfFirst { e -> e.recordings.any { it.id == back } } else -1
+            when {
+                strip >= 0 -> {
+                    runCatching { (if (strip == now.take(2).lastIndex) nowWatchReq else nowFirstReq).requestFocus() }
+                    returnTo = null
+                    return@LaunchedEffect
+                }
+                at >= 0 && modern -> return@LaunchedEffect
+                at >= 0 -> {
+                    if (gridState.layoutInfo.visibleItemsInfo.none { it.index == at }) gridState.scrollToItem(at)
+                    kotlinx.coroutines.delay(16)
+                    runCatching { returnReq.requestFocus() }
+                    returnTo = null
+                    return@LaunchedEffect
+                }
+                else -> returnTo = null
+            }
+        }
         // The top of the tab that's open; its tab when it's empty; nothing yet: New Recording.
         runCatching {
             when {
                 !anything -> newButton.requestFocus()
-                tabHasItems -> first.requestFocus()
+                tabHasItems -> highlightTop()
                 else -> tabReqs[tab].requestFocus()
             }
         }
@@ -1347,8 +1413,8 @@ fun RecordingsScreen(
             )
             if (rec.status != RecordingStatus.FAILED) {
                 val resumeAt = viewModel.resume(rec)
-                add(recContext.getString(if (resumeAt != null) R.string.detail_btn_resume else R.string.iptv_od_play) to { menuFor = null; onPlay(viewModel.playUrl(rec), rec.title, posters[rec.id], rec.id, false) })
-                if (resumeAt != null) add(recContext.getString(R.string.iptv_rec_play_from_beginning) to { menuFor = null; onPlay(viewModel.playUrl(rec), rec.title, posters[rec.id], rec.id, true) })
+                add(recContext.getString(if (resumeAt != null) R.string.detail_btn_resume else R.string.iptv_od_play) to { menuFor = null; playRecording(rec, false) })
+                if (resumeAt != null) add(recContext.getString(R.string.iptv_rec_play_from_beginning) to { menuFor = null; playRecording(rec, true) })
             }
             // Another TV's recording is stopped on that TV.
             if (rec.isRecording && !rec.fromOtherTv) add(recContext.getString(R.string.iptv_rec_stop_recording) to { menuFor = null; viewModel.stop(rec) })
@@ -1620,7 +1686,9 @@ private fun RecordingNowCard(
     nowMs: Long,
     onWatch: () -> Unit,
     onStop: () -> Unit,
-    onMenu: () -> Unit
+    onMenu: () -> Unit,
+    /** Watch's highlight handle, to come back to it from the player. */
+    watchRequester: FocusRequester
 ) {
     val colors = NuvioTheme.colors
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -1660,7 +1728,7 @@ private fun RecordingNowCard(
         Spacer(Modifier.width(14.dp))
         ProgressLine(fraction, LIVE_RED, Modifier.width(140.dp))
         Spacer(Modifier.width(16.dp))
-        PillButton(androidx.compose.ui.res.stringResource(R.string.iptv_rec_watch), primary = true, onFocus = { watchFocused = it }, onClick = onWatch, onMenu = onMenu)
+        PillButton(androidx.compose.ui.res.stringResource(R.string.iptv_rec_watch), primary = true, modifier = Modifier.focusRequester(watchRequester), onFocus = { watchFocused = it }, onClick = onWatch, onMenu = onMenu)
         Spacer(Modifier.width(10.dp))
         PillButton(androidx.compose.ui.res.stringResource(R.string.iptv_rec_stop), primary = false, onFocus = { stopFocused = it }, onClick = onStop, onMenu = onMenu)
     }

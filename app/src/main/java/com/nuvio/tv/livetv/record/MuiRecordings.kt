@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -190,10 +191,7 @@ internal fun MuiRecordingNow(
 }
 
 /** What the right panel needs for one highlighted entry. */
-private fun episodesOf(entry: RecordedEntry): List<LiveTvRecording> = when (entry) {
-    is RecordedShow -> entry.episodes
-    is SingleRecording -> listOf(entry.rec)
-}
+private fun episodesOf(entry: RecordedEntry): List<LiveTvRecording> = entry.recordings
 
 private fun airedOf(rec: LiveTvRecording): Long = rec.programStartMs.takeIf { it > 0 } ?: rec.startedAtMs
 
@@ -231,18 +229,57 @@ internal fun MuiRecordedTab(
     nextOf: (String) -> Long? = { null },
     /** Lists a show's episodes last to first. */
     descending: Boolean = false,
+    /** The shows' list, kept by the page so it can bring the top back into view. */
+    showsState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
+    /** Highlight handles of the shows on screen, so crossing over lands on something that exists. */
+    rowReqs: MutableMap<String, FocusRequester> = remember { HashMap() },
+    /** Back from playing this recording: the highlight goes to it, not to the top of the list. */
+    returnToId: String? = null,
+    onReturned: () -> Unit = {},
 ) {
     if (entries.isEmpty()) return
     val context = LocalContext.current
     var focusedKey by rememberSaveable { mutableStateOf<String?>(null) }
     val shown = entries.firstOrNull { it.key == focusedKey } ?: entries.first()
-    // Requesters for what's on screen, so crossing over lands on something that exists.
-    val rowReqs = remember { HashMap<String, FocusRequester>() }
+    // The same for its episodes.
     val episodeReqs = remember(shown.key) { LinkedHashMap<String, FocusRequester>() }
     var lastEpisodeId by remember(shown.key) { mutableStateOf<String?>(null) }
     // The shown title's episodes as listed on the right, and the topmost of them on screen.
     val listed = remember(shown, descending) { (shown as? RecordedShow)?.listed(descending) ?: episodesOf(shown) }
     fun topEpisode(): FocusRequester? = listed.firstNotNullOfOrNull { episodeReqs[it.id] }
+    val listState = rememberLazyListState()
+    // The row that has the highlight: a show's key or an episode's id.
+    var highlighted by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(returnToId, shown.key) {
+        val id = returnToId ?: return@LaunchedEffect
+        val entry = entries.holding(id)
+        if (entry == null) {
+            runCatching { firstRequester.requestFocus() }
+            onReturned()
+            return@LaunchedEffect
+        }
+        // Its show first: that puts its episodes on the right, and this runs again with them.
+        if (entry.key != shown.key) { focusedKey = entry.key; return@LaunchedEffect }
+        kotlinx.coroutines.delay(120)
+        // Off screen it isn't there to take the highlight yet: bring it into view first.
+        val row = entries.indexOfFirst { it.key == entry.key }
+        if (showsState.layoutInfo.visibleItemsInfo.none { it.index == row }) showsState.scrollToItem(row)
+        val target = if (entry is RecordedShow) id else entry.key
+        if (entry is RecordedShow) {
+            lastEpisodeId = id
+            val at = listed.indexOfFirst { it.id == id }
+            if (at >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == at }) listState.scrollToItem(at)
+        }
+        // The episode list gives the highlight to the episode it had last, when that's another one
+        // (played with Play next): asking again from inside the list goes to the right one.
+        for (attempt in 1..RETURN_ATTEMPTS) {
+            runCatching { (if (entry is RecordedShow) episodeReqs[id] else rowReqs[target])?.requestFocus() }
+            kotlinx.coroutines.delay(32)
+            if (highlighted == target) break
+        }
+        if (highlighted == null) runCatching { firstRequester.requestFocus() }
+        onReturned()
+    }
 
     Row(Modifier.fillMaxSize().padding(bottom = 18.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
         // ---- The shows.
@@ -250,6 +287,7 @@ internal fun MuiRecordedTab(
             Modifier.width(360.dp).fillMaxHeight().muiGlowRoom()
                 .focusProperties { enter = { rowReqs[shown.key] ?: FocusRequester.Default } }
                 .focusGroup(),
+            state = showsState,
             verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = muiGlowPadding(bottom = 24.dp),
         ) {
@@ -310,7 +348,7 @@ internal fun MuiRecordedTab(
                     logoName = newest.channelName,
                     title = title,
                     sub = sub,
-                    onFocus = { focusedKey = entry.key },
+                    onFocus = { focusedKey = entry.key; highlighted = entry.key },
                     onLong = { if (entry is RecordedShow) onOpenFolder(entry.key) else onMenu(newest) },
                     onClick = {
                         if (entry is RecordedShow) {
@@ -326,7 +364,6 @@ internal fun MuiRecordedTab(
         // buttons, then a series' episodes (or, for a film or one-off, where and when it was recorded).
         val eps = episodesOf(shown)
         val states = remember(shown, resumeTick) { eps.associate { it.id to (isWatched(it) to resumeOf(it)) } }
-        val listState = rememberLazyListState()
         val series = shown is RecordedShow
         val rule = if (shown is RecordedShow) seriesRuleFor(shown.title) else null
         val single = eps.first()
@@ -438,7 +475,7 @@ internal fun MuiRecordedTab(
                             watched = watched,
                             resumeMs = resumeMs,
                             requester = req,
-                            onFocus = { lastEpisodeId = rec.id },
+                            onFocus = { lastEpisodeId = rec.id; highlighted = rec.id },
                             onPlay = { onPlay(rec) },
                             onMenu = { onMenu(rec) },
                         )
@@ -481,6 +518,9 @@ internal fun MuiRecordedTab(
         }
     }
 }
+
+/** How many times the highlight is asked for when coming back to a recording (a frame or two apart). */
+private const val RETURN_ATTEMPTS = 5
 
 /** The height of the four episode rows (and the gaps between them) under a series' hero. */
 internal val MuiEpisodeBlock = 44.dp * 4 + 4.dp * 3 + 8.dp
