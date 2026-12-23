@@ -72,6 +72,12 @@ class ConnectionSettingsPreferencesTest {
         assertTrue(preferences.currentSettings().limitProviderConnections)
     }
 
+    @Test fun `the recordings order is ascending until changed, and is kept`() = runTest {
+        assertFalse(preferences.currentSettings().recordingsDescending)
+        preferences.updateSettings { it.copy(recordingsDescending = true) }
+        assertTrue(preferences.currentSettings().recordingsDescending)
+    }
+
     @Test fun `a playlist's connection count is saved and read back`() = runTest {
         preferences.updatePlaylists { listOf(source.copy(maxConnections = 3)) }
         assertEquals(3, preferences.currentPlaylists().single().maxConnections)

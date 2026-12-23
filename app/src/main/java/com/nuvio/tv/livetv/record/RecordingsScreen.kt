@@ -929,6 +929,7 @@ fun RecordingsScreen(
                             onDelete = { confirmDelete = it },
                             onDeleteAll = { confirmDeleteShow = it },
                             onSeriesBackups = { seriesBackupMenu = it.id },
+                            descending = look.recordingsDescending,
                             nextOf = { title ->
                                 val ruleId = seriesRules.firstOrNull { !it.matchKeyword && posterKey(it.title) == posterKey(title) }?.id
                                 if (ruleId == null) null else schedules.filter { it.seriesId == ruleId && it.startMs > System.currentTimeMillis() }.minOfOrNull { it.startMs }
@@ -1118,6 +1119,7 @@ fun RecordingsScreen(
                     } else openShowKey = null
                 },
                 backdrop = look.guideBackdrop,
+                descending = look.recordingsDescending,
                 pageFocus = folderFocus
             )
         }

@@ -229,6 +229,8 @@ internal fun MuiRecordedTab(
     onSeriesBackups: (SeriesRule) -> Unit = onSeriesOptions,
     /** When a show's series rule records next (ms), by show title; null when nothing is scheduled. */
     nextOf: (String) -> Long? = { null },
+    /** Lists a show's episodes last to first. */
+    descending: Boolean = false,
 ) {
     if (entries.isEmpty()) return
     val context = LocalContext.current
@@ -238,6 +240,9 @@ internal fun MuiRecordedTab(
     val rowReqs = remember { HashMap<String, FocusRequester>() }
     val episodeReqs = remember(shown.key) { LinkedHashMap<String, FocusRequester>() }
     var lastEpisodeId by remember(shown.key) { mutableStateOf<String?>(null) }
+    // The shown title's episodes as listed on the right, and the topmost of them on screen.
+    val listed = remember(shown, descending) { (shown as? RecordedShow)?.listed(descending) ?: episodesOf(shown) }
+    fun topEpisode(): FocusRequester? = listed.firstNotNullOfOrNull { episodeReqs[it.id] }
 
     Row(Modifier.fillMaxSize().padding(bottom = 18.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
         // ---- The shows.
@@ -309,7 +314,7 @@ internal fun MuiRecordedTab(
                     onLong = { if (entry is RecordedShow) onOpenFolder(entry.key) else onMenu(newest) },
                     onClick = {
                         if (entry is RecordedShow) {
-                            val target = episodeReqs.values.firstOrNull()
+                            val target = topEpisode()
                             if (target != null) runCatching { target.requestFocus() }
                         } else onPlay(newest)
                     },
@@ -333,7 +338,7 @@ internal fun MuiRecordedTab(
                 .focusProperties {
                     enter = {
                         if (!series) buttonReq
-                        else (lastEpisodeId?.let { episodeReqs[it] } ?: episodeReqs.values.firstOrNull()) ?: FocusRequester.Default
+                        else (lastEpisodeId?.let { episodeReqs[it] } ?: topEpisode()) ?: FocusRequester.Default
                     }
                     // Left out of the card: back to the show you were on.
                     exit = { d ->
@@ -418,7 +423,7 @@ internal fun MuiRecordedTab(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     contentPadding = muiGlowPadding(bottom = 8.dp),
                 ) {
-                    items(eps, key = { it.id }) { rec ->
+                    items(listed, key = { it.id }) { rec ->
                         val req = remember { FocusRequester() }
                         DisposableEffect(rec.id) {
                             episodeReqs[rec.id] = req

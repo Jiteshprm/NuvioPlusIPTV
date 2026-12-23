@@ -290,6 +290,7 @@ class LiveTvPreferences @Inject internal constructor(
         val timeshiftMinutes = intPreferencesKey("timeshift_minutes")
         val rewindAlways = booleanPreferencesKey("rewind_always")
         val limitProviderConnections = booleanPreferencesKey("limit_provider_connections")
+        val recordingsDescending = booleanPreferencesKey("recordings_descending")
         val captionsByDefault = booleanPreferencesKey("captions_by_default")
         val subtitleSizePercent = intPreferencesKey("subtitle_size_percent")
         val subtitleVerticalOffsetPercent = intPreferencesKey("subtitle_vertical_offset_percent")
@@ -979,6 +980,7 @@ class LiveTvPreferences @Inject internal constructor(
             timeshiftMinutes = p[Keys.timeshiftMinutes] ?: d.timeshiftMinutes,
             rewindAlways = p[Keys.rewindAlways] ?: d.rewindAlways,
             limitProviderConnections = p[Keys.limitProviderConnections] ?: d.limitProviderConnections,
+            recordingsDescending = p[Keys.recordingsDescending] ?: d.recordingsDescending,
             captionsByDefault = p[Keys.captionsByDefault] ?: d.captionsByDefault,
             subtitleAppearance = LiveSubtitleAppearance(
                 sizePercent = p[Keys.subtitleSizePercent] ?: d.subtitleAppearance.sizePercent,
@@ -1440,6 +1442,7 @@ class LiveTvPreferences @Inject internal constructor(
         p[Keys.timeshiftMinutes] = s.timeshiftMinutes
         p[Keys.rewindAlways] = s.rewindAlways
         p[Keys.limitProviderConnections] = s.limitProviderConnections
+        p[Keys.recordingsDescending] = s.recordingsDescending
         p[Keys.captionsByDefault] = s.captionsByDefault
         val subtitleAppearance = s.subtitleAppearance.clamped()
         p[Keys.subtitleSizePercent] = subtitleAppearance.sizePercent

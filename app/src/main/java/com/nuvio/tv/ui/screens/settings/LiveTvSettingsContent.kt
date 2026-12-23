@@ -1850,6 +1850,15 @@ internal fun LiveTvSettingsContent(
                             onClick = { pickingNetworkSpace = true }
                         )
                     }
+                    SettingsActionRow(
+                        title = context.getString(R.string.iptv_settings_recordings_order),
+                        subtitle = context.getString(R.string.iptv_settings_recordings_order_desc),
+                        value = context.getString(
+                            if (s.recordingsDescending) R.string.iptv_settings_recordings_order_descending
+                            else R.string.iptv_settings_recordings_order_ascending
+                        ),
+                        onClick = { update { it.copy(recordingsDescending = !it.recordingsDescending) } }
+                    )
                     SettingsToggleRow(
                         context.getString(R.string.iptv_settings_limit_provider_connections),
                         context.getString(R.string.iptv_settings_limit_provider_connections_desc),

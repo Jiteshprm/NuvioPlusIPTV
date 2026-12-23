@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Recordings tab: how the recordings inside a show's folder are listed. -->
+    <string name="iptv_settings_recordings_order">"Recordings Order"</string>
+    <string name="iptv_settings_recordings_order_desc">"How recordings with the same name are listed on the Recordings page: by season and episode when the guide gives them, otherwise by date. Play next still goes from the oldest to the newest."</string>
+    <string name="iptv_settings_recordings_order_ascending">"Ascending (oldest first)"</string>
+    <string name="iptv_settings_recordings_order_descending">"Descending (newest first)"</string>
+</resources>

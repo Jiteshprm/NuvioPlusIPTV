@@ -770,6 +770,11 @@ data class LiveTvSettings(
     val recordingSpaceRule: String = "STOP",
     /** Recordings: finished ones older than this many days are deleted by themselves (0 = never). */
     val recordingKeepDays: Int = 0,
+    /**
+     * Recordings: a show's folder lists its recordings last to first (descending). Off: first to
+     * last, as before. Only how they're listed: Play next and Up next keep watching order.
+     */
+    val recordingsDescending: Boolean = false,
     val showCommercialSkip: Boolean = false,
     val detectCommercials: Boolean = false,
     val autoSkipCommercials: Boolean = false,

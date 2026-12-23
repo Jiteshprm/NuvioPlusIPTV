@@ -76,7 +76,13 @@ internal data class RecordedShow(
     val title: String,
     /** In watching order: by season and episode when the guide gave them, else by when they aired. */
     val episodes: List<LiveTvRecording>
-) : RecordedEntry
+) : RecordedEntry {
+    /**
+     * [episodes] as a list on screen shows them (Settings → Live TV → Recordings, Recordings Order).
+     * What plays next goes by [episodes] itself, whichever way they're listed.
+     */
+    fun listed(descending: Boolean): List<LiveTvRecording> = if (descending) episodes.asReversed() else episodes
+}
 
 internal val RECORDING_EPISODE_NUMBERS = Regex("""(?i)s\s*0*(\d{1,3})\s*[.\- ]?\s*e\s*0*(\d{1,4})""")
 private val EPISODE_NUMBERS = RECORDING_EPISODE_NUMBERS
@@ -257,6 +263,8 @@ internal fun RecordedShowPage(
     onDeleteAll: () -> Unit,
     onClose: () -> Unit,
     backdrop: String,
+    /** Lists the episodes last to first. */
+    descending: Boolean = false,
     /** Hands the page the highlight again (on its Play button) when it has wandered off. */
     pageFocus: FocusRequester? = null
 ) {
@@ -269,6 +277,7 @@ internal fun RecordedShowPage(
     val freshCount = states.values.count { !it.watched && it.resumeMs == null }
     val next = show.episodes.firstOrNull { states[it.id]?.watched != true } ?: show.episodes.first()
     val nextResume = states[next.id]?.resumeMs
+    val listed = remember(show, descending) { show.listed(descending) }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(80); runCatching { first.requestFocus() } }
     // Right and Left go straight across: from a button to the episode you were last on (the next
@@ -281,13 +290,13 @@ internal fun RecordedShowPage(
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val pageScope = rememberCoroutineScope()
     fun toEpisodes() {
-        val id = lastEpisodeId.takeIf { k -> show.episodes.any { it.id == k } } ?: next.id
-        val index = show.episodes.indexOfFirst { it.id == id }.coerceAtLeast(0)
+        val id = lastEpisodeId.takeIf { k -> listed.any { it.id == k } } ?: next.id
+        val index = listed.indexOfFirst { it.id == id }.coerceAtLeast(0)
         pageScope.launch {
             // Off screen it isn't there to take the highlight yet: bring it into view first.
             if (listState.layoutInfo.visibleItemsInfo.none { it.index == index }) listState.scrollToItem(index)
             kotlinx.coroutines.delay(16)
-            runCatching { episodeFocus[show.episodes[index].id]?.requestFocus() }
+            runCatching { episodeFocus[listed[index].id]?.requestFocus() }
         }
     }
     val totalBytes = show.episodes.sumOf { it.sizeBytes }
@@ -365,7 +374,7 @@ internal fun RecordedShowPage(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(bottom = 40.dp)
                 ) {
-                    items(show.episodes, key = { it.id }) { rec ->
+                    items(listed, key = { it.id }) { rec ->
                         EpisodeRow(
                             rec = rec,
                             art = art[rec.id],
