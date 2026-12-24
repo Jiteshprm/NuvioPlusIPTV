@@ -19,6 +19,8 @@ import kotlin.concurrent.thread
  */
 object LiveTvRecordingServer {
     private const val TAG = "LiveTvRecordingServer"
+    /** In the link's path, so the playlists a recording's main playlist names are asked for the same way. */
+    private const val NEAR_LIVE = "live"
 
     @Volatile private var server: ServerSocket? = null
     /** Random per-run key at the start of every link; requests without it are refused. */
@@ -42,6 +44,12 @@ object LiveTvRecordingServer {
         val port = ensure()
         return "http://127.0.0.1:$port/$key/$id/index.m3u8"
     }
+
+    /**
+     * [url] (a link from here) for watching the channel through its running recording: opens near
+     * the newest part, as a live channel does, not at the beginning. Any other link is unchanged.
+     */
+    fun nearLive(url: String): String = url.replaceFirst("/$key/", "/$key/$NEAR_LIVE/")
 
     @Synchronized
     private fun ensure(): Int {
@@ -80,7 +88,8 @@ object LiveTvRecordingServer {
             sock.getOutputStream().write("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
             return@use
         }
-        val path = keyed.removePrefix("$key/")
+        val nearLive = keyed.startsWith("$key/$NEAR_LIVE/")
+        val path = keyed.removePrefix("$key/").let { if (nearLive) it.removePrefix("$NEAR_LIVE/") else it }
         val base = dirs[path.substringBefore('/')] ?: return@use
         lastServed[path.substringBefore('/')] = System.currentTimeMillis()
         val file = File(base, path.substringAfter('/', ""))
@@ -122,8 +131,9 @@ object LiveTvRecordingServer {
         }
         // A recording still being made has no end mark, so a player treats it like a live channel
         // and starts near the newest part. Watching it should start at the beginning (the
-        // player's own resume position still applies), so say so in the playlist.
-        if (type.contains("mpegurl")) {
+        // player's own resume position still applies), so say so in the playlist. Not when it
+        // stands in for the live channel ([nearLive]).
+        if (type.contains("mpegurl") && !nearLive) {
             val text = runCatching { file.readText() }.getOrDefault("")
             if (!text.contains("#EXT-X-ENDLIST") && !text.contains("#EXT-X-START") && !text.contains("#EXT-X-STREAM-INF")) {
                 val body = text.replaceFirst("#EXTM3U", "#EXTM3U\n#EXT-X-START:TIME-OFFSET=0,PRECISE=YES").toByteArray()

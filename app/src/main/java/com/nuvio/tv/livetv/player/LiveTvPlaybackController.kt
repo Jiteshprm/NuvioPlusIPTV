@@ -1098,7 +1098,7 @@ class LiveTvPlaybackController @Inject constructor(
      */
     internal fun localRecordingSource(uri: android.net.Uri, offsetMs: Long = LOCAL_LIVE_OFFSET_MS): androidx.media3.exoplayer.source.MediaSource {
         adaptiveBuffer.sourceChanged()
-        val playUri = com.nuvio.tv.livetv.record.NetworkFolderStore.playUriFor(uri) ?: uri
+        val playUri = runningRecordingUri(uri)
         val generatedTs = uri.scheme == "file" && playUri == uri &&
             listOfNotNull(timeshift.session, replayCache.session).any {
                 it.kind == LiveTvTimeshift.Kind.TS && it.playUri == uri
@@ -1130,11 +1130,16 @@ class LiveTvPlaybackController @Inject constructor(
             .let(::withAudioSync)
     }
 
+    /** Through the recordings server when its pieces aren't all files here, opening near live rather than at the beginning. */
+    private fun runningRecordingUri(uri: android.net.Uri): android.net.Uri =
+        com.nuvio.tv.livetv.record.NetworkFolderStore.playUriFor(uri)
+            ?.let { android.net.Uri.parse(com.nuvio.tv.livetv.record.LiveTvRecordingServer.nearLive(it.toString())) } ?: uri
+
     /** A running recording for a Multiview pane: like [localRecordingSource], without touching the full-screen player. */
     internal fun paneRecordingSource(playlist: java.io.File, channelKey: String): androidx.media3.exoplayer.source.MediaSource {
         val uri = android.net.Uri.fromFile(playlist)
         val item = MediaItem.Builder()
-            .setUri(com.nuvio.tv.livetv.record.NetworkFolderStore.playUriFor(uri) ?: uri)
+            .setUri(runningRecordingUri(uri))
             .setMimeType(MimeTypes.APPLICATION_M3U8)
             .setLiveConfiguration(
                 MediaItem.LiveConfiguration.Builder().setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f)
