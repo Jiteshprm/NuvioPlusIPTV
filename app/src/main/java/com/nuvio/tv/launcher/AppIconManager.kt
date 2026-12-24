@@ -34,13 +34,8 @@ class AppIconManager @Inject constructor(
     )
 
     // Live TV fork: the same colors with "+ IPTV" on the icon and banner.
-    private val iptvClasses = mapOf(
-        AppIconOption.ORIGINAL to "com.nuvio.tv.livetv.branding.IptvIconDefault",
-        AppIconOption.ARCTIC_BLUE to "com.nuvio.tv.livetv.branding.IptvIconArcticBlue",
-        AppIconOption.EMERALD to "com.nuvio.tv.livetv.branding.IptvIconEmerald",
-        AppIconOption.ROSE_GOLD to "com.nuvio.tv.livetv.branding.IptvIconRoseGold",
-        AppIconOption.COPPER to "com.nuvio.tv.livetv.branding.IptvIconCopper",
-        AppIconOption.GRAPHITE to "com.nuvio.tv.livetv.branding.IptvIconGraphite"
+    private val iptvClasses = com.nuvio.tv.livetv.branding.iptvIconEntries(
+        testBuild = com.nuvio.tv.BuildConfig.NUVIO_CHANNEL == "test"
     )
     private val brandingPrefs = context.getSharedPreferences("livetv_app_icon", Context.MODE_PRIVATE)
     private fun iptvBranding() = brandingPrefs.getBoolean("iptv_branding", true)

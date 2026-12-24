@@ -37,14 +37,15 @@
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 
         <!-- Live TV fork: "Nuvio + IPTV" icons (one per icon color). The original Nuvio
-             icons stay available: Settings > Appearance > App icon > "+ IPTV on the icon". -->
+             icons stay available: Settings > Appearance > App icon > "+ IPTV on the icon".
+             iptvIconEntry: IptvIcon, or IptvTestIcon in test builds (see IptvIconActivities.kt). -->
         <activity
             android:name="com.nuvio.tv.launcher.AppIconDefault"
             android:enabled="false"
             tools:replace="android:enabled" />
 
         <activity
-            android:name="com.nuvio.tv.livetv.branding.IptvIconDefault"
+            android:name="com.nuvio.tv.livetv.branding.${iptvIconEntry}Default"
             android:banner="@mipmap/iptv_banner"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden|navigation|layoutDirection|fontScale|locale"
             android:enabled="true"
@@ -61,7 +62,7 @@
         </activity>
 
         <activity
-            android:name="com.nuvio.tv.livetv.branding.IptvIconArcticBlue"
+            android:name="com.nuvio.tv.livetv.branding.${iptvIconEntry}ArcticBlue"
             android:banner="@mipmap/iptv_banner_arctic_blue"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden|navigation|layoutDirection|fontScale|locale"
             android:enabled="false"
@@ -78,7 +79,7 @@
         </activity>
 
         <activity
-            android:name="com.nuvio.tv.livetv.branding.IptvIconEmerald"
+            android:name="com.nuvio.tv.livetv.branding.${iptvIconEntry}Emerald"
             android:banner="@mipmap/iptv_banner_emerald"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden|navigation|layoutDirection|fontScale|locale"
             android:enabled="false"
@@ -95,7 +96,7 @@
         </activity>
 
         <activity
-            android:name="com.nuvio.tv.livetv.branding.IptvIconRoseGold"
+            android:name="com.nuvio.tv.livetv.branding.${iptvIconEntry}RoseGold"
             android:banner="@mipmap/iptv_banner_rose_gold"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden|navigation|layoutDirection|fontScale|locale"
             android:enabled="false"
@@ -112,7 +113,7 @@
         </activity>
 
         <activity
-            android:name="com.nuvio.tv.livetv.branding.IptvIconCopper"
+            android:name="com.nuvio.tv.livetv.branding.${iptvIconEntry}Copper"
             android:banner="@mipmap/iptv_banner_copper"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden|navigation|layoutDirection|fontScale|locale"
             android:enabled="false"
@@ -129,7 +130,7 @@
         </activity>
 
         <activity
-            android:name="com.nuvio.tv.livetv.branding.IptvIconGraphite"
+            android:name="com.nuvio.tv.livetv.branding.${iptvIconEntry}Graphite"
             android:banner="@mipmap/iptv_banner_graphite"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden|navigation|layoutDirection|fontScale|locale"
             android:enabled="false"

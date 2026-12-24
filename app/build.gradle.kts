@@ -440,6 +440,8 @@ android.defaultConfig.buildConfigField("String", "LIVETV_APP_KEY", buildConfigSt
 android.defaultConfig.buildConfigField("String", "NUVIO_CHANNEL", "\"${if (livetvIsTestBuild) "test" else "stable"}\"")
 android.defaultConfig.buildConfigField("String", "TEST_UPDATES_URL", "\"https://livetv-cloud.nuvioplusiptv.workers.dev\"")
 android.defaultConfig.buildConfigField("String", "TESTER_KEY", buildConfigString(livetvTesterKey))
+// The start of the launcher entries' class names (IptvIconActivities.kt): a test build has its own.
+android.defaultConfig.manifestPlaceholders["iptvIconEntry"] = if (livetvIsTestBuild) "IptvTestIcon" else "IptvIcon"
 if (livetvIsTestBuild) {
     // 1767225600 = 2026-01-01 00:00 UTC, in seconds.
     val minutesSince2026: Int = ((System.currentTimeMillis() / 1000L - 1767225600L) / 60L).toInt()

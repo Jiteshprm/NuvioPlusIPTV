@@ -37,6 +37,7 @@ uses the box instead and leaves this file alone.
 - My Sports: "Live and today" now shows only games that are live or start today, and is hidden when there are none. The row under it is now "Upcoming" and starts with the next days, so a game no longer shows in both rows. Please check both rows on a day with games and on a day without.
 
 ## Other
+- With both Nuvio + IPTV and this test app installed, the home screen of LineageOS TV boxes lists both apps (it left the test app out). The test app's icon color goes back to Original once.
 - Search reuses matching catalog requests. Press Done and check that the highlight moves to results for the latest search.
 - Check D-pad navigation in the Guide, Search and player when the previous selection is unavailable.
 - Home updates IPTV Continue Watching without reloading other rows. Switch episodes, return to Home and check that the latest episode resumes. Scroll through a long movie row and check that your place is kept as progress changes.
