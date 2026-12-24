@@ -718,7 +718,13 @@ fun RecordingsScreen(
     // The recording being played (kept while it plays), and the one the page has just come back from:
     // the highlight returns to that one instead of the top.
     var playedId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
-    var returnTo by remember { mutableStateOf(cameBackTo ?: playedId) }
+    // Back from another menu: what was highlighted then (not when a Home card opens a show here).
+    val before = remember { RecordingsHighlight.recorded.takeIf { cameBackTo == null && playedId == null && !RecordingsLaunch.pending } }
+    val scheduledBefore = remember { RecordingsHighlight.scheduledId }
+    val ruleBefore = remember { RecordingsHighlight.ruleId }
+    var returnTo by remember { mutableStateOf(cameBackTo ?: playedId ?: before?.id) }
+    // A show's own row was highlighted, not one of its episodes.
+    val returnToRow = before?.episode == false
     LaunchedEffect(Unit) { RecordingsReturn.clear() }
     val playRecording: (LiveTvRecording, Boolean) -> Unit = { rec, fromStart ->
         playedId = rec.id
@@ -761,8 +767,18 @@ fun RecordingsScreen(
         else playRecording(rec, false)
     }
     // The tabs: Recorded first. Until one is picked, it opens on the first one that has anything.
-    var pickedTab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(-1) }
     val hasSeries = seriesRules.isNotEmpty() || repeatRules.isNotEmpty()
+    var pickedTab by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf(RecordingsHighlight.tab.takeIf { t ->
+            cameBackTo == null && !RecordingsLaunch.pending && when (t) {
+                TAB_RECORDED -> done.isNotEmpty()
+                TAB_SCHEDULED -> schedules.isNotEmpty()
+                TAB_SERIES -> hasSeries
+                else -> false
+            }
+        } ?: -1)
+    }
+    LaunchedEffect(pickedTab) { RecordingsHighlight.tab = pickedTab }
     val tab = if (pickedTab >= 0) pickedTab else when {
         done.isNotEmpty() -> TAB_RECORDED
         schedules.isNotEmpty() -> TAB_SCHEDULED
@@ -975,7 +991,9 @@ fun RecordingsScreen(
                             rowReqs = recordedRows,
                             // Not while a show's page is open on top: that one takes the highlight itself.
                             returnToId = returnTo.takeIf { id -> openShowKey == null && now.take(2).none { it.id == id } },
+                            returnToRow = returnToRow,
                             onReturned = { returnTo = null },
+                            onHighlight = { id, episode -> RecordingsHighlight.recorded = RecordingsHighlight.Recorded(id, episode) },
                             nextOf = { title ->
                                 val ruleId = seriesRules.firstOrNull { !it.matchKeyword && posterKey(it.title) == posterKey(title) }?.id
                                 if (ruleId == null) null else schedules.filter { it.seriesId == ruleId && it.startMs > System.currentTimeMillis() }.minOfOrNull { it.startMs }
@@ -1053,6 +1071,8 @@ fun RecordingsScreen(
                             },
                             use24h = use24h,
                             firstModifier = Modifier.focusRequester(first),
+                            openOn = scheduledBefore,
+                            onHighlight = { RecordingsHighlight.scheduledId = it },
                             onClick = { scheduleMenu = it }
                         )
                     }
@@ -1066,6 +1086,8 @@ fun RecordingsScreen(
                             logoOf = { c -> if (logoByKey.containsKey(c.key)) logoByKey[c.key] else c.logo },
                             use24h = use24h,
                             firstRequester = first,
+                            openOn = ruleBefore,
+                            onHighlight = { RecordingsHighlight.ruleId = it },
                             lineOf = { e ->
                                 when (e) {
                                     is MuiRuleEntry.Series -> (when {
@@ -1171,8 +1193,9 @@ fun RecordingsScreen(
                 backdrop = look.guideBackdrop,
                 descending = look.recordingsDescending,
                 pageFocus = folderFocus,
-                returnToId = returnTo,
-                onReturned = { returnTo = null }
+                returnToId = returnTo.takeIf { !returnToRow },
+                onReturned = { returnTo = null },
+                onHighlight = { RecordingsHighlight.recorded = RecordingsHighlight.Recorded(it, episode = true) }
             )
         }
         if (moving == null && showOptimization) optimization?.let { state ->
@@ -1998,6 +2021,9 @@ private fun ScheduledByDay(
     badgeOf: (RecordingSchedule) -> String?,
     use24h: Boolean,
     firstModifier: Modifier,
+    /** The show highlighted at first ([firstModifier] goes on it), when it's still there; else the first one. */
+    openOn: String? = null,
+    onHighlight: (String) -> Unit = {},
     onClick: (RecordingSchedule) -> Unit
 ) {
     val days = remember(schedules) {
@@ -2009,7 +2035,13 @@ private fun ScheduledByDay(
         days.map { (_, list) -> i.also { i += 1 + list.size } }
     }
     val dayReqs = remember(days.size) { List(days.size) { FocusRequester() } }
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val openId = remember { openOn?.takeIf { id -> schedules.any { it.id == id } } ?: days.firstOrNull()?.second?.firstOrNull()?.id }
+    val firstId = openId?.takeIf { id -> schedules.any { it.id == id } } ?: days.firstOrNull()?.second?.firstOrNull()?.id
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState(
+        remember {
+            days.withIndex().firstNotNullOfOrNull { (d, day) -> day.second.indexOfFirst { it.id == openId }.takeIf { it >= 0 }?.let { headerIndex[d] + it } } ?: 0
+        }
+    )
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val time = remember(use24h) { SimpleDateFormat(if (use24h) "HH:mm" else "h:mm a", Locale.getDefault()) }
     fun jumpTo(day: Int) {
@@ -2046,7 +2078,8 @@ private fun ScheduledByDay(
                     ruleBadge = badgeOf(s),
                     modifier = Modifier
                         .then(if (isFirstOfDay) Modifier.focusRequester(dayReqs[d]) else Modifier)
-                        .then(if (d == 0 && isFirstOfDay) firstModifier else Modifier)
+                        .then(if (s.id == firstId) firstModifier else Modifier)
+                        .onFocusChanged { if (it.isFocused) onHighlight(s.id) }
                         .onPreviewKeyEvent { e ->
                             if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                             when (e.key) {

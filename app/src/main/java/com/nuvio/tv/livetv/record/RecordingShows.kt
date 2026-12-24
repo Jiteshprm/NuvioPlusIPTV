@@ -278,7 +278,9 @@ internal fun RecordedShowPage(
     pageFocus: FocusRequester? = null,
     /** Back from playing this episode: the page opens with the highlight on it, not on Play. */
     returnToId: String? = null,
-    onReturned: () -> Unit = {}
+    onReturned: () -> Unit = {},
+    /** The episode the highlight is on. */
+    onHighlight: (String) -> Unit = {}
 ) {
     androidx.activity.compose.BackHandler(onBack = onClose)
     val colors = NuvioTheme.colors
@@ -404,7 +406,7 @@ internal fun RecordedShowPage(
                             name = recordingEpisodeName(rec, episodeNames) ?: recordingTitleRest(rec.title),
                             state = states[rec.id] ?: EpisodeState(false, null),
                             modifier = Modifier.focusRequester(episodeFocus.getValue(rec.id))
-                                .onFocusChanged { if (it.isFocused) lastEpisodeId = rec.id },
+                                .onFocusChanged { if (it.isFocused) { lastEpisodeId = rec.id; onHighlight(rec.id) } },
                             onClick = { onPlay(rec) },
                             onMenu = { onMenu(rec) }
                         )

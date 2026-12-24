@@ -32,6 +32,9 @@ object RecordingsLaunch {
 
     fun openShow(key: String) { showKey = key }
 
+    /** A show is waiting to be opened. */
+    val pending: Boolean get() = showKey != null
+
     fun takeShow(): String? = showKey.also { showKey = null }
 }
 
@@ -56,4 +59,21 @@ internal object RecordingsReturn {
     }
 
     fun clear() { recordingId = null; showKey = null }
+}
+
+/**
+ * What was highlighted in Recordings, so it's selected again when you come back from another menu: the page is made
+ * anew each time it's opened. Kept while the app is open.
+ */
+internal object RecordingsHighlight {
+    /** A recording in the Recorded tab: its row (for a show, the show's), or with [episode] the episode itself. */
+    data class Recorded(val id: String, val episode: Boolean)
+
+    /** The tab picked, or -1 (the first one that has anything). */
+    @Volatile var tab: Int = -1
+    @Volatile var recorded: Recorded? = null
+    @Volatile var scheduledId: String? = null
+    @Volatile var ruleId: String? = null
+
+    fun clear() { tab = -1; recorded = null; scheduledId = null; ruleId = null }
 }

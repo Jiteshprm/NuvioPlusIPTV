@@ -238,7 +238,11 @@ internal fun MuiRecordedTab(
     rowReqs: MutableMap<String, FocusRequester> = remember { HashMap() },
     /** Back from playing this recording: the highlight goes to it, not to the top of the list. */
     returnToId: String? = null,
+    /** Its row on the left, also when it's a show's episode (the show was highlighted, not the episode). */
+    returnToRow: Boolean = false,
     onReturned: () -> Unit = {},
+    /** The highlight is on this recording: its row (a show's: one of its episodes), or the episode itself (true). */
+    onHighlight: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     if (entries.isEmpty()) return
     val context = LocalContext.current
@@ -270,8 +274,9 @@ internal fun MuiRecordedTab(
         // Off screen it isn't there to take the highlight yet: bring it into view first.
         val row = entriesNow.indexOfFirst { it.key == entry.key }.coerceAtLeast(0)
         if (showsState.layoutInfo.visibleItemsInfo.none { it.index == row }) showsState.scrollToItem(row)
-        val target = if (entry is RecordedShow) id else entry.key
-        if (entry is RecordedShow) {
+        val episode = entry is RecordedShow && !returnToRow
+        val target = if (episode) id else entry.key
+        if (episode) {
             lastEpisodeId = id
             val at = listedNow.indexOfFirst { it.id == id }
             if (at >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == at }) listState.scrollToItem(at)
@@ -279,7 +284,7 @@ internal fun MuiRecordedTab(
         // The episode list gives the highlight to the episode it had last, when that's another one
         // (played with Play next): asking again from inside the list goes to the right one.
         for (attempt in 1..RETURN_ATTEMPTS) {
-            runCatching { (if (entry is RecordedShow) episodeReqs[id] else rowReqs[target])?.requestFocus() }
+            runCatching { (if (episode) episodeReqs[id] else rowReqs[target])?.requestFocus() }
             kotlinx.coroutines.delay(32)
             if (highlighted == target) break
         }
@@ -354,7 +359,7 @@ internal fun MuiRecordedTab(
                     logoName = newest.channelName,
                     title = title,
                     sub = sub,
-                    onFocus = { focusedKey = entry.key; highlighted = entry.key },
+                    onFocus = { focusedKey = entry.key; highlighted = entry.key; onHighlight(eps.first().id, false) },
                     onLong = { if (entry is RecordedShow) onOpenFolder(entry.key) else onMenu(newest) },
                     onClick = {
                         if (entry is RecordedShow) {
@@ -481,7 +486,7 @@ internal fun MuiRecordedTab(
                             watched = watched,
                             resumeMs = resumeMs,
                             requester = req,
-                            onFocus = { lastEpisodeId = rec.id; highlighted = rec.id },
+                            onFocus = { lastEpisodeId = rec.id; highlighted = rec.id; onHighlight(rec.id, true) },
                             onPlay = { onPlay(rec) },
                             onMenu = { onMenu(rec) },
                         )
@@ -760,10 +765,15 @@ internal fun MuiSeriesTab(
     onStop: (MuiRuleEntry) -> Unit,
     onBackups: (SeriesRule) -> Unit,
     onSchedule: (RecordingSchedule) -> Unit,
+    /** The rule highlighted at first ([firstRequester] goes on it), when it's still there; else the first one. */
+    openOn: String? = null,
+    onHighlight: (String) -> Unit = {},
 ) {
     if (entries.isEmpty()) return
     val context = LocalContext.current
-    var focusedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var focusedId by rememberSaveable { mutableStateOf(openOn) }
+    val firstId = remember(entries) { openOn?.takeIf { id -> entries.any { it.id == id } } ?: entries.first().id }
+    val rulesState = rememberLazyListState(remember { entries.indexOfFirst { it.id == openOn }.coerceAtLeast(0) })
     val shown = entries.firstOrNull { it.id == focusedId } ?: entries.first()
     val rowReqs = remember { HashMap<String, FocusRequester>() }
     val time = remember(use24h) { SimpleDateFormat(if (use24h) "HH:mm" else "h:mm a", Locale.getDefault()) }
@@ -772,6 +782,7 @@ internal fun MuiSeriesTab(
             Modifier.width(360.dp).fillMaxHeight().muiGlowRoom()
                 .focusProperties { enter = { rowReqs[shown.id] ?: FocusRequester.Default } }
                 .focusGroup(),
+            state = rulesState,
             verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = muiGlowPadding(bottom = 24.dp),
         ) {
@@ -783,7 +794,7 @@ internal fun MuiSeriesTab(
                 }
                 val keyword = (e as? MuiRuleEntry.Series)?.rule?.matchKeyword == true
                 MuiTitleRow(
-                    modifier = Modifier.then(if (e.id == entries.first().id) Modifier.focusRequester(firstRequester) else Modifier),
+                    modifier = Modifier.then(if (e.id == firstId) Modifier.focusRequester(firstRequester) else Modifier),
                     requester = req,
                     selected = e.id == shown.id,
                     poster = if (keyword) null else titlePosters[posterKey(e.title)],
@@ -791,7 +802,7 @@ internal fun MuiSeriesTab(
                     logoName = e.channel.name,
                     title = e.title,
                     sub = lineOf(e),
-                    onFocus = { focusedId = e.id },
+                    onFocus = { focusedId = e.id; onHighlight(e.id) },
                     onLong = { onOptions(e) },
                     onClick = { onOptions(e) },
                 )

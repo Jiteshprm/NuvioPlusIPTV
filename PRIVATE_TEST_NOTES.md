@@ -9,6 +9,7 @@ uses the box instead and leaves this file alone.
 -->
 
 ## Live TV
+- Go from Live TV to Recordings (or Settings) and back: the same channel should be highlighted. The same the other way round: Recordings opens on the tab and the item it was on. Check it with Back and with the side menu.
 - Leaving full screen live TV always highlights the channel that is playing, also when it is in another category than the list was on, and with Show preview off. Check the Guide and the Channels tab.
 - The Modern Guide keeps ongoing programme titles visible as you scroll and leaves more room for channel names.
 - When changing channel order, the remote skips unavailable arrows and keeps the highlight on the moved row.

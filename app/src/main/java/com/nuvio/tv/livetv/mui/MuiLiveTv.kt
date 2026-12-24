@@ -322,7 +322,12 @@ internal fun MuiLiveTvScreen(
     // The channel that was on when full screen closed. The list opens on it even when playback stops on the way
     // (Show preview off, the Stop button).
     val playingNow by rememberUpdatedState(playing)
-    var leftOn by remember { mutableStateOf<LiveChannel?>(null) }
+    // Back from another menu it starts with the channel that was on, or highlighted, when that menu was opened.
+    val remembered = remember(vm) { vm.rememberedHighlight() }
+    var leftOn by remember { mutableStateOf(remembered?.takeIf { it.group == null }?.let { vm.channelByKey(it.key) }) }
+    LaunchedEffect(full, playing?.key, pb.catchupTitle) {
+        if (full && pb.catchupTitle == null) playing?.let { vm.rememberHighlight(it.key, watching = true) }
+    }
     fun showList() {
         leftOn = playingNow
         full = false
@@ -614,6 +619,7 @@ internal fun MuiLiveTvScreen(
                     guidePlayingKey = origin?.row ?: ui.rowKey(playing?.key),
                     landOn = (if (origin != null) playerChannel else playing) ?: leftOn,
                     landKey = origin?.row ?: (playing ?: leftOn)?.key,
+                    highlightKey = remembered?.takeIf { it.group == ui.selectedGroupId }?.key,
                     qualities = if (settings.showQualityBadges) user.channelQuality else emptyMap(),
                     guessQuality = settings.showQualityBadges,
                     followKey = channelMenu?.key,
@@ -626,7 +632,7 @@ internal fun MuiLiveTvScreen(
                     groupFocusTick = groupFocusTick,
                     groupRestoreTick = groupRestoreTick,
                     focusTick = focusTick,
-                    onChannelFocus = { lastChannel = it },
+                    onChannelFocus = { lastChannel = it; vm.rememberHighlight(it) },
                     onTab = { tab = it },
                     onSearch = { searchOpen = true },
                     onShowMenu = { ch, p ->
@@ -660,7 +666,7 @@ internal fun MuiLiveTvScreen(
                     guideJumpKey = guideJumpKey, onGuideJumpUsed = { guideJumpKey = null },
                     onPlaylistMenu = { playlistMenu = it },
                     onWatchArchive = ::enterFullscreen,
-                    onMounted = { focusKey = origin?.row ?: (playing ?: leftOn)?.key; groupFocusTick++ },
+                    onMounted = { focusKey = origin?.row ?: (playing ?: leftOn)?.key ?: remembered?.key; groupFocusTick++ },
                     onPreviewRect = { previewRect = it },
                 )
             }
@@ -893,6 +899,8 @@ private fun MuiBrowse(
     /** The channel the lists open on (the one playing, or that was when full screen closed), and its row. */
     landOn: LiveChannel? = playing,
     landKey: String? = guidePlayingKey,
+    /** Else the one that was highlighted when another menu was opened, while its group is still the one on screen. */
+    highlightKey: String? = null,
     videoHeight: Int,
     qualities: Map<String, String> = emptyMap(),
     /** Show the quality a channel's name announces while no played quality is known yet. */
@@ -1024,11 +1032,17 @@ private fun MuiBrowse(
 
     // On arriving (also when coming back from full screen): show the playing channel's group, centre
     // it in the category list, and centre the playing channel in the channel list.
-    var arrivalGroup by remember { mutableStateOf<String?>(null) }
     /** The row that stands for channel [key]: another copy of the station while duplicates are grouped. */
     fun rowOf(key: String): String = if (ui.channels.any { it.key == key }) key else ui.rowKey(key) ?: key
-    val focusRow = remember(focusKey, ui) { focusKey?.let(::rowOf) }
-    val landRow = remember(landKey, ui) { landKey?.let(::rowOf) }
+    var arrivalGroup by remember { mutableStateOf<String?>(null) }
+    /** [key]'s row; when it isn't in the group on screen (and that group stays), the row highlighted there before. */
+    fun landingRow(key: String?): String? {
+        val row = key?.let(::rowOf)
+        if (arrivalGroup != null || (row != null && ui.channels.any { it.key == row })) return row
+        return highlightKey?.takeIf { h -> ui.channels.any { it.key == h } } ?: row
+    }
+    val landRow = remember(landKey, highlightKey, arrivalGroup, ui) { landingRow(landKey) }
+    val focusRow = remember(focusKey, landRow, ui) { focusKey?.let { if (it == landKey) landRow else rowOf(it) } }
     // The lists stay where they were only if the channel is in them: from another category (going full screen while
     // looking around) its own is shown, so the highlight is always on it.
     val keep = remember { keepPosition && (landKey == null || ui.channels.any { it.key == rowOf(landKey) }) }
@@ -1073,7 +1087,7 @@ private fun MuiBrowse(
     // Focus a given channel (the playing one on arrival, the one you were on after a menu closes).
     // Falls back to the category list and then the tabs, so the focus is never left nowhere.
     LaunchedEffect(focusKey, focusTick, ui.channels) {
-        val key = rowOf(focusKey ?: return@LaunchedEffect)
+        val key = focusRow ?: return@LaunchedEffect
         val idx = ui.channels.indexOfFirst { it.key == key }
         // On its way to the channel's own category: wait for that one (this runs again with its channels), or the
         // highlight would end up on the category list. Not for ever, in case it can't be opened.

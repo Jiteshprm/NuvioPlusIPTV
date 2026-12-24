@@ -77,6 +77,7 @@ class LiveTvSession @Inject constructor(repository: LiveTvRepository, prefs: Liv
     val currentGroupId = MutableStateFlow<String?>(null)
     internal var browseReturn: GuideBrowseReturn? = null
     internal var backupReturn: BackupGuideReturn? = null
+    internal var highlight: LiveTvHighlight? = null
     /**
      * The order Recently Watched shows while you stay in it. A channel played from that list is
      * saved as the most recent straight away, but the list itself doesn't jump under you: it moves
@@ -910,6 +911,15 @@ class LiveTvViewModel @Inject constructor(
         session.heldRecent.update { held -> held?.filter { it != key } }
         viewModelScope.launch { prefs.removeRecent(key) }
     }
+
+    /** The channel the highlight is on, or the one on full screen ([watching]): see [LiveTvHighlight]. */
+    internal fun rememberHighlight(key: String, watching: Boolean = false) {
+        val group = if (watching) null else session.currentGroupId.value ?: uiState.value.selectedGroupId
+        session.highlight = LiveTvHighlight(activeProfileId.value, key, group)
+    }
+
+    internal fun rememberedHighlight(): LiveTvHighlight? =
+        session.highlight?.takeIf { it.valid(activeProfileId.value, session.currentGroupId.value ?: uiState.value.selectedGroupId) }
 
     /** Remember the group being browsed independently of the last channel watched. */
     internal fun leaveLiveTv(profile: Int) {
