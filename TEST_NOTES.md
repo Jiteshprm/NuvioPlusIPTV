@@ -17,7 +17,7 @@ too. Typing in the box uses the box instead and leaves this file alone.
 ## Rewind Anytime
 
 ## Recordings
-- With "Limit connections per provider" on, record a channel on a provider with one connection, record another on a second provider, then go back to the first. It should play again a few seconds behind live, with no message, and both recordings should carry on. Another channel of either provider should still be refused.
+- With "Limit connections per provider" on, record a channel on a provider with one connection, record another on a second provider, then go back to the first. It should play again a few seconds behind live, with no message, and both recordings should carry on. Another channel of either provider should still be refused. Also open a channel being recorded in a Multiview pane, then take it full screen and back.
 - Recordings now always shows the date: "Today 23 Dec", "Tomorrow 24 Dec", "Yesterday 22 Dec", else "Sun 29 Nov". Check a recording from yesterday and one from last weekend in Recorded, and today's and tomorrow's in Scheduled.
 - A red recording mark shows beside a channel in the channel list, the guide and full screen's channel list while it is being recorded. Start a recording and check that it appears after a few seconds, and that it goes when the recording stops.
 - After playing a recording, Back returns the highlight to that recording instead of the top of the list. Try one far down the list, an episode inside a show, one played from a show's own page and one played with Play next.

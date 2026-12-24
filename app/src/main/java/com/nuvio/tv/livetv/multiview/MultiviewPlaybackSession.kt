@@ -533,6 +533,8 @@ private class AndroidMultiviewPanePlayer(
     private var streamMime: String? = null
     private var hlsFallback: LiveStreamFormats.HlsFallback? = null
     private var formatGuess = 0
+    /** This pane plays the channel from its running recording: no provider connection of its own. */
+    private var fromRecording = false
     private var diagnosticUrl: String? = null
     private var diagnosticReader: MultiviewPlaybackDiagnostics.Reader? = null
     private val listener = object : Player.Listener {
@@ -559,8 +561,8 @@ private class AndroidMultiviewPanePlayer(
             // A failed pane must not retain an adaptive manifest refresh or provider connection.
             player.stop()
             player.clearMediaItems()
-            if (tryOtherFormat(error)) return
-            if (MultiviewPlaybackErrors.isRetryable(error) && scheduleReconnect(error.errorCodeName)) return
+            if (!fromRecording && tryOtherFormat(error)) return
+            if ((fromRecording || MultiviewPlaybackErrors.isRetryable(error)) && scheduleReconnect(error.errorCodeName)) return
             fail(message, error.errorCodeName)
         }
 
@@ -570,6 +572,14 @@ private class AndroidMultiviewPanePlayer(
                 // blip, or its connection limit). Reconnect like the main player does.
                 player.stop()
                 player.clearMediaItems()
+                val ch = channel
+                if (fromRecording && ch != null) {
+                    // The recording finished and its connection is free: on with the channel itself.
+                    connect(ch, useRecording = false)
+                    player.playWhenReady = wantPlaying && error == null
+                    onChanged()
+                    return
+                }
                 if (scheduleReconnect("stream ended")) return
                 fail(appContext.getString(R.string.iptv_multiview_stream_lost))
             }
@@ -855,17 +865,22 @@ private class AndroidMultiviewPanePlayer(
         }
     }
 
-    private fun connect(channel: LiveChannel) {
+    /** [useRecording] false: the channel itself, even while the list still says it's being recorded. */
+    private fun connect(channel: LiveChannel, useRecording: Boolean = true) {
         resolveJob?.cancel()
         mediaPolicy?.retire()
         mediaPolicy = null
         val expected = ++generation
         error = null
+        // A channel that's being recorded can always be watched, from its recording (as in full screen).
+        val recording = if (useRecording) live.runningRecording(channel.key) else null
+        fromRecording = recording != null && live.shareConnectionForRecording && recording.saving
         // A provider connection for this pane: refused when the provider's connections are all
         // in use on this TV (other panes, recordings). The pane says why instead of playing.
-        com.nuvio.tv.livetv.data.ProviderConnections.tryHold(
+        if (!fromRecording) com.nuvio.tv.livetv.data.ProviderConnections.tryHold(
             com.nuvio.tv.livetv.data.ProviderConnections.multiviewToken(this), channel.sourceId
         ) { appContext.getString(com.nuvio.tv.R.string.iptv_connections_multiview, channel.name) }?.let { denied ->
+            if (recording != null) { fromRecording = true; return@let }
             resolving = false
             player.stop()
             player.clearMediaItems()
@@ -879,6 +894,7 @@ private class AndroidMultiviewPanePlayer(
             onChanged()
             return
         }
+        if (fromRecording && recording != null) { playRecording(channel, recording.playlist); return }
         val addon = com.nuvio.tv.livetv.data.AddonChannels.isRef(channel.url)
         resolving = channel.stalkerRef != null || addon
         if (addon) {
@@ -941,6 +957,41 @@ private class AndroidMultiviewPanePlayer(
                 player.clearMediaItems()
                 fail("This TV couldn't start this stream. Try another channel.", failure.javaClass.simpleName)
             }
+        }
+    }
+
+    /** The channel from its running recording, a few seconds behind live: the recording has the connection. */
+    private fun playRecording(channel: LiveChannel, playlist: java.io.File) {
+        com.nuvio.tv.livetv.data.ProviderConnections.release(com.nuvio.tv.livetv.data.ProviderConnections.multiviewToken(this))
+        val expected = generation
+        // Nothing here to hand to the full-screen player: it opens the recording itself.
+        resolved = null
+        resolvedMime = null
+        response = null
+        diagnosticUrl = null
+        resolving = true
+        player.stop()
+        player.clearMediaItems()
+        LiveTvLoadReport.add("Multiview: ${channel.name} plays from its recording")
+        onChanged()
+        resolveJob = scope.launch {
+            // About 15 s saved first, as in full screen: right behind the newest piece it stalls.
+            var waited = 0
+            while (waited < 20_000 && kotlinx.coroutines.withContext(Dispatchers.IO) { com.nuvio.tv.livetv.player.HlsPieces.savedSec(playlist) } < 15.0) {
+                delay(250)
+                waited += 250
+            }
+            val started = kotlinx.coroutines.withContext(Dispatchers.IO) { playlist.exists() }
+            if (released || expected != generation) return@launch
+            resolving = false
+            if (!started) {
+                if (!scheduleReconnect("nothing recorded yet")) fail(appContext.getString(R.string.iptv_multiview_stream_lost))
+                return@launch
+            }
+            player.setMediaSource(live.paneRecordingSource(playlist, channel.key))
+            player.prepare()
+            player.playWhenReady = wantPlaying && error == null
+            onChanged()
         }
     }
 

@@ -911,7 +911,7 @@ class LiveTvPlaybackController @Inject constructor(
                 resumeAfterBackground = { playFromRecording(playlist, fromStart, from) }
                 return@launch
             }
-            val source = localRecordingSource(android.net.Uri.fromFile(playlist), 15_000)
+            val source = localRecordingSource(android.net.Uri.fromFile(playlist), RECORDING_LIVE_OFFSET_MS)
             // (A start of exactly 0 is read as "none given" and opens at the newest piece.)
             if (from != null) p.setMediaSource(source, ((savedSec() * 1000).toLong() - savedPast(from)).coerceAtLeast(1_000L))
             else p.setMediaSource(source)
@@ -1128,6 +1128,28 @@ class LiveTvPlaybackController @Inject constructor(
             )
             .createMediaSource(item)
             .let(::withAudioSync)
+    }
+
+    /** A running recording for a Multiview pane: like [localRecordingSource], without touching the full-screen player. */
+    internal fun paneRecordingSource(playlist: java.io.File, channelKey: String): androidx.media3.exoplayer.source.MediaSource {
+        val uri = android.net.Uri.fromFile(playlist)
+        val item = MediaItem.Builder()
+            .setUri(com.nuvio.tv.livetv.record.NetworkFolderStore.playUriFor(uri) ?: uri)
+            .setMimeType(MimeTypes.APPLICATION_M3U8)
+            .setLiveConfiguration(
+                MediaItem.LiveConfiguration.Builder().setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f)
+                    .setTargetOffsetMs(RECORDING_LIVE_OFFSET_MS).build()
+            )
+            .build()
+        return androidx.media3.exoplayer.hls.HlsMediaSource.Factory(androidx.media3.datasource.DefaultDataSource.Factory(context))
+            .setExtractorFactory(
+                androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory(
+                    androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES,
+                    /* exposeCea608WhenMissingDeclarations = */ true
+                )
+            )
+            .createMediaSource(item)
+            .let { withAudioSync(it, channelKey) }
     }
 
     /** Skip back or forward in the recording. */
@@ -3722,6 +3744,8 @@ class LiveTvPlaybackController @Inject constructor(
         private const val MAX_RECONNECTS = 8
         /** A recording from Recordings: reloads after an error or a freeze before saying it stopped. */
         private const val MAX_RECORDING_RELOADS = 3
+        /** A channel watched from its running recording plays this far behind the newest piece. */
+        private const val RECORDING_LIVE_OFFSET_MS = 15_000L
         /** A recording from Recordings with no progress for this long while it should play = frozen. */
         private const val RECORDING_STALL_MS = 10_000L
         /** No progress for this long while it should be playing = stalled. */
