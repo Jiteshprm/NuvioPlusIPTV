@@ -2029,6 +2029,11 @@ fun LiveTvPlayerScreen(
                     }
                 },
                 onStartRecording = { stopAt -> viewModel.startRecording(ch, stopAt) { toast = it } },
+                runningRecording = if (archive) null else recordings.firstOrNull {
+                    it.isRecording && !it.fromCatchup && !it.fromOtherTv &&
+                        it.channelKey == com.nuvio.tv.livetv.model.ChannelPlacement.baseKeyOf(ch.key)
+                },
+                onChangeRecordingStop = { stopAt -> viewModel.changeRecordingStop(ch, stopAt) { toast = it } },
                 showEndStopMs = if (archive) null else viewModel.showEndStopMs(ch),
                 onFavorite = { viewModel.toggleFavorite(ch) },
                 onTimeAction = {

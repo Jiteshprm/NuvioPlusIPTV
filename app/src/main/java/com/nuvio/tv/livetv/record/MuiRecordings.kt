@@ -169,7 +169,7 @@ internal fun MuiRecordingNow(
     val time = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
     val upMod = if (upTo != null) Modifier.focusProperties { up = upTo } else Modifier
     val from = rec.programStartMs.takeIf { it > 0 } ?: rec.startedAtMs
-    val to = rec.programStopMs.takeIf { it > 0 } ?: rec.stopAtMs
+    val to = rec.shownStopMs
     val status = when {
         rec.durationSec <= 0 -> rec.problem?.let { stringResource(R.string.iptv_rec_starting_problem, it) } ?: stringResource(R.string.iptv_rec_starting)
         else -> stringResource(R.string.iptv_rec_duration_recorded, durationLabel(context, rec.durationSec)) + (rec.problem?.let { " · $it" } ?: "")

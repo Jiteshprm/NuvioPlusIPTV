@@ -1731,7 +1731,7 @@ private fun RecordingNowCard(
     val (bg, ring) = cardColors(watchFocused || stopFocused)
     val time = SimpleDateFormat("h:mm a", Locale.getDefault())
     val from = rec.programStartMs.takeIf { it > 0 } ?: rec.startedAtMs
-    val to = rec.programStopMs.takeIf { it > 0 } ?: rec.stopAtMs
+    val to = rec.shownStopMs
     val fraction = recordingProgress(rec, nowMs)
     Row(
         modifier = Modifier

@@ -89,9 +89,21 @@ data class LiveTvRecording(
     /** Breaks the last commercial check found (-1: never checked, or checked before this was kept). */
     val commercialBreakCount: Int = -1,
     /** The last commercial check couldn't finish (the detector failed every try). */
-    val commercialScanFailed: Boolean = false
+    val commercialScanFailed: Boolean = false,
+    /** [stopAtMs] was changed by hand while it recorded (Change recording stop time). */
+    val stopChanged: Boolean = false,
+    /** Changed to "Until I stop it": [stopAtMs] is only the safety stop. */
+    val untilStopped: Boolean = false
 ) {
     val isRecording: Boolean get() = status == RecordingStatus.RECORDING
+
+    /** Recording until it's stopped by hand. One started that way is known by its safety stop. */
+    val recordsUntilStopped: Boolean get() =
+        if (stopChanged) untilStopped else !fromCatchup && stopAtMs - startedAtMs >= UNTIL_STOPPED_MAX_MS - 5 * 60_000L
+
+    /** The end time to show for it: the show's, unless another stop time was picked. */
+    val shownStopMs: Long get() =
+        if (stopChanged && !untilStopped) stopAtMs else programStopMs.takeIf { it > 0 } ?: stopAtMs
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id); put("channelKey", channelKey); put("channelName", channelName)
@@ -111,9 +123,14 @@ data class LiveTvRecording(
         detectedCommercials?.let { put("detectedCommercials", it) }
         if (commercialBreakCount >= 0) put("commercialBreakCount", commercialBreakCount)
         if (commercialScanFailed) put("commercialScanFailed", true)
+        if (stopChanged) put("stopChanged", true)
+        if (untilStopped) put("untilStopped", true)
     }
 
     companion object {
+        /** The safety stop of a recording that runs until it's stopped by hand, so a forgotten one can't fill the drive. */
+        const val UNTIL_STOPPED_MAX_MS = 12 * 60 * 60_000L
+
         fun fromJson(o: JSONObject, dir: String, fallbackTitle: String = "Recording"): LiveTvRecording? = runCatching {
             LiveTvRecording(
                 id = o.getString("id"),
@@ -142,7 +159,9 @@ data class LiveTvRecording(
                 detectedCommercials = if (o.isNull("detectedCommercials")) null else
                     o.optString("detectedCommercials").takeIf { it.length <= RecordingCommercials.MAX_EDL_BYTES },
                 commercialBreakCount = o.optInt("commercialBreakCount", -1).coerceAtLeast(-1),
-                commercialScanFailed = o.optBoolean("commercialScanFailed", false)
+                commercialScanFailed = o.optBoolean("commercialScanFailed", false),
+                stopChanged = o.optBoolean("stopChanged", false),
+                untilStopped = o.optBoolean("untilStopped", false)
             )
         }.getOrNull()
     }

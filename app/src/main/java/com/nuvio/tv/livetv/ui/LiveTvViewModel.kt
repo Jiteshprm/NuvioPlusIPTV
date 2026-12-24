@@ -130,7 +130,7 @@ data class LiveTvUiState(
 }
 
 /** "Until I stop it" recordings still end after this long, so a forgotten one can't fill the drive. */
-private const val UNTIL_STOPPED_MAX_MS = 12 * 60 * 60_000L
+private const val UNTIL_STOPPED_MAX_MS = com.nuvio.tv.livetv.record.LiveTvRecording.UNTIL_STOPPED_MAX_MS
 
 /** How long the list must stay the same before the soft-launch copy is written. */
 private const val SOFT_LAUNCH_SAVE_DELAY_MS = 4_000L
@@ -2260,6 +2260,40 @@ class LiveTvViewModel @Inject constructor(
         resolveRecordingProgram(channel) { show -> startRecording(channel, stopAtMs, show, onResult) }
     }
 
+    /**
+     * Changes when the recording running on [channel] stops; null: when it's stopped by hand (with
+     * the same safety stop as [startRecording]). Never starts one: says so if it has ended meanwhile.
+     */
+    fun changeRecordingStop(channel: LiveChannel, stopAtMs: Long?, onResult: (String) -> Unit) {
+        val running = recorder.activeFor(channel.key)?.takeUnless { it.fromCatchup }
+        if (running == null) { onResult(string(R.string.iptv_recording_stop_time_ended)); return }
+        val now = System.currentTimeMillis()
+        val stopAt = (stopAtMs ?: (now + UNTIL_STOPPED_MAX_MS)).coerceAtLeast(now + 60_000L)
+        viewModelScope.launch {
+            var freeBytes = Long.MAX_VALUE
+            val changed = withContext(Dispatchers.IO) {
+                recorder.extend(running.id, stopAt, untilStopped = stopAtMs == null).also {
+                    if (it) freeBytes = runCatching { recorder.freeBytes() }.getOrDefault(Long.MAX_VALUE)
+                }
+            }
+            onResult(
+                if (changed) recordingUntilMessage(running.title, stopAt, stopAtMs == null, freeBytes < recordingBytes(now, stopAt, stopAtMs == null))
+                else string(R.string.iptv_recording_stop_time_ended)
+            )
+        }
+    }
+
+    /** Roughly 2 GB an hour in HD (an hour's worth when it has no end). */
+    private fun recordingBytes(from: Long, stopAt: Long, untilStopped: Boolean): Double =
+        ((if (untilStopped) 60 * 60_000L else stopAt - from) / 3_600_000.0) * 2.0 * 1024 * 1024 * 1024
+
+    private fun recordingUntilMessage(title: String, stopAt: Long, untilStopped: Boolean, low: Boolean): String = when {
+        low -> if (untilStopped) string(R.string.iptv_guide_recording_until_stop_low, title)
+            else string(R.string.iptv_guide_recording_until_time_low, title, formatClock(stopAt, settings.value.use24HourClock))
+        else -> if (untilStopped) string(R.string.iptv_guide_recording_until_stop, title)
+            else string(R.string.iptv_guide_recording_until_time, title, formatClock(stopAt, settings.value.use24HourClock))
+    }
+
     private fun resolveRecordingProgram(channel: LiveChannel, ready: (EpgProgram?) -> Unit) {
         val cached = currentProgram(channel.key, System.currentTimeMillis())
         if (cached != null || !guideIsPartial.value) {
@@ -2289,8 +2323,8 @@ class LiveTvViewModel @Inject constructor(
         val untilStopped = stopAtMs == null
         val stopAt = (stopAtMs ?: (now + UNTIL_STOPPED_MAX_MS)).coerceAtLeast(now + 60_000L)
         val title = show?.title?.let { titleMarks(it).title } ?: channel.name
-        // Roughly 2 GB an hour in HD: say so if it may not fit (an hour's worth when it has no end).
-        val needed = ((if (untilStopped) 60 * 60_000L else stopAt - now) / 3_600_000.0) * 2.0 * 1024 * 1024 * 1024
+        // Say so if it may not fit.
+        val needed = recordingBytes(now, stopAt, untilStopped)
         onResult(string(R.string.iptv_guide_starting_recording_title, title))
         viewModelScope.launch {
             val request = coroutineContext.job
@@ -2336,10 +2370,7 @@ class LiveTvViewModel @Inject constructor(
                     }
                     if (request.isActive) onResult(when {
                         !rec.isRecording -> rec.problem ?: string(R.string.iptv_guide_recording_could_not_start)
-                        freeBytes < needed -> if (untilStopped) string(R.string.iptv_guide_recording_until_stop_low, title)
-                            else string(R.string.iptv_guide_recording_until_time_low, title, formatClock(stopAt, settings.value.use24HourClock))
-                        else -> if (untilStopped) string(R.string.iptv_guide_recording_until_stop, title)
-                            else string(R.string.iptv_guide_recording_until_time, title, formatClock(stopAt, settings.value.use24HourClock))
+                        else -> recordingUntilMessage(title, stopAt, untilStopped, freeBytes < needed)
                     })
                 }
             } catch (cancelled: CancellationException) {

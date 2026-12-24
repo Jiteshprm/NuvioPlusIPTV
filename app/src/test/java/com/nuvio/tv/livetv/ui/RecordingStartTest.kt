@@ -203,6 +203,53 @@ class RecordingStartTest {
         } finally { h.store.clear() }
     }
 
+    @Test fun `a new stop time goes to the running recording, off the main thread`() = runTest {
+        val h = Harness()
+        val mainThread = Thread.currentThread()
+        val offMain = AtomicBoolean()
+        val stop = System.currentTimeMillis() + 2 * 60 * 60_000L
+        every { h.recorder.activeFor(h.channel.key) } returns h.recording
+        every { h.recorder.extend(any(), any(), any()) } answers { offMain.set(Thread.currentThread() !== mainThread); true }
+        try {
+            h.viewModel.changeRecordingStop(h.channel, stop, h.messages::add)
+            until { h.messages.size == 1 }
+            verify(exactly = 1) { h.recorder.extend("rec1", stop, false) }
+            assertTrue(offMain.get())
+            assertTrue(h.messages.single(), h.messages.single().contains(formatClock(stop, h.viewModel.settings.value.use24HourClock)))
+            // Until it's stopped by hand: with the safety stop. A time that has passed: in a minute.
+            val now = System.currentTimeMillis()
+            h.viewModel.changeRecordingStop(h.channel, null, h.messages::add)
+            until { h.messages.size == 2 }
+            verify(exactly = 1) { h.recorder.extend("rec1", match { it - now in 43_200_000L..43_210_000L }, true) }
+            h.viewModel.changeRecordingStop(h.channel, now - 60_000L, h.messages::add)
+            until { h.messages.size == 3 }
+            verify(exactly = 1) { h.recorder.extend("rec1", match { it - now in 60_000L..70_000L }, false) }
+            verify(exactly = 0) { h.recorder.prepareStorage(any()) }
+        } finally { h.store.clear() }
+    }
+
+    @Test fun `changing the stop time of a recording that has ended says so and starts nothing`() = runTest {
+        val h = Harness()
+        try {
+            h.viewModel.changeRecordingStop(h.channel, null, h.messages::add)
+            assertEquals(1, h.messages.size)
+            verify(exactly = 0) { h.recorder.extend(any(), any(), any()) }
+            // It ends between opening the menu and picking the time.
+            every { h.recorder.activeFor(h.channel.key) } returns h.recording
+            every { h.recorder.extend(any(), any(), any()) } returns false
+            h.viewModel.changeRecordingStop(h.channel, null, h.messages::add)
+            until { h.messages.size == 2 }
+            assertEquals("The same answer, not \"Recording … until\"", h.messages[0], h.messages[1])
+            assertFalse(h.messages[1].contains(h.recording.title))
+            verify(exactly = 0) { h.recorder.prepareStorage(any()) }
+            // A catch-up download has no stop time to pick.
+            every { h.recorder.activeFor(h.channel.key) } returns h.recording.copy(fromCatchup = true)
+            h.viewModel.changeRecordingStop(h.channel, null, h.messages::add)
+            assertEquals(3, h.messages.size)
+            verify(exactly = 1) { h.recorder.extend(any(), any(), any()) }
+        } finally { h.store.clear() }
+    }
+
     private fun TestScope.until(condition: () -> Boolean) {
         val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
         do { runCurrent(); if (condition()) return; Thread.sleep(1) } while (System.nanoTime() < end)

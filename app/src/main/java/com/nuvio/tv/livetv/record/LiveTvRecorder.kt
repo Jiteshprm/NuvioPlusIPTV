@@ -874,11 +874,25 @@ class LiveTvRecorder @Inject constructor(
         return true
     }
 
-    /** Changes when a running recording stops. */
-    fun extend(id: String, stopAtMs: Long) {
-        val rec = _recordings.value.firstOrNull { it.id == id } ?: return
-        val r = rec.copy(stopAtMs = stopAtMs)
-        save(r); update(r)
+    /** Held while a running recording's entry is read, changed and saved, so its progress can't undo a new stop time. */
+    private val runningLock = Any()
+
+    /**
+     * Changes when a running recording stops ([untilStopped]: by hand, [stopAtMs] is the safety stop).
+     * False when it isn't recording any more, or is just stopping. Writes to the drive: not on the main thread.
+     */
+    fun extend(id: String, stopAtMs: Long, untilStopped: Boolean = false): Boolean {
+        val r = synchronized(this) {
+            synchronized(runningLock) {
+                val rec = _recordings.value.firstOrNull { it.id == id && it.isRecording && !it.fromOtherTv } ?: return false
+                if (id in stopRequested || System.currentTimeMillis() >= rec.stopAtMs) return false
+                rec.copy(stopAtMs = stopAtMs, stopChanged = true, untilStopped = untilStopped).also { update(it); save(it) }
+            }
+        }
+        // The CPU lock lasts as long as the longest recording: count it from now again.
+        LiveTvRecordingService.renewCpuLock()
+        com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Recording \"${r.title}\" on ${r.channelName} now until ${java.util.Date(stopAtMs)}")
+        return true
     }
 
     // ------------------------------------------------------------------ recording
@@ -1147,20 +1161,19 @@ class LiveTvRecorder @Inject constructor(
     private fun currentStop(id: String): Long = _recordings.value.firstOrNull { it.id == id }?.stopAtMs ?: 0L
 
     /** Shows what's going wrong while it's still recording (Recordings shows it under the title). */
-    private fun noteProblem(rec: LiveTvRecording, problem: String?, code: RecordingProblemCode? = null): LiveTvRecording {
+    private fun noteProblem(rec: LiveTvRecording, problem: String?, code: RecordingProblemCode? = null): LiveTvRecording = synchronized(runningLock) {
         val latest = _recordings.value.firstOrNull { it.id == rec.id } ?: rec
-        val r = latest.copy(problem = problem, problemCode = code)
-        update(r)
-        return r
+        latest.copy(problem = problem, problemCode = code).also { update(it) }
     }
 
     private fun progress(rec: LiveTvRecording, durationSec: Double, size: Long): LiveTvRecording {
-        val latest = _recordings.value.firstOrNull { it.id == rec.id } ?: rec
-        val advanced = durationSec > latest.durationSec
-        val r = latest.copy(durationSec = durationSec, sizeBytes = size,
-            problem = if (advanced) null else latest.problem,
-            problemCode = if (advanced) null else latest.problemCode)
-        save(r); update(r)
+        val r = synchronized(runningLock) {
+            val latest = _recordings.value.firstOrNull { it.id == rec.id } ?: rec
+            val advanced = durationSec > latest.durationSec
+            latest.copy(durationSec = durationSec, sizeBytes = size,
+                problem = if (advanced) null else latest.problem,
+                problemCode = if (advanced) null else latest.problemCode).also { save(it); update(it) }
+        }
         val dir = File(r.dir)
         if (NetworkFolderStore.isNetworkDir(dir)) {
             recordingFiles.kick()

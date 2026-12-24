@@ -37,6 +37,7 @@ class LiveTvRecordingService : Service() {
 
         @Volatile private var scanNotification = false
         @Volatile private var wakeLock: PowerManager.WakeLock? = null
+        private const val CPU_LOCK_MS = 12 * 60 * 60 * 1000L
 
         // The alarm requests protection before the first segment arrives. The recorder releases
         // it after the last local recording and any outstanding network copy have finished.
@@ -66,6 +67,11 @@ class LiveTvRecordingService : Service() {
                 LiveTvLoadReport.add("Recording service: start refused (${it.javaClass.simpleName})")
                 Log.w(TAG, "Couldn't start the recording service", it)
             }
+        }
+
+        /** A running recording got a new stop time: the CPU lock's time limit starts over. */
+        fun renewCpuLock() {
+            runCatching { wakeLock?.takeIf { it.isHeld }?.acquire(CPU_LOCK_MS) }
         }
 
         @Synchronized
@@ -127,7 +133,7 @@ class LiveTvRecordingService : Service() {
             wakeLock = runCatching {
                 (getSystemService(Context.POWER_SERVICE) as PowerManager)
                     .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Nuvio:LiveTvRecording")
-                    .apply { setReferenceCounted(false); acquire(12 * 60 * 60 * 1000L) }
+                    .apply { setReferenceCounted(false); acquire(CPU_LOCK_MS) }
             }.getOrNull()
         }
         if (wifiLock == null) {

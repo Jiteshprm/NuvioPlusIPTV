@@ -124,6 +124,10 @@ internal fun GearPanel(
     onRecord: (() -> Unit)?,
     /** Starts recording until [stopAtMs]; null = until it's stopped by hand. */
     onStartRecording: (stopAtMs: Long?) -> Unit = {},
+    /** The recording running on this channel, whose stop time can be changed; null: no such row. */
+    runningRecording: com.nuvio.tv.livetv.record.LiveTvRecording? = null,
+    /** Changes when it stops; null = when it's stopped by hand. */
+    onChangeRecordingStop: (stopAtMs: Long?) -> Unit = {},
     /** When "Until the show ends" would stop (with Keep Recording After); null with no listing. */
     showEndStopMs: Long? = null,
     onFavorite: () -> Unit,
@@ -159,6 +163,7 @@ internal fun GearPanel(
             // Quick Channels' pages sit under Play bar layout: Back goes up one page at a time.
             page == "quickAdd" -> page = "quick"
             page == "recordTime" -> page = "record"
+            page == "recordStopTime" -> page = "recordStop"
             page == "quick" -> page = ""
             page == "backups" -> page = ""
             customizing || sizing || page != "" -> { customizing = false; sizing = false; page = "" }
@@ -166,6 +171,17 @@ internal fun GearPanel(
         }
     }
     LaunchedEffect(customizing, sizing, page) { delay(60); runCatching { first.requestFocus() } }
+    // "recordStop" and "recordStopTime": the Record pages for the recording that's running. It
+    // ended meanwhile: back to the main page, whose first row went with it.
+    LaunchedEffect(runningRecording == null) {
+        if (runningRecording == null) {
+            if (page == "recordStop" || page == "recordStopTime") page = ""
+            else if (page == "" && !customizing && !sizing) { delay(60); runCatching { first.requestFocus() } }
+        }
+    }
+    val stopLabel = runningRecording?.let {
+        if (it.recordsUntilStopped) stringResource(R.string.iptv_gear_record_until_stop) else formatClock(it.stopAtMs, quickSettings.use24HourClock)
+    }
 
     // Opened by holding OK: that press is still down. Its repeats and its release must not
     // click whatever the panel highlights first (Record), which started a recording by itself.
@@ -224,16 +240,17 @@ internal fun GearPanel(
                 val title = if (modern) when (page) {
                     "audio" -> stringResource(R.string.mpb_audio); "subs" -> stringResource(R.string.mpb_subtitles)
                     "sleep" -> stringResource(R.string.mpb_sleep_timer); "record" -> stringResource(R.string.mpb_record)
-                    "recordTime" -> stringResource(R.string.mpb_record_until); "quality" -> stringResource(R.string.mpb_quality)
+                    "recordTime", "recordStop", "recordStopTime" -> stringResource(R.string.mpb_record_until); "quality" -> stringResource(R.string.mpb_quality)
                     else -> stringResource(R.string.mpb_stream_info)
                 } else when (page) {
                     "audio" -> stringResource(R.string.audio_dialog_title); "subs" -> stringResource(R.string.subtitle_dialog_title); "sleep" -> stringResource(R.string.iptv_gear_sleep_timer)
-                    "record" -> stringResource(R.string.iptv_gear_record); "recordTime" -> stringResource(R.string.iptv_gear_record_until); "quality" -> stringResource(R.string.mpb_quality); else -> stringResource(R.string.cd_stream_info)
+                    "record" -> stringResource(R.string.iptv_gear_record); "recordTime", "recordStop", "recordStopTime" -> stringResource(R.string.iptv_gear_record_until); "quality" -> stringResource(R.string.mpb_quality); else -> stringResource(R.string.cd_stream_info)
                 }
                 val hint = when (page) {
                     "sleep" -> stringResource(R.string.iptv_gear_sleep_hint); "audio" -> stringResource(R.string.iptv_gear_audio_hint)
                     "subs" -> stringResource(R.string.settings_card_depth_fine_tune_hint_tv)
-                    "record" -> stringResource(R.string.iptv_gear_record_hint); "recordTime" -> stringResource(R.string.iptv_gear_record_time_hint); else -> null
+                    "record" -> stringResource(R.string.iptv_gear_record_hint); "recordTime", "recordStopTime" -> stringResource(R.string.iptv_gear_record_time_hint)
+                    "recordStop" -> stopLabel?.let { stringResource(R.string.iptv_recording_stop_time_now, it) }; else -> null
                 }
                 if (modern) ModernPageTitle(title, hint) else Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)) {
                     LiveText(stringResource(R.string.iptv_gear_page_title, title), size = 14.sp, weight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -329,24 +346,31 @@ internal fun GearPanel(
                                 choice(if (m < 60) stringResource(R.string.iptv_gear_sleep_minutes, m) else if (m == 60) stringResource(R.string.iptv_gear_sleep_one_hour) else stringResource(R.string.iptv_gear_sleep_hours, "${m / 60.0}".replace(".0", "")), false, false) { onPickSleep(m) }
                             }
                         }
-                        "record" -> {
-                            choice(stringResource(R.string.iptv_gear_record_until_stop), false, true) { page = ""; onStartRecording(null) }
+                        "record", "recordStop" -> {
+                            // The same choices to start a recording and to change when the running one stops.
+                            val running = runningRecording?.takeIf { page == "recordStop" }
+                            val pick = if (page == "recordStop") onChangeRecordingStop else onStartRecording
+                            val timePage = if (page == "recordStop") "recordStopTime" else "recordTime"
+                            choice(stringResource(R.string.iptv_gear_record_until_stop), running?.recordsUntilStopped == true, true) { page = ""; pick(null) }
                             showEndStopMs?.let { end ->
-                                GearRow(Modifier.fillMaxWidth(), onClick = { page = ""; onStartRecording(end) }) { focused ->
+                                GearRow(Modifier.fillMaxWidth(), onClick = { page = ""; pick(end) }) { focused ->
                                     LiveText(stringResource(R.string.iptv_gear_record_until_show_ends), size = rowSp, weight = if (focused) FontWeight.Bold else FontWeight.Medium, color = gearText(focused), modifier = Modifier.weight(1f))
                                     LiveText(formatClock(end, quickSettings.use24HourClock), size = 12.sp, color = gearText(focused, dim = true))
                                 }
                             }
-                            GearRow(Modifier.fillMaxWidth(), onClick = { page = "recordTime" }) { focused ->
+                            GearRow(Modifier.fillMaxWidth(), onClick = { page = timePage }) { focused ->
                                 LiveText(stringResource(R.string.iptv_gear_record_until_set_time), size = rowSp, weight = if (focused) FontWeight.Bold else FontWeight.Medium, color = gearText(focused), modifier = Modifier.weight(1f))
                                 LiveText("›", size = 15.sp, color = gearText(focused, dim = true))
                             }
                         }
-                        "recordTime" -> {
-                            // Starts at the show's end (or an hour from now); ◀ ▶ move it 5 minutes at a time.
+                        "recordTime", "recordStopTime" -> {
+                            val pick = if (page == "recordStopTime") onChangeRecordingStop else onStartRecording
+                            // Starts at the show's end (or an hour from now), or when the running recording
+                            // stops; ◀ ▶ move it 5 minutes at a time.
+                            val stopsNow = remember { runningRecording?.takeIf { page == "recordStopTime" && !it.recordsUntilStopped }?.stopAtMs }
                             val earliest = remember { roundUpTo5Min(System.currentTimeMillis() + 60_000L) }
                             val latest = remember { earliest + 12 * 60 * 60_000L }
-                            var stopAt by remember { mutableStateOf((showEndStopMs ?: (earliest + 55 * 60_000L)).coerceIn(earliest, latest)) }
+                            var stopAt by remember { mutableStateOf((stopsNow ?: showEndStopMs ?: (earliest + 55 * 60_000L)).coerceIn(earliest, latest)) }
                             GearRow(
                                 Modifier.fillMaxWidth().focusRequester(first).onPreviewKeyEvent { e ->
                                     if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -357,7 +381,7 @@ internal fun GearPanel(
                                         else -> false
                                     }
                                 },
-                                onClick = { page = ""; onStartRecording(stopAt) }
+                                onClick = { page = ""; pick(stopAt) }
                             ) { focused ->
                                 LiveText(stringResource(R.string.iptv_gear_record_stop_at), size = rowSp, weight = FontWeight.Medium, color = gearText(focused), modifier = Modifier.weight(1f))
                                 LiveText(
@@ -365,8 +389,8 @@ internal fun GearPanel(
                                     size = rowSp, weight = FontWeight.Bold, color = gearText(focused)
                                 )
                             }
-                            GearRow(Modifier.fillMaxWidth(), onClick = { page = ""; onStartRecording(stopAt) }) { focused ->
-                                LiveText(stringResource(R.string.iptv_gear_start_recording), size = rowSp, weight = if (focused) FontWeight.Bold else FontWeight.Medium, color = gearText(focused), modifier = Modifier.weight(1f))
+                            GearRow(Modifier.fillMaxWidth(), onClick = { page = ""; pick(stopAt) }) { focused ->
+                                LiveText(stringResource(if (page == "recordStopTime") R.string.iptv_recording_stop_time_set else R.string.iptv_gear_start_recording), size = rowSp, weight = if (focused) FontWeight.Bold else FontWeight.Medium, color = gearText(focused), modifier = Modifier.weight(1f))
                             }
                         }
                         else -> {
@@ -416,19 +440,28 @@ internal fun GearPanel(
                     sizeLabel = sizeLabel, sleepLabel = sleepLabel, timeAction = timeAction, bell = bell, bellOnBar = bellOnBar,
                     hasQuality = qualityOptions.isNotEmpty(),
                     quickSettings = quickSettings, background = background,
-                    onRecord = onRecord, onStartRecording = onStartRecording,
+                    onRecord = onRecord, onStartRecording = onStartRecording, recordingStop = stopLabel,
                     onPage = { page = it }, onSizing = { sizing = true }, onCustomize = { customizing = true },
                     onFavorite = onFavorite, onTimeAction = onTimeAction, onPrevious = onPrevious, onSearch = onSearch,
                     onReload = onReload, onHide = { confirmHide = true }, onSettings = onSettings, onMultiview = onMultiview,
                     onBackground = onBackground, onQuickUpdate = onQuickUpdate,
                 )
             } else if (!customizing) {
+                // ---- recording: when it stops, above everything else
+                if (stopLabel != null) {
+                    GearRow(Modifier.fillMaxWidth().focusRequester(first), onClick = { page = "recordStop" }) { focused ->
+                        LiveText(stringResource(R.string.iptv_recording_stop_time_change), size = rowSp, weight = if (focused) FontWeight.Bold else FontWeight.Medium, color = gearText(focused), modifier = Modifier.weight(1f))
+                        LiveText(stopLabel, size = 12.sp, color = gearText(focused, dim = true))
+                        LiveText("›", size = 15.sp, color = gearText(focused, dim = true))
+                    }
+                    Spacer(Modifier.height(6.dp))
+                }
                 // ---- the four everyday ones, as tiles
                 // Down from Record goes straight to the first button below (the panel puts the
                 // cursor on Record by itself, and from there the default Down search did nothing).
                 val belowRecord = remember { FocusRequester() }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    var firstSet = false
+                    var firstSet = stopLabel != null
                     fun f(): Modifier = if (!firstSet) { firstSet = true; Modifier.focusRequester(first) } else Modifier
                     if (onRecord != null) GearTile(
                         Icons.Default.FiberManualRecord, stringResource(if (recording) R.string.remote_button_stop else R.string.iptv_gear_record), if (recording) stringResource(R.string.iptv_gear_recording) else null,
