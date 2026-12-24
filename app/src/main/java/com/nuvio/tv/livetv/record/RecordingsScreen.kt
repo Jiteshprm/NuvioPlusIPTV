@@ -707,7 +707,9 @@ fun RecordingsScreen(
     val entries = remember(done, posters) { groupRecorded(done, posters) }
     // A folder that's open, a move being chosen, and a whole folder being deleted.
     // Kept while a recording plays (Recordings leaves the screen), so Back returns to the folder.
-    var openShowKey by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    // (Opened from Live TV the page is made anew after playing: RecordingsReturn has what it was on.)
+    val cameBackTo = remember { RecordingsReturn.recordingId }
+    var openShowKey by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(if (cameBackTo != null) RecordingsReturn.showKey else null) }
     // A show's folder picked on a Home row card: open on it (also when the page comes back as it was).
     // The folder a Home card opened: Back from it returns to Home, not to the Recordings list.
     var launchedShowKey by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
@@ -716,9 +718,11 @@ fun RecordingsScreen(
     // The recording being played (kept while it plays), and the one the page has just come back from:
     // the highlight returns to that one instead of the top.
     var playedId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
-    var returnTo by remember { mutableStateOf(playedId) }
+    var returnTo by remember { mutableStateOf(cameBackTo ?: playedId) }
+    LaunchedEffect(Unit) { RecordingsReturn.clear() }
     val playRecording: (LiveTvRecording, Boolean) -> Unit = { rec, fromStart ->
         playedId = rec.id
+        RecordingsReturn.picked(openShowKey)
         onPlay(viewModel.playUrl(rec), rec.title, posters[rec.id], rec.id, fromStart)
     }
     // The Recorded tab's list (it keeps its place while another page is open).
@@ -736,19 +740,6 @@ fun RecordingsScreen(
             if (cards.isNotEmpty() && cards.none { it.index == 0 }) { gridState.scrollToItem(0); kotlinx.coroutines.delay(16) }
         }
         runCatching { first.requestFocus() }
-    }
-    LaunchedEffect(openShow == null) {
-        if (openShow == null) {
-            // Back from the player: the played recording takes the highlight (below).
-            if (returnTo != null && openShowKey == null) return@LaunchedEffect
-            // (Opened from Home: give the list a moment to be read before giving up on the folder.)
-            if (openShowKey != null) kotlinx.coroutines.delay(1_500)
-            openShowKey = null
-            // Back from a folder: the highlight returns to the show in the list, else to the top of the Recorded tab.
-            kotlinx.coroutines.delay(120)
-            val row = recordedList.layoutInfo.visibleItemsInfo.firstOrNull { it.key == leftShowKey }?.let { recordedRows[leftShowKey] }
-            if (row != null) runCatching { row.requestFocus() } else highlightTop()
-        } else leftShowKey = openShow.key
     }
     // The open folder's page, to hand it the highlight back.
     val folderFocus = remember { FocusRequester() }
@@ -782,6 +773,24 @@ fun RecordingsScreen(
         TAB_RECORDED -> entries.isNotEmpty()
         TAB_SCHEDULED -> schedules.isNotEmpty()
         else -> hasSeries
+    }
+    LaunchedEffect(openShow == null) {
+        if (openShow == null) {
+            // Back from the player: the played recording takes the highlight (below).
+            if (returnTo != null && openShowKey == null) return@LaunchedEffect
+            // (Opened from Home: give the list a moment to be read before giving up on the folder.)
+            if (openShowKey != null) kotlinx.coroutines.delay(1_500)
+            openShowKey = null
+            // Back from a folder: the highlight returns to the show in the list, else to the top of the Recorded tab.
+            kotlinx.coroutines.delay(120)
+            val at = if (modern && tab == TAB_RECORDED) entries.indexOfFirst { it.key == leftShowKey } else -1
+            if (at >= 0 && recordedList.layoutInfo.visibleItemsInfo.let { rows -> rows.isNotEmpty() && rows.none { it.index == at } }) {
+                recordedList.scrollToItem(at)
+                kotlinx.coroutines.delay(16)
+            }
+            val row = if (at >= 0) recordedRows[leftShowKey] else null
+            if (row != null) runCatching { row.requestFocus() } else highlightTop()
+        } else leftShowKey = openShow.key
     }
     val tabReqs = remember { List(3) { FocusRequester() } }
     // Watch on the Recording now strip (Up from the list lands there).
@@ -961,6 +970,7 @@ fun RecordingsScreen(
                             onDeleteAll = { confirmDeleteShow = it },
                             onSeriesBackups = { seriesBackupMenu = it.id },
                             descending = look.recordingsDescending,
+                            openOn = openShowKey,
                             showsState = recordedList,
                             rowReqs = recordedRows,
                             // Not while a show's page is open on top: that one takes the highlight itself.

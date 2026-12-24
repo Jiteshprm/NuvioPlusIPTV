@@ -290,6 +290,8 @@ internal fun RecordedShowPage(
     val next = show.episodes.firstOrNull { states[it.id]?.watched != true } ?: show.episodes.first()
     val nextResume = states[next.id]?.resumeMs
     val listed = remember(show, descending) { show.listed(descending) }
+    // (The saved order can come in just after the page opens.)
+    val listedNow by androidx.compose.runtime.rememberUpdatedState(listed)
     val first = remember { FocusRequester() }
     // Right and Left go straight across: from a button to the episode you were last on (the next
     // to watch at first), and back to the button you were last on (Play at first). Left to the
@@ -301,13 +303,13 @@ internal fun RecordedShowPage(
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val pageScope = rememberCoroutineScope()
     fun toEpisodes() {
-        val id = lastEpisodeId.takeIf { k -> listed.any { it.id == k } } ?: next.id
-        val index = listed.indexOfFirst { it.id == id }.coerceAtLeast(0)
+        val id = lastEpisodeId.takeIf { k -> listedNow.any { it.id == k } } ?: next.id
+        val index = listedNow.indexOfFirst { it.id == id }.coerceAtLeast(0)
         pageScope.launch {
             // Off screen it isn't there to take the highlight yet: bring it into view first.
             if (listState.layoutInfo.visibleItemsInfo.none { it.index == index }) listState.scrollToItem(index)
             kotlinx.coroutines.delay(16)
-            runCatching { episodeFocus[listed[index].id]?.requestFocus() }
+            runCatching { episodeFocus[id]?.requestFocus() }
         }
     }
     LaunchedEffect(Unit) {
@@ -315,7 +317,7 @@ internal fun RecordedShowPage(
         // Coming into the page always lands on Play; from there it can go across to the episode.
         runCatching { first.requestFocus() }
         if (returnToId != null) {
-            if (listed.any { it.id == returnToId }) { lastEpisodeId = returnToId; toEpisodes() }
+            if (listedNow.any { it.id == returnToId }) { lastEpisodeId = returnToId; toEpisodes() }
             onReturned()
         }
     }

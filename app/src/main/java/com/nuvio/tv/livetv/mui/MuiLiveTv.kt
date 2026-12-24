@@ -319,6 +319,16 @@ internal fun MuiLiveTvScreen(
                 } else null
         }
     }
+    // The channel that was on when full screen closed. The list opens on it even when playback stops on the way
+    // (Show preview off, the Stop button).
+    val playingNow by rememberUpdatedState(playing)
+    var leftOn by remember { mutableStateOf<LiveChannel?>(null) }
+    fun showList() {
+        leftOn = playingNow
+        full = false
+    }
+    // Going back to the page a recording was picked on: the screen stays black until that page is there.
+    var leaving by remember { mutableStateOf(false) }
     // The channel the full-screen player shows: a live channel from the list, or the video now playing
     // (a highlight, which is not in the list). The list itself keeps `playing` (null for a video).
     val playerChannel = playing ?: vm.playback.playingChannel
@@ -356,6 +366,7 @@ internal fun MuiLiveTvScreen(
     // Anything opened from Sports (a game, a league channel, a highlight or replay) goes back to Sports instead, as in
     // the classic look; a video (highlight, replay) is stopped on the way, since it has no channel to keep playing.
     fun exitFull(viaBack: Boolean, stop: Boolean = false) {
+        if (leaving) return
         val isVideo = pb.channelKey?.startsWith("video:") == true
         if (com.nuvio.tv.livetv.sports.SportsLaunch.takeReturnToSports()) {
             if (isVideo || stop) vm.playback.stop()
@@ -366,12 +377,18 @@ internal fun MuiLiveTvScreen(
             return
         }
         com.nuvio.tv.livetv.sports.SportsLaunch.clearReturn()
-        full = false
+        val recordingId = vm.catchup.value?.recordingId
         val recordingReturn = com.nuvio.tv.livetv.record.RecordingLaunch.takeReturn()
-        if (recordingReturn != null || vm.catchup.value?.recordingId != null) {
+        if (recordingReturn != null) {
+            // Still full screen, as for Sports above: clearing it first showed the channel list for a moment.
+            leaving = true
+            com.nuvio.tv.livetv.record.RecordingsReturn.closed(recordingId, recordingReturn)
             vm.stopRecordingPlayback()
-            if (recordingReturn != null) onReturnTo(recordingReturn)
+            onReturnTo(recordingReturn)
+            return
         }
+        showList()
+        if (recordingId != null) vm.stopRecordingPlayback()
     }
 
     // Back that nothing on the page takes (the guide's group list, the Channels tab's categories, the top bar)
@@ -406,9 +423,13 @@ internal fun MuiLiveTvScreen(
                 listWasShown = false
                 openArchiveFullScreen()
                 if (!vm.playRecording(r.recordingId, r.fromStart, r.poster)) {
-                    full = false
                     LiveTvNotice.show(appCtx.getString(R.string.iptv_guide_recording_cant_play))
-                    com.nuvio.tv.livetv.record.RecordingLaunch.takeReturn()?.let { onReturnTo(it) }
+                    val back = com.nuvio.tv.livetv.record.RecordingLaunch.takeReturn()
+                    if (back != null) {
+                        leaving = true
+                        com.nuvio.tv.livetv.record.RecordingsReturn.closed(r.recordingId, back)
+                        onReturnTo(back)
+                    } else full = false
                     return@LaunchedEffect
                 }
             }
@@ -590,7 +611,9 @@ internal fun MuiLiveTvScreen(
                 MuiBrowse(
                     vm = vm, ui = ui, programs = programs, now = now, use24h = settings.use24HourClock,
                     favorites = user.favorites, playing = if (origin != null) playerChannel else playing, videoHeight = pb.videoHeight, tab = tab,
-                    guidePlayingKey = origin?.row ?: playing?.key,
+                    guidePlayingKey = origin?.row ?: ui.rowKey(playing?.key),
+                    landOn = (if (origin != null) playerChannel else playing) ?: leftOn,
+                    landKey = origin?.row ?: (playing ?: leftOn)?.key,
                     qualities = if (settings.showQualityBadges) user.channelQuality else emptyMap(),
                     guessQuality = settings.showQualityBadges,
                     followKey = channelMenu?.key,
@@ -637,7 +660,7 @@ internal fun MuiLiveTvScreen(
                     guideJumpKey = guideJumpKey, onGuideJumpUsed = { guideJumpKey = null },
                     onPlaylistMenu = { playlistMenu = it },
                     onWatchArchive = ::enterFullscreen,
-                    onMounted = { focusKey = origin?.row ?: playing?.key; groupFocusTick++ },
+                    onMounted = { focusKey = origin?.row ?: (playing ?: leftOn)?.key; groupFocusTick++ },
                     onPreviewRect = { previewRect = it },
                 )
             }
@@ -670,7 +693,7 @@ internal fun MuiLiveTvScreen(
             // Full screen: channels, catch-up, recordings, highlights and trailers all get the Modern play bar
             // (with every feature of the full player), drawn at real size times Interface size rather than
             // this screen's own scale.
-            if (full) {
+            if (full && !leaving) {
                 androidx.compose.runtime.CompositionLocalProvider(
                     LocalDensity provides androidx.compose.ui.unit.Density(realDensity.density * ModernPrefs.sizeFactor, realDensity.fontScale),
                 ) {
@@ -682,7 +705,7 @@ internal fun MuiLiveTvScreen(
                             com.nuvio.tv.livetv.record.RecordingLaunch.clearReturn()
                             com.nuvio.tv.livetv.sports.SportsLaunch.clearReturn()
                             if (vm.catchup.value?.recordingId != null) vm.stopRecordingPlayback()
-                            full = false; tab = 1
+                            showList(); tab = 1
                         },
                         onFindInNuvio = {
                             com.nuvio.tv.livetv.record.RecordingLaunch.clearReturn()
@@ -867,6 +890,9 @@ private fun MuiBrowse(
     favorites: List<String>,
     playing: LiveChannel?,
     guidePlayingKey: String?,
+    /** The channel the lists open on (the one playing, or that was when full screen closed), and its row. */
+    landOn: LiveChannel? = playing,
+    landKey: String? = guidePlayingKey,
     videoHeight: Int,
     qualities: Map<String, String> = emptyMap(),
     /** Show the quality a channel's name announces while no played quality is known yet. */
@@ -999,11 +1025,18 @@ private fun MuiBrowse(
     // On arriving (also when coming back from full screen): show the playing channel's group, centre
     // it in the category list, and centre the playing channel in the channel list.
     var arrivalGroup by remember { mutableStateOf<String?>(null) }
-    var arrivalKnown by remember { mutableStateOf(playing == null || keepPosition) }
-    var arrival by remember { mutableStateOf(playing != null && !keepPosition) }
-    var groupCentered by remember { mutableStateOf(keepPosition) }
+    /** The row that stands for channel [key]: another copy of the station while duplicates are grouped. */
+    fun rowOf(key: String): String = if (ui.channels.any { it.key == key }) key else ui.rowKey(key) ?: key
+    val focusRow = remember(focusKey, ui) { focusKey?.let(::rowOf) }
+    val landRow = remember(landKey, ui) { landKey?.let(::rowOf) }
+    // The lists stay where they were only if the channel is in them: from another category (going full screen while
+    // looking around) its own is shown, so the highlight is always on it.
+    val keep = remember { keepPosition && (landKey == null || ui.channels.any { it.key == rowOf(landKey) }) }
+    var arrivalKnown by remember { mutableStateOf(landOn == null || keep) }
+    var arrival by remember { mutableStateOf(landOn != null && !keep) }
+    var groupCentered by remember { mutableStateOf(keep) }
     LaunchedEffect(Unit) {
-        arrivalGroup = if (keepPosition) null else playing?.let { vm.groupToShow(it, fromMenu) }
+        arrivalGroup = if (keep) null else landOn?.let { vm.groupToShow(it, fromMenu) }
         arrivalKnown = true
         arrivalGroup?.let { vm.selectGroup(it) }
         onMounted()
@@ -1040,8 +1073,11 @@ private fun MuiBrowse(
     // Focus a given channel (the playing one on arrival, the one you were on after a menu closes).
     // Falls back to the category list and then the tabs, so the focus is never left nowhere.
     LaunchedEffect(focusKey, focusTick, ui.channels) {
-        val key = focusKey ?: return@LaunchedEffect
+        val key = rowOf(focusKey ?: return@LaunchedEffect)
         val idx = ui.channels.indexOfFirst { it.key == key }
+        // On its way to the channel's own category: wait for that one (this runs again with its channels), or the
+        // highlight would end up on the category list. Not for ever, in case it can't be opened.
+        if (arrival && arrivalGroup != null && (idx < 0 || ui.selectedGroupId != arrivalGroup)) delay(1_500)
         if (idx >= 0) {
             val shown = channelState.layoutInfo.visibleItemsInfo.any { it.index == idx }
             if (arrival || !shown) channelState.centerOn(idx, channelRowPx)
@@ -1050,12 +1086,13 @@ private fun MuiBrowse(
             withFrameNanos { }
             grab(channelReq, groupReq, if (tab == 1) tabReq1 else tabReq0)
         } else if (ui.channels.isNotEmpty() || !ui.hasSources) {
+            arrival = false
             grab(groupReq, tabReq0)
         } else return@LaunchedEffect
         onFocusRestored()
     }
     LaunchedEffect(groupFocusTick) {
-        if (groupFocusTick > 0 && playing == null) {
+        if (groupFocusTick > 0 && playing == null && focusKey == null) {
             if (tab == 1) {
                 // The category list is not mounted in Guide. While its first rows load,
                 // let the remote land on Guide without taking focus back when data arrives.
@@ -1186,6 +1223,8 @@ private fun MuiBrowse(
                 vm = vm, channels = ui.channels, programs = programs, now = now, use24h = use24h,
                 loadingChannels = loadingChannels,
                 playingKey = guidePlayingKey,
+                landKey = landRow,
+                landGroup = arrivalGroup,
                 groupTitle = groups.firstOrNull { it.id == ui.selectedGroupId }?.title ?: "",
                 groupId = ui.selectedGroupId,
                 onWatch = onWatch, onWatchArchive = onWatchArchive, onChannelMenu = onChannelMenu,
@@ -1339,7 +1378,7 @@ private fun MuiBrowse(
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     itemsIndexed(ui.channels, key = { _, c -> c.key }) { i, ch ->
-                        val isFirstOrTarget = if (focusKey != null) ch.key == focusKey else ch.key == ui.channels.first().key
+                        val isFirstOrTarget = if (focusRow != null) ch.key == focusRow else ch.key == ui.channels.first().key
                         // Before it has ever played, the quality its own name or category announces (no network).
                         val guessedQuality = if (guessQuality) remember(ch.key, ch.name, ch.group) { com.nuvio.tv.livetv.model.QualityGuess.of(ch.name, ch.group) } else null
                         ChannelRow(

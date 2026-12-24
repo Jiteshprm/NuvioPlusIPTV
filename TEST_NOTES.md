@@ -9,6 +9,7 @@ too. Typing in the box uses the box instead and leaves this file alone.
 -->
 
 ## Live TV
+- Leaving full screen live TV always highlights the channel that is playing, also when it is in another category than the list was on, and with Show preview off. Check the Guide and the Channels tab.
 - The Modern Guide keeps ongoing programme titles visible as you scroll and leaves more room for channel names.
 - When changing channel order, the remote skips unavailable arrows and keeps the highlight on the moved row.
 - Multiview checks streams once when you return. The remote skips unavailable buttons. Open Layout from the top bar and press Back to return to that button.
@@ -17,6 +18,7 @@ too. Typing in the box uses the box instead and leaves this file alone.
 ## Rewind Anytime
 
 ## Recordings
+- After playing a recording, Back goes straight to Recordings, without showing Live TV first, with the last played one highlighted. Check it with Recordings opened from Live TV and from the side menu, and after going on to the next episode.
 - With "Limit connections per provider" on, record a channel on a provider with one connection, record another on a second provider, then go back to the first. It should play again a few seconds behind live, with no message, and both recordings should carry on. Another channel of either provider should still be refused. Also open a channel being recorded in a Multiview pane, then take it full screen and back.
 - Recordings now always shows the date: "Today 23 Dec", "Tomorrow 24 Dec", "Yesterday 22 Dec", else "Sun 29 Nov". Check a recording from yesterday and one from last weekend in Recorded, and today's and tomorrow's in Scheduled.
 - A red recording mark shows beside a channel in the channel list, the guide and full screen's channel list while it is being recorded. Start a recording and check that it appears after a few seconds, and that it goes when the recording stops.

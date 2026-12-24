@@ -43,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -229,6 +230,8 @@ internal fun MuiRecordedTab(
     nextOf: (String) -> Long? = { null },
     /** Lists a show's episodes last to first. */
     descending: Boolean = false,
+    /** The show highlighted at first: the one whose own page is open on top. */
+    openOn: String? = null,
     /** The shows' list, kept by the page so it can bring the top back into view. */
     showsState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
     /** Highlight handles of the shows on screen, so crossing over lands on something that exists. */
@@ -239,7 +242,7 @@ internal fun MuiRecordedTab(
 ) {
     if (entries.isEmpty()) return
     val context = LocalContext.current
-    var focusedKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var focusedKey by rememberSaveable { mutableStateOf(openOn) }
     val shown = entries.firstOrNull { it.key == focusedKey } ?: entries.first()
     // The same for its episodes.
     val episodeReqs = remember(shown.key) { LinkedHashMap<String, FocusRequester>() }
@@ -250,6 +253,9 @@ internal fun MuiRecordedTab(
     val listState = rememberLazyListState()
     // The row that has the highlight: a show's key or an episode's id.
     var highlighted by remember { mutableStateOf<String?>(null) }
+    // Read when they're needed: on a page just opened the saved order and the posters (which group shows) come in a moment later.
+    val entriesNow by rememberUpdatedState(entries)
+    val listedNow by rememberUpdatedState(listed)
     LaunchedEffect(returnToId, shown.key) {
         val id = returnToId ?: return@LaunchedEffect
         val entry = entries.holding(id)
@@ -262,12 +268,12 @@ internal fun MuiRecordedTab(
         if (entry.key != shown.key) { focusedKey = entry.key; return@LaunchedEffect }
         kotlinx.coroutines.delay(120)
         // Off screen it isn't there to take the highlight yet: bring it into view first.
-        val row = entries.indexOfFirst { it.key == entry.key }
+        val row = entriesNow.indexOfFirst { it.key == entry.key }.coerceAtLeast(0)
         if (showsState.layoutInfo.visibleItemsInfo.none { it.index == row }) showsState.scrollToItem(row)
         val target = if (entry is RecordedShow) id else entry.key
         if (entry is RecordedShow) {
             lastEpisodeId = id
-            val at = listed.indexOfFirst { it.id == id }
+            val at = listedNow.indexOfFirst { it.id == id }
             if (at >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == at }) listState.scrollToItem(at)
         }
         // The episode list gives the highlight to the episode it had last, when that's another one

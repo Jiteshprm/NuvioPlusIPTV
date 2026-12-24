@@ -149,6 +149,9 @@ internal fun MuiGuide(
     use24h: Boolean,
     playingKey: String?,
     groupTitle: String,
+    /** The channel to open on when nothing is playing any more, and the group being opened for it (null: the one on screen). */
+    landKey: String? = null,
+    landGroup: String? = null,
     /** The group shown; a new one brings the guide back to its first channel. */
     groupId: String = "",
     onWatch: (LiveChannel) -> Unit,
@@ -244,8 +247,8 @@ internal fun MuiGuide(
     var selected by remember { mutableStateOf<Pair<LiveChannel, EpgProgram?>?>(null) }
     // The group list on the left is showing (see openGroups below).
     var groupsOpen by remember { mutableStateOf(false) }
-    val startKey = remember(playingKey, channels) {
-        playingKey?.takeIf { k -> channels.any { it.key == k } } ?: channels.firstOrNull()?.key
+    val startKey = remember(playingKey, landKey, channels) {
+        listOfNotNull(playingKey, landKey).firstOrNull { k -> channels.any { it.key == k } } ?: channels.firstOrNull()?.key
     }
     val scope = rememberCoroutineScope()
     // One focus requester per cell, so Up and Down can land on a chosen cell (the one at the same time).
@@ -392,6 +395,8 @@ internal fun MuiGuide(
 
     var guideOpened by remember { mutableStateOf(false) }
     var seenGroup by remember { mutableStateOf(groupId) }
+    // The group opened for the channel that's playing has been shown: from then on a group opens on its first channel.
+    var landed by remember { mutableStateOf(false) }
     // The first layout can be empty. Wait for a real, placed row, not a timer that
     // can expire before the saved channels arrive or after the first remote press.
     LaunchedEffect(wPx > 0, day, channels.isNotEmpty()) {
@@ -411,15 +416,18 @@ internal fun MuiGuide(
     LaunchedEffect(groupId, channels.firstOrNull()?.key) {
         if (groupId == seenGroup || channels.isEmpty()) return@LaunchedEffect
         seenGroup = groupId
-        listState.scrollToItem(0)
+        val first = if (!landed && groupId == landGroup) channels.indexOfFirst { it.key == startKey }.coerceAtLeast(0) else 0
+        landed = true
+        listState.scrollToItem((first - 2).coerceAtLeast(0))
         hScroll.scrollTo(slotScrollPx(focusTime, windowStart))
         // Browsing the group list: the highlight stays in the list (OK or Right goes to the channels).
         if (groupsOpen) return@LaunchedEffect
         // A typed channel number picks the row itself.
         if (jumpKey != null) return@LaunchedEffect
         delay(60)
-        focusNow(0)
+        focusNow(first)
     }
+    LaunchedEffect(landGroup, guideOpened) { if (guideOpened && landGroup != null && landGroup == seenGroup) landed = true }
     com.nuvio.tv.livetv.ui.StalkerGuideRows(vm, listState, channels, focusTime / HALF_HOUR * HALF_HOUR)
     // Like the classic guide, read in blocks with a margin on either side. A
     // replacement guide or time shift needs a new read even at the same cursor.

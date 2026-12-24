@@ -1,5 +1,7 @@
 package com.nuvio.tv.livetv.record
 
+import com.nuvio.tv.ui.navigation.Screen
+
 /**
  * A recording picked to play (Recordings, the Calendar): Live TV opens full screen and plays it
  * in its own player; Back goes back to the screen it was picked on.
@@ -31,4 +33,27 @@ object RecordingsLaunch {
     fun openShow(key: String) { showKey = key }
 
     fun takeShow(): String? = showKey.also { showKey = null }
+}
+
+/**
+ * Back from playing a recording: which one was on last (the next episode, when it went on to that), and the
+ * show's page it was picked on. Kept outside the Recordings page, which is made anew when it was opened from
+ * Live TV (the player takes its place), so what the page remembers itself is gone by then.
+ */
+internal object RecordingsReturn {
+    /** The recording that was playing when the player closed; null when nothing has just come back. */
+    @Volatile var recordingId: String? = null
+        private set
+    /** The show's page that was open when it was picked, or null for the list. */
+    @Volatile var showKey: String? = null
+        private set
+
+    fun picked(openShow: String?) { recordingId = null; showKey = openShow }
+
+    /** The player closed and [route] is where it goes back to; other pages than Recordings have no use for it. */
+    fun closed(lastPlayed: String?, route: String) {
+        recordingId = lastPlayed.takeIf { route == Screen.Recordings.route || route == Screen.RecordingsOpened.route }
+    }
+
+    fun clear() { recordingId = null; showKey = null }
 }
