@@ -20,7 +20,7 @@ uses the box instead and leaves this file alone.
 ## Rewind Anytime
 
 ## Recordings
-- While a channel is being recorded, the player's More menu has Change recording stop time at the top. It opens the same choices as starting a recording; try a later time, an earlier one and Until I stop it, and check that the recording ends then.
+- While a channel is being recorded, the player's More menu has Change recording stop time under Active Recording, between the buttons and Play bar. It opens the same choices as starting a recording; try a later time, an earlier one and Until I stop it, and check that the recording ends then.
 - After playing a recording, Back goes straight to Recordings, without showing Live TV first, with the last played one highlighted. Check it with Recordings opened from Live TV and from the side menu, and after going on to the next episode.
 - With "Limit connections per provider" on, record a channel on a provider with one connection, record another on a second provider, then go back to the first. It should play again a few seconds behind live, with no message, and both recordings should carry on. Another channel of either provider should still be refused. Also open a channel being recorded in a Multiview pane, then take it full screen and back.
 - Recordings now always shows the date: "Today 23 Dec", "Tomorrow 24 Dec", "Yesterday 22 Dec", else "Sun 29 Nov". Check a recording from yesterday and one from last weekend in Recorded, and today's and tomorrow's in Scheduled.

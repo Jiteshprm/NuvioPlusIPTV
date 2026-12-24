@@ -171,12 +171,13 @@ internal fun GearPanel(
         }
     }
     LaunchedEffect(customizing, sizing, page) { delay(60); runCatching { first.requestFocus() } }
+    var hasFocus by remember { mutableStateOf(false) }
     // "recordStop" and "recordStopTime": the Record pages for the recording that's running. It
-    // ended meanwhile: back to the main page, whose first row went with it.
+    // ended meanwhile: back to the main page. Its row there has gone: if that was highlighted, the first tile.
     LaunchedEffect(runningRecording == null) {
         if (runningRecording == null) {
             if (page == "recordStop" || page == "recordStopTime") page = ""
-            else if (page == "" && !customizing && !sizing) { delay(60); runCatching { first.requestFocus() } }
+            else { delay(60); if (!hasFocus) runCatching { first.requestFocus() } }
         }
     }
     val stopLabel = runningRecording?.let {
@@ -189,7 +190,7 @@ internal fun GearPanel(
     // Follows Interface size, like the Modern pages.
     LiveInterfaceSize {
     Box(
-        Modifier.fillMaxSize().onPreviewKeyEvent { e ->
+        Modifier.fillMaxSize().onFocusChanged { hasFocus = it.hasFocus }.onPreviewKeyEvent { e ->
             val k = e.nativeKeyEvent.keyCode
             val okKey = k == android.view.KeyEvent.KEYCODE_DPAD_CENTER || k == android.view.KeyEvent.KEYCODE_ENTER ||
                 k == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER || k == android.view.KeyEvent.KEYCODE_BUTTON_A
@@ -447,21 +448,12 @@ internal fun GearPanel(
                     onBackground = onBackground, onQuickUpdate = onQuickUpdate,
                 )
             } else if (!customizing) {
-                // ---- recording: when it stops, above everything else
-                if (stopLabel != null) {
-                    GearRow(Modifier.fillMaxWidth().focusRequester(first), onClick = { page = "recordStop" }) { focused ->
-                        LiveText(stringResource(R.string.iptv_recording_stop_time_change), size = rowSp, weight = if (focused) FontWeight.Bold else FontWeight.Medium, color = gearText(focused), modifier = Modifier.weight(1f))
-                        LiveText(stopLabel, size = 12.sp, color = gearText(focused, dim = true))
-                        LiveText("›", size = 15.sp, color = gearText(focused, dim = true))
-                    }
-                    Spacer(Modifier.height(6.dp))
-                }
                 // ---- the four everyday ones, as tiles
                 // Down from Record goes straight to the first button below (the panel puts the
                 // cursor on Record by itself, and from there the default Down search did nothing).
                 val belowRecord = remember { FocusRequester() }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    var firstSet = stopLabel != null
+                    var firstSet = false
                     fun f(): Modifier = if (!firstSet) { firstSet = true; Modifier.focusRequester(first) } else Modifier
                     if (onRecord != null) GearTile(
                         Icons.Default.FiberManualRecord, stringResource(if (recording) R.string.remote_button_stop else R.string.iptv_gear_record), if (recording) stringResource(R.string.iptv_gear_recording) else null,
@@ -506,6 +498,15 @@ internal fun GearPanel(
                     }
                 }
                 Box(Modifier.padding(vertical = 6.dp, horizontal = 4.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.10f)))
+                // ---- recording: when it stops
+                if (stopLabel != null) {
+                    LiveText(stringResource(R.string.iptv_recording_stop_time_section), size = 12.sp, weight = FontWeight.Bold, color = Color.White.copy(alpha = 0.6f), modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp))
+                    GearRow(Modifier.fillMaxWidth(), onClick = { page = "recordStop" }) { focused ->
+                        LiveText(stringResource(R.string.iptv_recording_stop_time_change), size = rowSp, weight = if (focused) FontWeight.Bold else FontWeight.Medium, color = gearText(focused), modifier = Modifier.weight(1f))
+                        LiveText(stopLabel, size = 12.sp, color = gearText(focused, dim = true))
+                        LiveText("›", size = 15.sp, color = gearText(focused, dim = true))
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     GearRow(Modifier.weight(1f), onClick = { customizing = true }) { focused ->
                         LiveText(stringResource(R.string.iptv_gear_play_bar_layout), size = rowSp, weight = FontWeight.Medium, color = gearText(focused), modifier = Modifier.weight(1f))

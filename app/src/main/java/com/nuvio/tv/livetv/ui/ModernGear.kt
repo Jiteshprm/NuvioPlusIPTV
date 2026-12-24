@@ -132,23 +132,24 @@ internal fun ModernGearMain(
         // Remind me lives on the bar; here only when it's switched off in Play bar layout.
         if (!bellOnBar) bell?.let { (label, value, action) -> add(Tile(Icons.Default.NotificationsNone, label, value, run = action)) }
     }
-    if (recordingStop != null) {
-        SheetRow(stringResource(R.string.iptv_recording_stop_time_change), recordingStop, arrow = true, modifier = Modifier.focusRequester(first)) { onPage("recordStop") }
-        Spacer(Modifier.height(8.dp))
-    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         tiles.chunked(4).forEachIndexed { r, row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEachIndexed { c, t ->
                     ModernTile(
                         t.icon, t.label, t.value, t.tint,
-                        Modifier.weight(1f).then(if (r == 0 && c == 0 && recordingStop == null) Modifier.focusRequester(first) else Modifier),
+                        Modifier.weight(1f).then(if (r == 0 && c == 0) Modifier.focusRequester(first) else Modifier),
                         onLongClick = t.onLong, onClick = t.run
                     )
                 }
                 repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
+    }
+
+    if (recordingStop != null) {
+        GearSection(stringResource(R.string.iptv_recording_stop_time_section))
+        SheetRow(stringResource(R.string.iptv_recording_stop_time_change), recordingStop, arrow = true) { onPage("recordStop") }
     }
 
     GearSection(stringResource(R.string.mpb_play_bar))
@@ -211,8 +212,8 @@ private fun ModernTile(
 }
 
 @Composable
-private fun SheetRow(label: String, value: String?, arrow: Boolean = false, color: Color? = null, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    GearRow(modifier.fillMaxWidth().height(42.dp), onClick = onClick) { focused ->
+private fun SheetRow(label: String, value: String?, arrow: Boolean = false, color: Color? = null, onClick: () -> Unit) {
+    GearRow(Modifier.fillMaxWidth().height(42.dp), onClick = onClick) { focused ->
         LiveText(label, size = 15.sp, weight = if (focused) FontWeight.SemiBold else FontWeight.Medium, color = color ?: NuvioTheme.colors.TextPrimary, modifier = Modifier.weight(1f))
         value?.let { LiveText(it, size = 13.sp, color = NuvioTheme.colors.TextSecondary) }
         if (arrow) LiveText("›", size = 15.sp, color = NuvioTheme.colors.TextSecondary)

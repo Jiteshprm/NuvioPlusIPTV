@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- The player's More menu, while the channel is being recorded: when the recording stops. -->
+    <string name="iptv_recording_stop_time_section">Active Recording</string>
     <string name="iptv_recording_stop_time_change">Change recording stop time</string>
     <!-- %1$s: a time (22:05) or "Until I stop it" -->
     <string name="iptv_recording_stop_time_now">Now: %1$s</string>
