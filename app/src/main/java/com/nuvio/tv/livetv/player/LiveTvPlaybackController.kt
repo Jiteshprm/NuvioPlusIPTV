@@ -610,10 +610,22 @@ class LiveTvPlaybackController @Inject constructor(
     /** A recording that carried on with the connection of the channel being watched. */
     private class SharedRecording(
         val channelKey: String,
-        val lease: LiveConnection.Lease,
+        /** Null for one that was already running when the channel was opened ([runningRecording]). */
+        val lease: LiveConnection.Lease?,
         val playlist: java.io.File,
         val stillRecording: () -> Boolean,
     )
+
+    /** A recording running on a channel, for watching the channel from it. [saving]: something is saved already. */
+    internal class RunningRecording(val playlist: java.io.File, val saving: Boolean, val stillRecording: () -> Boolean)
+
+    /** The live recording running on a channel (by its key), or null. Set once by [LiveTvPlayerHooks]. */
+    internal var runningRecording: (String) -> RunningRecording? = { null }
+
+    /** Times in a row that playing from a running recording failed, and when it last did. */
+    private var recordingFailures = 0
+    private var recordingFailedAt = 0L
+
     private var sharedRecording: SharedRecording? = null
     private var lastLease: LiveConnection.Lease? = null
 
@@ -625,7 +637,7 @@ class LiveTvPlaybackController @Inject constructor(
     private fun recordingSharing(channel: LiveChannel? = currentChannel): SharedRecording? = sharedRecording?.takeIf {
         channel != null && it.channelKey == ChannelPlacement.baseKeyOf(channel.key) &&
             _state.value.catchupTitle == null && savedRecordingId == null &&
-            (it.lease.isOpen || it.stillRecording())
+            (it.lease?.isOpen == true || it.stillRecording())
     }
 
     /** Watching the channel through its recording's connection, whether live or from what's saved. */
@@ -708,7 +720,7 @@ class LiveTvPlaybackController @Inject constructor(
 
     private fun pauseSharedRecording(p: ExoPlayer, shared: SharedRecording) {
         sharedPause = PausedAt(System.currentTimeMillis(), p.totalBufferedDuration.coerceAtLeast(0L))
-        shared.lease.ownerPaused = true
+        shared.lease?.ownerPaused = true
         p.pause()
     }
 
@@ -716,7 +728,7 @@ class LiveTvPlaybackController @Inject constructor(
     private fun resumeSharedRecording(p: ExoPlayer, pause: PausedAt) {
         val shared = sharedRecording
         sharedPause = null
-        if (shared == null || (shared.lease.ownerCanContinue && p.playerError == null &&
+        if (shared == null || (shared.lease?.ownerCanContinue == true && p.playerError == null &&
                 (p.playbackState == Player.STATE_READY || p.playbackState == Player.STATE_BUFFERING))) {
             shared?.lease?.ownerPaused = false
             p.play()
@@ -923,11 +935,34 @@ class LiveTvPlaybackController @Inject constructor(
     }
 
     /** Watching a recording that ended (or failed): carry on with the channel live. */
-    private fun recordingPlaybackEnded() {
+    private fun recordingPlaybackEnded(failed: Boolean = false) {
+        val playlist = _recordingPlayback.value
         _recordingPlayback.value = null
         val ch = currentChannel ?: return
         currentUrl = null
-        play(ch)
+        // It failed to play but is still being made, and the channel can't be opened next to it
+        // (the recording has the connection): the recording again, a few times.
+        if (failed && playlist != null && runningRecording(ch.key)?.playlist == playlist &&
+            (shareConnectionForRecording || com.nuvio.tv.livetv.data.ProviderConnections.check(com.nuvio.tv.livetv.data.ProviderConnections.PLAYER, ch.sourceId) != null)
+        ) {
+            val now = System.currentTimeMillis()
+            if (now - recordingFailedAt > 60_000L) recordingFailures = 0
+            recordingFailedAt = now
+            if (++recordingFailures > MAX_RECORDING_RELOADS) {
+                _player?.stop()
+                _state.value = _state.value.copy(error = context.getString(com.nuvio.tv.R.string.iptv_player_recording_stopped), isBuffering = false)
+                return
+            }
+            _state.value = _state.value.copy(error = null, isBuffering = true)
+            reconnectJob?.cancel()
+            reconnectJob = scope.launch {
+                delay(recordingFailures * 1_000L)
+                if (currentChannel?.key == ch.key && _recordingPlayback.value == null) play(ch)
+            }
+            return
+        }
+        // Finished: its connection is free again, so this is the channel itself.
+        play(ch, useRecording = false)
     }
 
     /**
@@ -1365,18 +1400,36 @@ class LiveTvPlaybackController @Inject constructor(
         /** The caller sets the player's source itself right after (a recording from Recordings). */
         sourceLater: Boolean = false,
         startFullscreen: Boolean = false,
+        /** False: open the channel itself, even while it's being recorded. */
+        useRecording: Boolean = true,
     ) {
+        // A channel that's being recorded can always be watched: from its recording, which needs
+        // no connection of its own.
+        val recording = if (useRecording && catchupTitle == null && !sourceLater && overrideUrl?.startsWith("file:") != true &&
+            overrideUrl?.contains("127.0.0.1") != true && recordingSharing(channel) == null) runningRecording(channel.key) else null
+        val sameChannelOn = currentChannel?.key == channel.key && _state.value.catchupTitle == null &&
+            _state.value.error == null && savedRecordingId == null
+        if (recording != null && sameChannelOn && _recordingPlayback.value == recording.playlist) {
+            // Watching from it already.
+            _player?.let { if (!it.isPlaying) it.play() }
+            return
+        }
+        // Playing the channel itself already: carries on as it is.
+        val playingItself = sameChannelOn && _recordingPlayback.value == null &&
+            _player?.playbackState?.let { it == Player.STATE_READY || it == Player.STATE_BUFFERING } == true
+        var fromRecording = recording != null && shareConnectionForRecording && recording.saving && !playingItself
         // A provider connection for this channel. Refused (and what's on carries on) when the
         // provider's connections are all in use on this TV, by recordings or Multiview, rather
         // than opening one more and having the provider cut one of the others off.
         val local = sourceLater || overrideUrl?.startsWith("file:") == true || overrideUrl?.contains("127.0.0.1") == true ||
-            (catchupTitle == null && recordingSharing(channel) != null)
+            (catchupTitle == null && recordingSharing(channel) != null) || fromRecording
         if (local) com.nuvio.tv.livetv.data.ProviderConnections.release(com.nuvio.tv.livetv.data.ProviderConnections.PLAYER)
         else {
             val denied = com.nuvio.tv.livetv.data.ProviderConnections.tryHold(
                 com.nuvio.tv.livetv.data.ProviderConnections.PLAYER, channel.sourceId
             ) { context.getString(com.nuvio.tv.R.string.iptv_connections_watching, channel.name) }
-            if (denied != null) {
+            if (denied != null && recording != null) fromRecording = true
+            else if (denied != null) {
                 com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Connections: not opening ${channel.name} (${denied.inUse} of ${denied.max} in use on ${denied.providerName})")
                 com.nuvio.tv.livetv.record.LiveTvNotice.show(com.nuvio.tv.livetv.data.ProviderConnections.message(context, denied))
                 return
@@ -1394,6 +1447,20 @@ class LiveTvPlaybackController @Inject constructor(
                 triedBackupUrls.clear()
             }
             adaptiveBuffer.sourceChanged(newChannel = true)
+        }
+        if (fromRecording && recording != null) {
+            // Nothing is asked of the provider: not even a new link for a portal or add-on channel.
+            stalkerResolveJob?.cancel()
+            stalkerGeneration++
+            activeStalkerRef = null
+            stalkerMediaPolicy?.retire()
+            stalkerMediaPolicy = null
+            stalkerMimeType = null
+            activeAddonChannel = null
+            if (currentChannel?.key == channel.key) currentUrl = null
+            sharedRecording = SharedRecording(ChannelPlacement.baseKeyOf(channel.key), null, recording.playlist, recording.stillRecording)
+            playResolved(channel, startFullscreen = startFullscreen)
+            return
         }
         if (stalkerStream == null && overrideUrl == null && catchupTitle == null && channel.stalkerRef != null &&
             currentChannel?.key == channel.key && activeStalkerRef == channel.stalkerRef && _state.value.error == null &&
@@ -2087,7 +2154,8 @@ class LiveTvPlaybackController @Inject constructor(
         }
         val url = currentUrl
         currentUrl = null
-        play(ch, url, _state.value.catchupTitle)
+        // (An add-on channel watched from its recording: its own address isn't a link to play.)
+        play(ch, url.takeUnless { it == ch.url && com.nuvio.tv.livetv.data.AddonChannels.isRef(it) }, _state.value.catchupTitle)
     }
 
     private var pausedForBackground = false
@@ -3097,7 +3165,7 @@ class LiveTvPlaybackController @Inject constructor(
                 com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Pause buffer: playback error ${error.errorCodeName} (recording=${timeshift.isRecording}, reloads=$shiftReloads); back to live")
                 goLive(); return
             }
-            if (_recordingPlayback.value != null) { Log.w(TAG, "Playing from the recording failed", error); recordingPlaybackEnded(); return }
+            if (_recordingPlayback.value != null) { Log.w(TAG, "Playing from the recording failed", error); recordingPlaybackEnded(failed = true); return }
             // A recording from Recordings: there's nothing else to try, so say so.
             if (savedRecordingId != null) {
                 Log.w(TAG, "Recording playback error", error)

@@ -46,6 +46,7 @@ class LiveTvPlayerHooks @Inject constructor(
     private val channelStore: com.nuvio.tv.livetv.data.LiveTvChannelStore,
     private val profileManager: ProfileManager,
     private val watchStats: WatchStatsRepository,
+    private val recorder: dagger.Lazy<com.nuvio.tv.livetv.record.LiveTvRecorder>,
 ) {
     /** A Live TV screen that can switch to a backup channel and carry on a stalled replay. */
     interface Owner {
@@ -216,6 +217,14 @@ class LiveTvPlayerHooks @Inject constructor(
             }
         }
         scope.launch { prefs.userState.collect { playback.channelAudio = it.channelAudio; playback.channelCaptions = it.channelCaptions } }
+        // A channel being recorded can be watched from its recording (not one saved from catch-up: that's another show).
+        playback.runningRecording = { key ->
+            recorder.get().activeFor(key)?.takeUnless { it.fromCatchup }?.let { rec ->
+                LiveTvPlaybackController.RunningRecording(recorder.get().playlistFile(rec), rec.durationSec > 0) {
+                    recorder.get().activeFor(key)?.id == rec.id
+                }
+            }
+        }
         // Connection limits per provider (also started by the recorder; whichever comes first).
         com.nuvio.tv.livetv.data.ProviderConnections.follow(prefs, scope)
         scope.launch {
