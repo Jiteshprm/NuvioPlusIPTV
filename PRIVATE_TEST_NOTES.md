@@ -18,6 +18,7 @@ uses the box instead and leaves this file alone.
 
 ## Recordings
 - Recordings now always shows the date: "Today 23 Dec", "Tomorrow 24 Dec", "Yesterday 22 Dec", else "Sun 29 Nov". Check a recording from yesterday and one from last weekend in Recorded, and today's and tomorrow's in Scheduled.
+- A red recording mark shows beside a channel in the channel list, the guide and full screen's channel list while it is being recorded. Start a recording and check that it appears after a few seconds, and that it goes when the recording stops.
 - After playing a recording, Back returns the highlight to that recording instead of the top of the list. Try one far down the list, an episode inside a show, one played from a show's own page and one played with Play next.
 - New recording schedules are saved before they are activated. Check that a scheduled recording survives an app restart and that a failed save shows a warning.
 

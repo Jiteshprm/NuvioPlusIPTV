@@ -111,6 +111,9 @@ import com.nuvio.tv.livetv.ui.MenuItem
 import com.nuvio.tv.livetv.ui.ReadableDescription
 import com.nuvio.tv.livetv.ui.dpadScrollsText
 import com.nuvio.tv.livetv.model.descriptionText
+import com.nuvio.tv.livetv.record.RecordingMark
+import com.nuvio.tv.livetv.record.isRecordingChannel
+import com.nuvio.tv.livetv.record.rememberRecordingChannelKeys
 import kotlinx.coroutines.delay
 
 private const val HALF_HOUR = 30 * 60_000L
@@ -186,6 +189,7 @@ internal fun MuiGuide(
     onPlaylistMenu: (String) -> Unit = {},
 ) {
     val settings by vm.settings.collectAsState()
+    val recordingKeys by rememberRecordingChannelKeys(vm.recordings)
     val okChannel: (LiveChannel) -> Unit = onChannelOk ?: onWatch
     val replayUnavailable = stringResource(R.string.mui_guide_replay_unavailable)
     // The guide fits whatever room it gets: the channel column is about a quarter of the width and the
@@ -1069,11 +1073,11 @@ internal fun MuiGuide(
                                     }
                                 },
                                 onClick = { okChannel(ch) }, onLong = { onChannelMenu(ch) },
-                            ) { focused -> GuideNameCell(ch, settings, rowSel, nameW, focused, favorite = ch.key in favoriteKeys, playing = ch.key == playingKey, quality = guideQuality(ch, qualityMap, settings.showQualityBadges)) }
+                            ) { focused -> GuideNameCell(ch, settings, rowSel, nameW, focused, favorite = ch.key in favoriteKeys, playing = ch.key == playingKey, quality = guideQuality(ch, qualityMap, settings.showQualityBadges), recording = recordingKeys.isRecordingChannel(ch.key)) }
                         } else {
                             // Only the channel label observes row highlighting, not its programme list.
                             val label: @Composable () -> Unit = {
-                                GuideNameCell(ch, settings, rowSel, nameW, favorite = ch.key in favoriteKeys, playing = ch.key == playingKey, quality = guideQuality(ch, qualityMap, settings.showQualityBadges))
+                                GuideNameCell(ch, settings, rowSel, nameW, favorite = ch.key in favoriteKeys, playing = ch.key == playingKey, quality = guideQuality(ch, qualityMap, settings.showQualityBadges), recording = recordingKeys.isRecordingChannel(ch.key))
                             }
                             label()
                         }
@@ -1317,7 +1321,7 @@ internal fun GuideProgramDescription(vm: LiveTvViewModel, channel: LiveChannel, 
  * long names on two lines, or detailed rows (the matchup above the feed name and number).
  */
 @Composable
-internal fun GuideNameCell(ch: LiveChannel, s: com.nuvio.tv.livetv.model.LiveTvSettings, rowSel: Boolean, nameW: androidx.compose.ui.unit.Dp, focused: Boolean = false, favorite: Boolean = false, playing: Boolean = false, quality: String? = null) {
+internal fun GuideNameCell(ch: LiveChannel, s: com.nuvio.tv.livetv.model.LiveTvSettings, rowSel: Boolean, nameW: androidx.compose.ui.unit.Dp, focused: Boolean = false, favorite: Boolean = false, playing: Boolean = false, quality: String? = null, recording: Boolean = false) {
     val nameColor = if (rowSel) Mui.Text else Mui.Text.copy(alpha = 0.86f)
     val accent = Mui.accent
     Row(
@@ -1378,12 +1382,15 @@ internal fun GuideNameCell(ch: LiveChannel, s: com.nuvio.tv.livetv.model.LiveTvS
         }
         // Names off: the marks sit at the right end of the column.
         if (!s.showChannelNames) Spacer(Modifier.weight(1f))
+        if (recording && s.showChannelNames) RecordingMark(Modifier.padding(start = 6.dp).size(16.dp))
         // Let names use the space of absent badges. Keep the fixed slots in logo-only mode.
         if (favorite || !s.showChannelNames) Box(Modifier.padding(start = 6.dp).size(16.dp)) {
             if (favorite) androidx.compose.material3.Icon(Icons.Filled.Star, null, tint = Mui.Star, modifier = Modifier.fillMaxSize())
         }
         if (ch.catchup != null || !s.showChannelNames) Box(Modifier.padding(start = 6.dp).size(16.dp)) {
-            if (ch.catchup != null) androidx.compose.material3.Icon(
+            // Names off, there's no spare room in the column: the recording mark takes this place while it records.
+            if (recording && !s.showChannelNames) RecordingMark(Modifier.fillMaxSize())
+            else if (ch.catchup != null) androidx.compose.material3.Icon(
                 Icons.Filled.History,
                 stringResource(R.string.iptv_guide_catch_up),
                 tint = if (rowSel) Mui.Text else Mui.Dim,

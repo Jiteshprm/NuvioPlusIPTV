@@ -113,6 +113,9 @@ import com.nuvio.tv.livetv.model.ChannelGroup
 import com.nuvio.tv.livetv.model.EpgProgram
 import com.nuvio.tv.livetv.model.LiveChannel
 import com.nuvio.tv.livetv.record.LiveTvNotice
+import com.nuvio.tv.livetv.record.RecordingMark
+import com.nuvio.tv.livetv.record.isRecordingChannel
+import com.nuvio.tv.livetv.record.rememberRecordingChannelKeys
 import com.nuvio.tv.livetv.ui.KeepScreenAwake
 import com.nuvio.tv.livetv.ui.LivePlayerSurface
 import com.nuvio.tv.livetv.ui.LiveTvFullscreen
@@ -915,6 +918,7 @@ private fun MuiBrowse(
     onMounted: () -> Unit,
     onPreviewRect: (Rect?) -> Unit,
 ) {
+    val recordingKeys by rememberRecordingChannelKeys(vm.recordings)
     val channelReq = remember { FocusRequester() }
     val wrapReq = remember { FocusRequester() }
     var wrapKey by remember { mutableStateOf<String?>(null) }
@@ -1341,6 +1345,7 @@ private fun MuiBrowse(
                         ChannelRow(
                             ch = ch, list = programs[ch.key], now = now,
                             playing = ch.key == guidePlayingKey && settings.markPlayingChannel, favorite = ch.key in favorites, quality = qualities[ch.key] ?: guessedQuality,
+                            recording = recordingKeys.isRecordingChannel(ch.key),
                             requester = if (ch.key == wrapKey) wrapReq else if (isFirstOrTarget) channelReq else null,
                             settings = settings,
                             // The ends of the list never jump to the tabs or to some category (the key handler above
@@ -1484,6 +1489,8 @@ private fun ChannelRow(
     playing: Boolean,
     favorite: Boolean,
     quality: String? = null,
+    /** Being recorded right now. */
+    recording: Boolean = false,
     requester: FocusRequester?,
     modifier: Modifier = Modifier,
     /** Show Channel Numbers / Logos / Names (Settings › Live TV › Channels). */
@@ -1536,6 +1543,7 @@ private fun ChannelRow(
                 // Nothing listed and names off: the channel's name, so the row is never blank.
                 else if (!settings.showChannelNames) MuiText(ch.name, size = 17, weight = FontWeight.SemiBold, color = if (settings.showChannelLogos) Mui.Dim else Mui.Text)
             }
+            if (recording) RecordingMark(Modifier.padding(start = 8.dp).size(18.dp))
             if (favorite) Icon(Icons.Filled.Star, null, tint = Mui.Star, modifier = Modifier.padding(start = 8.dp).size(20.dp))
             if (playing) MuiPlayingBars(Modifier.padding(start = 10.dp), color = accent, size = 22.dp)
             // SD / HD / FHD / 4K at the right end, from the last real picture size of this channel.

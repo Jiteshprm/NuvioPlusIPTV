@@ -59,6 +59,9 @@ import com.nuvio.tv.livetv.data.CatchupUrlBuilder
 import com.nuvio.tv.livetv.model.ChannelGroup
 import com.nuvio.tv.livetv.model.EpgProgram
 import com.nuvio.tv.livetv.model.LiveChannel
+import com.nuvio.tv.livetv.record.RecordingMark
+import com.nuvio.tv.livetv.record.isRecordingChannel
+import com.nuvio.tv.livetv.record.recordingChannelKeys
 import com.nuvio.tv.ui.theme.NuvioTheme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -505,7 +508,7 @@ private fun OverlayModeContent(
             val group = ui.groups.firstOrNull { it.id == ui.selectedGroupId }
             val groupTitle = group?.title ?: androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.iptv_settings_channels)
             val playlistTitle = group?.sourceId?.let { playlistNames[it] }
-            val recordingKeys = remember(recordingsList) { recordingsList.filter { it.isRecording }.mapTo(HashSet()) { it.channelKey } }
+            val recordingKeys = remember(recordingsList) { recordingChannelKeys(recordingsList) }
             // Drawn at the new look's design scale (board 7: the channel card about 37% of the screen's width, the
             // board's text sizes); Interface size and the overlay text size still scale it from there.
             com.nuvio.tv.livetv.mui.MuiScale(1280f, force = true) {
@@ -1307,9 +1310,9 @@ private fun ModernChannelsPanel(
                                 weight = if (playing || isFocused) FontWeight.SemiBold else FontWeight.Normal,
                                 modifier = Modifier.weight(1f, fill = false), marquee = isFocused && i == restingIndex
                             )
-                            if (ch.key in recordingKeys) {
-                                Spacer(Modifier.width(6.dp))
-                                Box(Modifier.size(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(mui.Live))
+                            if (recordingKeys.isRecordingChannel(ch.key)) {
+                                Spacer(Modifier.width(4.dp))
+                                RecordingMark(Modifier.size(odp(13f)))
                             }
                             if (ch.catchup != null) {
                                 Spacer(Modifier.width(4.dp))
