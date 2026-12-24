@@ -63,6 +63,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import java.text.SimpleDateFormat
@@ -255,7 +256,6 @@ internal fun MuiLiveTvScreen(
     var jumpGroup by remember { mutableStateOf<String?>(null) }
     var focusKey by remember { mutableStateOf<String?>(null) }
     var groupFocusTick by remember { mutableIntStateOf(0) }
-    var groupRestoreTick by remember { mutableIntStateOf(0) }
     var focusTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(numberBuffer) {
         if (numberBuffer.isEmpty()) return@LaunchedEffect
@@ -569,13 +569,6 @@ internal fun MuiLiveTvScreen(
                     onFindInNuvio("")
                     return@onPreviewKeyEvent true
                 }
-                // Menu / Info: the options of the channel the highlight is on.
-                if (first && (e.key == Key.Menu || e.key == Key.Info)) {
-                    val ch = lastChannel?.let { vm.channelByKey(it) } ?: return@onPreviewKeyEvent false
-                    channelMenuShow = null
-                    channelMenu = ch
-                    return@onPreviewKeyEvent true
-                }
                 // Last channel: back to the one before.
                 if (first && native.keyCode == android.view.KeyEvent.KEYCODE_LAST_CHANNEL) {
                     vm.previousChannel()?.let { ch ->
@@ -609,6 +602,16 @@ internal fun MuiLiveTvScreen(
                     }
                     else -> false
                 }
+            }
+            // Menu / Info: the options of the channel the highlight is on. Only what the highlighted item
+            // leaves alone: on a category they open the category's own options (MuiCategoryFocus).
+            .onKeyEvent { e ->
+                if (full || overlayOpen || e.type != KeyEventType.KeyDown || e.nativeKeyEvent.repeatCount != 0) return@onKeyEvent false
+                if (e.key != Key.Menu && e.key != Key.Info) return@onKeyEvent false
+                val ch = lastChannel?.let { vm.channelByKey(it) } ?: return@onKeyEvent false
+                channelMenuShow = null
+                channelMenu = ch
+                true
             },
     ) {
         Box(Modifier.fillMaxSize()) {
@@ -630,7 +633,6 @@ internal fun MuiLiveTvScreen(
                     focusKey = focusKey, onFocusKeyUsed = { focusKey = null },
                     jumpGroup = jumpGroup, onJumpUsed = { jumpGroup = null },
                     groupFocusTick = groupFocusTick,
-                    groupRestoreTick = groupRestoreTick,
                     focusTick = focusTick,
                     onChannelFocus = { lastChannel = it; vm.rememberHighlight(it) },
                     onTab = { tab = it },
@@ -753,7 +755,7 @@ internal fun MuiLiveTvScreen(
                 pickedShow = channelMenuShow,
                 onClose = { channelMenu = null; channelMenuShow = null; focusKey = lastChannel ?: playing?.key; focusTick++ })
         }
-        groupMenu?.let { g -> MuiCategoryOptions(vm, g, onClose = { groupMenu = null; groupRestoreTick++ }) }
+        groupMenu?.let { g -> MuiCategoryOptions(vm, g, onClose = { groupMenu = null }) }
         pinFor?.let { g ->
             var pinWrong by remember(g.id) { mutableStateOf(0) }
             MuiPinDialog(
@@ -921,7 +923,6 @@ private fun MuiBrowse(
     jumpGroup: String?,
     onJumpUsed: () -> Unit,
     groupFocusTick: Int,
-    groupRestoreTick: Int,
     focusTick: Int,
     onChannelFocus: (String) -> Unit,
     onTab: (Int) -> Unit,
@@ -1017,19 +1018,6 @@ private fun MuiBrowse(
     /** Where the selected group is in the list (its playlist's heading while that playlist is folded). */
     fun selIdx(): Int = muiSelectedIndex(rows, ui.selectedGroupId, groups)
 
-    // Moving a category from its options: the category list keeps that category in the middle, in view.
-    val followGroupIdx = if (followGroup != null) rows.indexOfFirst { it.heading == null && it.group?.id == followGroup } else -1
-    var followGroupSeen by remember { androidx.compose.runtime.mutableIntStateOf(-1) }
-    LaunchedEffect(followGroup, followGroupIdx) {
-        if (followGroup == null) { followGroupSeen = -1; return@LaunchedEffect }
-        val before = followGroupSeen
-        followGroupSeen = followGroupIdx
-        if (before >= 0 && followGroupIdx >= 0 && before != followGroupIdx) {
-            withFrameNanos { }
-            groupState.centerOn(followGroupIdx, groupRowPx)
-        }
-    }
-
     // On arriving (also when coming back from full screen): show the playing channel's group, centre
     // it in the category list, and centre the playing channel in the channel list.
     /** The row that stands for channel [key]: another copy of the station while duplicates are grouped. */
@@ -1119,15 +1107,6 @@ private fun MuiBrowse(
             grab(groupReq, tabReq0)
         }
     }
-    LaunchedEffect(groupRestoreTick) {
-        if (groupRestoreTick > 0 && tab == 0) {
-            val idx = selIdx()
-            if (idx >= 0 && groupState.layoutInfo.visibleItemsInfo.none { it.index == idx }) groupState.centerOn(idx, groupRowPx)
-            delay(40)
-            grab(groupReq, tabReq0)
-        }
-    }
-
     // Back inside the channel list (or the preview) goes to the categories; Back there does what it always did.
     BackHandler(enabled = tab == 0 && cardsHasFocus && !groupsHasFocus) {
         scope.launch {
@@ -1247,6 +1226,7 @@ private fun MuiBrowse(
                 groups = groups,
                 onPickLocked = onPickGroup,
                 onGroupMenu = onGroupMenu,
+                followGroup = followGroup,
                 onSearch = onSearch,
                 searchQuery = ui.searchQuery,
                 searchingShows = ui.searchingShows,
@@ -1266,6 +1246,7 @@ private fun MuiBrowse(
         ) {
             // ---- categories
             val categoryFocus = remember(groupState, scope) { MuiCategoryFocus(groupState, scope) }
+            categoryFocus.FollowOptions(followGroup, rows, groupRowPx) { !sidebarOpen }
             Box(Modifier.weight(260f).fillMaxHeight().muiCard().onFocusChanged { groupsHasFocus = it.hasFocus }
                 .onPreviewKeyEvent { event ->
                     event.key == Key.DirectionUp && event.type == KeyEventType.KeyDown && categoryFocus.up(rows) { false }
@@ -1281,7 +1262,10 @@ private fun MuiBrowse(
                             else e.group?.id == ui.selectedGroupId
                         val selectedTarget = holdsSelected && (e.heading == null || e.heading in collapsed)
                         val requester = if (selectedTarget) groupReq else remember(e.key) { FocusRequester() }
-                        val categoryModifier = categoryFocus.attach(e.key, requester).then(
+                        val categoryModifier = categoryFocus.attach(e.key, requester, onMenu = {
+                            if (e.heading != null) onPlaylistMenu(e.heading)
+                            else e.group?.takeIf { it.id != ChannelGroup.SEARCH }?.let(onGroupMenu)
+                        }).then(
                             if (i == rows.lastIndex) Modifier.focusProperties { down = FocusRequester.Cancel } else Modifier
                         )
                         if (e.heading != null) {
@@ -1430,7 +1414,7 @@ private fun MuiBrowse(
 }
 
 /** Scrolls so that item [index] lands in the middle of the list (or as near as the ends allow). */
-private suspend fun LazyListState.centerOn(index: Int, rowPx: Float) {
+internal suspend fun LazyListState.centerOn(index: Int, rowPx: Float) {
     val view = layoutInfo.viewportSize.height.toFloat()
     val rows = if (view > 0f) view / rowPx else 8f
     scrollToItem((index - ((rows - 1f) / 2f).toInt()).coerceAtLeast(0))
@@ -1716,7 +1700,7 @@ internal class MuiCategoryFocus(private val list: LazyListState, private val sco
     private var moving: Job? = null
 
     @Composable
-    fun attach(key: String, requester: FocusRequester): Modifier {
+    fun attach(key: String, requester: FocusRequester, /** Menu or Info on this row (the same as holding OK). */ onMenu: () -> Unit): Modifier {
         DisposableEffect(key, requester) {
             requesters[key] = requester
             onDispose { if (requesters[key] === requester) requesters.remove(key) }
@@ -1724,6 +1708,73 @@ internal class MuiCategoryFocus(private val list: LazyListState, private val sco
         return Modifier.onFocusChanged { state ->
             if (state.isFocused) focused = key
             else if (focused == key) focused = null
+        }.onKeyEvent { e ->
+            // Kept from the page, which would open the options of the last channel highlighted.
+            if (e.key != Key.Menu && e.key != Key.Info) return@onKeyEvent false
+            if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) onMenu()
+            true
+        }
+    }
+
+    /** Puts the highlight on row [index], bringing it into view first. */
+    private suspend fun goTo(index: Int, rows: List<MuiGroupEntry>, rowPx: Float, mayFocus: () -> Boolean) {
+        val key = rows.getOrNull(index)?.key ?: return
+        if (list.layoutInfo.visibleItemsInfo.none { it.key == key }) {
+            list.centerOn(index, rowPx)
+            withFrameNanos { }
+        }
+        repeat(10) {
+            if (!mayFocus() || focused == key) return
+            runCatching { requesters[key]?.requestFocus() }
+            withFrameNanos { }
+            if (focused == key) return
+            delay(60)
+        }
+    }
+
+    /**
+     * While the options of a category ([group]) are open: moved from there, it's kept in the middle of the
+     * list. Once they close the highlight goes back to it, wherever it is now; hidden or deleted, to the
+     * category that took its place.
+     */
+    @Composable
+    fun FollowOptions(group: String?, rows: List<MuiGroupEntry>, rowPx: Float, mayFocus: () -> Boolean) {
+        val now by rememberUpdatedState(rows)
+        val may by rememberUpdatedState(mayFocus)
+        var seen by remember { mutableIntStateOf(-1) }
+        var last by remember { mutableStateOf<String?>(null) }
+        val index = if (group == null) -1 else rows.indexOfFirst { it.key == group }
+        LaunchedEffect(group, index) {
+            if (group == null) return@LaunchedEffect
+            val before = if (last == group) seen else -1
+            last = group
+            if (index < 0) return@LaunchedEffect
+            seen = index
+            if (before >= 0 && before != index) {
+                withFrameNanos { }
+                list.centerOn(index, rowPx)
+            }
+        }
+        LaunchedEffect(group) {
+            val key = last
+            if (group != null || key == null) return@LaunchedEffect
+            last = null
+            // After the menu has given the highlight back to the row it was opened from (MuiReturnFocusOnClose):
+            // that row may have gone out of view, or not be this category's any more.
+            delay(120)
+            var at = seen
+            fun place() = now.indexOfFirst { it.key == key }
+            place().takeIf { it >= 0 }?.let { at = it; goTo(it, now, rowPx, may) }
+            // Hiding or deleting reaches the list a moment later. Moved on by then: left alone.
+            var onIt = true
+            var waited = 0
+            while (place() >= 0) {
+                onIt = focused == key
+                if (!onIt || waited >= 3_000) return@LaunchedEffect
+                delay(50)
+                waited += 50
+            }
+            goTo(at.coerceAtMost(now.lastIndex), now, rowPx, may)
         }
     }
 

@@ -169,6 +169,8 @@ internal fun MuiGuide(
     onPickLocked: (com.nuvio.tv.livetv.model.ChannelGroup) -> Unit = {},
     /** Hold OK on a group: its menu. */
     onGroupMenu: (com.nuvio.tv.livetv.model.ChannelGroup) -> Unit = {},
+    /** The group whose options are open. */
+    followGroup: String? = null,
     /** The Search button at the top of the group list. */
     onSearch: () -> Unit = {},
     /** The words searched for while search results are showing (for the "no channels match" message). */
@@ -812,7 +814,7 @@ internal fun MuiGuide(
                     }
                 }
             },
-            onGroupMenu = onGroupMenu,
+            onGroupMenu = onGroupMenu, followGroup = followGroup,
             onToggleHeading = { vm.togglePlaylistCollapsed(it) },
             onPlaylistMenu = onPlaylistMenu,
             onSearch = { groupsOpen = false; onSearch() },
@@ -2023,6 +2025,7 @@ private fun GuideGroupColumn(
     onPreviewGroup: (ChannelGroup) -> Unit,
     onPick: (com.nuvio.tv.livetv.model.ChannelGroup) -> Unit,
     onGroupMenu: (com.nuvio.tv.livetv.model.ChannelGroup) -> Unit,
+    followGroup: String?,
     onToggleHeading: (String) -> Unit,
     onPlaylistMenu: (String) -> Unit = {},
     onSearch: () -> Unit,
@@ -2031,6 +2034,8 @@ private fun GuideGroupColumn(
     val scope = rememberCoroutineScope()
     var searchFocused by remember { mutableStateOf(false) }
     val categoryFocus = remember(listState, scope) { MuiCategoryFocus(listState, scope) }
+    val sidebarOpen by androidx.compose.runtime.rememberUpdatedState(com.nuvio.tv.LocalSidebarExpanded.current)
+    categoryFocus.FollowOptions(followGroup, rows, with(LocalDensity.current) { ROW_H.toPx() }) { !sidebarOpen }
     val at = muiSelectedIndex(rows, selectedId, groups)
     val towardList = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) Key.DirectionLeft else Key.DirectionRight
     val towardEdge = if (towardList == Key.DirectionRight) Key.DirectionLeft else Key.DirectionRight
@@ -2080,7 +2085,10 @@ private fun GuideGroupColumn(
                     items(rows.size, key = { rows[it].key }) { i ->
                         val e = rows[i]
                         val requester = if (i == at) selectedReq else remember(e.key) { FocusRequester() }
-                        val trackFocus = categoryFocus.attach(e.key, requester)
+                        val trackFocus = categoryFocus.attach(e.key, requester, onMenu = {
+                            if (e.heading != null) onPlaylistMenu(e.heading)
+                            else e.group?.takeIf { it.id != ChannelGroup.SEARCH }?.let(onGroupMenu)
+                        })
                         val h = e.heading
                         if (h != null) {
                             GuidePlaylistHeading(
