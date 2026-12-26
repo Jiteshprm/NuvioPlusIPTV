@@ -84,6 +84,14 @@ class ConnectionSettingsPreferencesTest {
         assertTrue(preferences.currentSettings().recordingsDescending)
     }
 
+    @Test fun `two active recordings are shown until changed, and the choice is kept, all included`() = runTest {
+        assertEquals(2, preferences.currentSettings().activeRecordingsShown)
+        for (count in listOf(4, 0)) {
+            preferences.updateSettings { it.copy(activeRecordingsShown = count) }
+            assertEquals(count, preferences.currentSettings().activeRecordingsShown)
+        }
+    }
+
     @Test fun `a playlist's connection count is saved and read back`() = runTest {
         preferences.updatePlaylists { listOf(source.copy(maxConnections = 3)) }
         assertEquals(3, preferences.currentPlaylists().single().maxConnections)

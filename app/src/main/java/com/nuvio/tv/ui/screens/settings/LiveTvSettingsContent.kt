@@ -207,6 +207,10 @@ private fun frameRateModes(context: Context) = listOf(
     Triple("START_STOP", context.getString(R.string.playback_afr_on_start_stop), context.getString(R.string.playback_afr_on_start_stop_sub))
 )
 
+/** "2", or "All" for 0. */
+private fun activeRecordingsLabel(context: android.content.Context, count: Int): String =
+    if (count <= 0) context.getString(R.string.iptv_settings_active_recordings_all) else count.toString()
+
 private fun clockModes(context: Context) = listOf(
     "always" to context.getString(R.string.iptv_settings_always),
     "panel" to context.getString(R.string.iptv_settings_with_player_controls),
@@ -247,6 +251,7 @@ private sealed interface LiveDialog {
     data object FrameRate : LiveDialog
     data object RecordPre : LiveDialog
     data object RecordPost : LiveDialog
+    data object ActiveRecordings : LiveDialog
     data object ClockPosition : LiveDialog
     data object ClockSize : LiveDialog
     data object ClockOpacity : LiveDialog
@@ -1873,6 +1878,12 @@ internal fun LiveTvSettingsContent(
                         { update { it.copy(limitProviderConnections = !it.limitProviderConnections) } },
                         expandSubtitleOnFocus = true
                     )
+                    SettingsActionRow(
+                        title = context.getString(R.string.iptv_settings_active_recordings_shown),
+                        subtitle = context.getString(R.string.iptv_settings_active_recordings_shown_desc),
+                        value = activeRecordingsLabel(context, s.activeRecordingsShown),
+                        onClick = { dialog = LiveDialog.ActiveRecordings }
+                    )
                     SettingsToggleRow(
                         context.getString(R.string.iptv_settings_skip_commercials),
                         context.getString(R.string.iptv_settings_skip_commercials_summary),
@@ -2715,6 +2726,13 @@ internal fun LiveTvSettingsContent(
             options = listOf(0, 2, 5, 10, 15, 30).map { SettingsPickerOption(it, padLabel(context, it)) },
             selectedValue = s.recordPostMinutes,
             onOptionSelected = { v -> update { it.copy(recordPostMinutes = v) }; close() },
+            onDismiss = close
+        )
+        LiveDialog.ActiveRecordings -> SettingsSingleChoiceDialog(
+            title = context.getString(R.string.iptv_settings_active_recordings_shown),
+            options = listOf(1, 2, 3, 4, 5, 6, 0).map { SettingsPickerOption(it, activeRecordingsLabel(context, it)) },
+            selectedValue = s.activeRecordingsShown,
+            onOptionSelected = { v -> update { it.copy(activeRecordingsShown = v) }; close() },
             onDismiss = close
         )
         LiveDialog.FrameRate -> SettingsSingleChoiceDialog(

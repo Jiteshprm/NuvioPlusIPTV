@@ -40,6 +40,7 @@ import com.nuvio.tv.R
 import com.nuvio.tv.livetv.model.guideDescriptionText
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.nuvio.tv.livetv.ui.okTapOrHold
@@ -815,8 +816,10 @@ fun RecordingsScreen(
     val tabReqs = remember { List(3) { FocusRequester() } }
     // Watch on the Recording now strip (Up from the list lands there).
     val nowWatchReq = remember { FocusRequester() }
-    // Watch on the strip above it, when two are recording.
-    val nowFirstReq = remember { FocusRequester() }
+    // The strips shown (Settings > Live TV > Recordings > Active recordings shown), and Watch on the ones above the last.
+    val nowShown = activeRecordingsShown(now, look.activeRecordingsShown)
+    val nowReqs = remember { HashMap<String, FocusRequester>() }
+    fun nowReq(rec: LiveTvRecording) = if (rec.id == nowShown.last().id) nowWatchReq else nowReqs.getOrPut(rec.id) { FocusRequester() }
     val returnReq = remember { FocusRequester() }
     // Posters for the shows set to record (the recordings' own are looked up above).
     val titlePosters by viewModel.titlePosters.collectAsStateWithLifecycle()
@@ -916,8 +919,16 @@ fun RecordingsScreen(
 
             // ---- Recording now: a thin strip each, above the tabs.
             if (now.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    now.take(2).forEach { rec ->
+                // More than two: at most half of the page, so the list below always has room; the strips scroll in it.
+                Column(
+                    // Up and Down go through all of them, also the ones scrolled out of sight, before leaving; Up from below starts at the last.
+                    if (nowShown.size > 2) Modifier.atMostHalfHeight()
+                        .focusProperties { enter = { d -> if (d == androidx.compose.ui.focus.FocusDirection.Up) nowWatchReq else FocusRequester.Default } }
+                        .focusGroup().verticalScroll(androidx.compose.foundation.rememberScrollState()) else Modifier,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    nowShown.forEach { rec ->
+                        androidx.compose.runtime.key(rec.id) {
                         if (modern) MuiRecordingNow(
                             rec = rec,
                             nowMs = nowMs,
@@ -925,7 +936,7 @@ fun RecordingsScreen(
                             onStop = { viewModel.stop(rec) },
                             onMenu = { menuFor = rec },
                             // The last strip takes Up from the list; Up from a strip goes to the tab you're on.
-                            watchRequester = if (rec === now.take(2).last()) nowWatchReq else nowFirstReq,
+                            watchRequester = nowReq(rec),
                             upTo = if (rec === now.first()) tabReqs[tab] else null,
                         ) else RecordingNowCard(
                             rec = rec,
@@ -933,12 +944,14 @@ fun RecordingsScreen(
                             onWatch = { playNow(rec) },
                             onStop = { viewModel.stop(rec) },
                             onMenu = { menuFor = rec },
-                            watchRequester = if (rec === now.take(2).last()) nowWatchReq else nowFirstReq
+                            watchRequester = nowReq(rec)
                         )
+                        }
                     }
-                    if (now.size > 2) {
-                        LiveText(androidx.compose.ui.res.stringResource(R.string.iptv_rec_more_recording_now, now.size - 2), size = 13.sp, color = colors.TextSecondary)
-                    }
+                }
+                if (now.size > nowShown.size) {
+                    Spacer(Modifier.height(8.dp))
+                    LiveText(androidx.compose.ui.res.stringResource(R.string.iptv_rec_more_recording_now, now.size - nowShown.size), size = 13.sp, color = colors.TextSecondary)
                 }
                 Spacer(Modifier.height(16.dp))
             }
@@ -994,7 +1007,7 @@ fun RecordingsScreen(
                             showsState = recordedList,
                             rowReqs = recordedRows,
                             // Not while a show's page is open on top: that one takes the highlight itself.
-                            returnToId = returnTo.takeIf { id -> openShowKey == null && now.take(2).none { it.id == id } },
+                            returnToId = returnTo.takeIf { id -> openShowKey == null && nowShown.none { it.id == id } },
                             returnToRow = returnToRow,
                             onReturned = { returnTo = null },
                             onHighlight = { id, episode -> RecordingsHighlight.recorded = RecordingsHighlight.Recorded(id, episode) },
@@ -1259,11 +1272,11 @@ fun RecordingsScreen(
         // Back from the player: to Watch on its strip while it still records, else to it in the
         // list (the Modern list does that itself). When it's gone, the top as usual.
         if (back != null) {
-            val strip = now.take(2).indexOfFirst { it.id == back }
+            val strip = nowShown.indexOfFirst { it.id == back }
             val at = if (tab == TAB_RECORDED) entries.indexOfFirst { e -> e.recordings.any { it.id == back } } else -1
             when {
                 strip >= 0 -> {
-                    runCatching { (if (strip == now.take(2).lastIndex) nowWatchReq else nowFirstReq).requestFocus() }
+                    runCatching { nowReq(nowShown[strip]).requestFocus() }
                     returnTo = null
                     return@LaunchedEffect
                 }
@@ -2194,6 +2207,18 @@ private fun ScheduleRow(
             ) { LiveText(ruleBadge, size = 12.sp, weight = FontWeight.SemiBold, color = colors.TextSecondary) }
         }
     }
+}
+
+/** The recordings running now that are listed at the top: the first [count], or all of them for 0. */
+internal fun activeRecordingsShown(now: List<LiveTvRecording>, count: Int): List<LiveTvRecording> =
+    if (count <= 0) now else now.take(count)
+
+/** No taller than half of the space there is. */
+private fun Modifier.atMostHalfHeight(): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(
+        if (constraints.hasBoundedHeight) constraints.copy(minHeight = 0, maxHeight = constraints.maxHeight / 2) else constraints
+    )
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
 }
 
 /** Midnight (local time) of the day [ms] falls on. */
