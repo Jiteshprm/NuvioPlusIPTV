@@ -13,6 +13,8 @@ internal data class RecordingChange(
     val stopMs: Long,
     val days: Set<Int> = emptySet(),
     val canRepeat: Boolean = true,
+    /** Not set yet: a show from the guide, to look over before it is. */
+    val isNew: Boolean = false,
 ) {
     private val start: Calendar get() = Calendar.getInstance().apply { timeInMillis = startMs }
 

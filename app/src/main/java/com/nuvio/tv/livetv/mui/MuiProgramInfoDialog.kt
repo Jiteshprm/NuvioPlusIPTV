@@ -119,7 +119,7 @@ internal fun MuiProgramInfoDialog(
             }
             if (!past) {
                 MuiPill(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.livetv_backups_record), selected = false, off = Mui.Raised, vector = Icons.Filled.FiberManualRecord, height = 46.dp,
-                    onClick = { vm.toggleRecording(channel) { LiveTvNotice.show(it) }; onCloseAll() })
+                    onClick = { onCloseAll(); vm.askToRecord(channel, program) })
                 MuiPill(androidx.compose.ui.res.stringResource(if (series) com.nuvio.tv.R.string.livetv_backups_stop_recording_series else com.nuvio.tv.R.string.livetv_backups_record_series), selected = false, off = Mui.Raised, vector = Icons.Filled.Subscriptions, height = 46.dp,
                     onClick = { LiveTvNotice.show(vm.toggleSeries(channel, program)); onCloseAll() })
                 if (!series) MuiPill(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.livetv_backups_record_new_episodes), selected = false, off = Mui.Raised, vector = Icons.Filled.Subscriptions, height = 46.dp,

@@ -525,11 +525,17 @@ class LiveTvRecordingScheduler @Inject constructor(
 
     /**
      * Sets [program] on [channel] to record. A show on now on a channel without catch-up starts
-     * recording straight away. Returns a message to show.
+     * recording straight away. [times]: the name, start and end picked for it, instead of the
+     * show's own. Returns a message to show.
      */
-    fun add(channel: LiveChannel, program: EpgProgram, seriesId: String? = null): String {
-        val (s, message) = prepare(channel, program, seriesId)
-        if (s == null) return message
+    fun add(channel: LiveChannel, program: EpgProgram, seriesId: String? = null, times: PickedTimes? = null): String {
+        // With times of its own it always goes in the list, which starts it straight away when it's due.
+        val (show, showMessage) = prepare(channel, program, seriesId, startImmediately = times == null)
+        val s = if (times == null) show else show?.changedTo(times.title, times.startMs, times.stopMs)
+        if (s == null) return showMessage
+        if (times != null && _schedules.value.any { it.channel.key == s.channel.key && it.listedStartMs == s.listedStartMs })
+            return context.getString(R.string.iptv_rec_already_set, s.title)
+        val message = if (times == null) showMessage else setMessage(s)
         scope.launch { insert(s, onSaved = { LiveTvNotice.show(message) }) }
         return context.getString(R.string.iptv_rec_schedule_saving)
     }

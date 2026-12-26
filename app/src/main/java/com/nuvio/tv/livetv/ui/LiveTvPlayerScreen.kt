@@ -1164,7 +1164,7 @@ fun LiveTvPlayerScreen(
                                 PanelControl.CHANNELS -> { closeFull(); channelOverlay = ChannelOverlay.BROWSER }
                                 PanelControl.GUIDE -> onOpenGuide()
                                 PanelControl.FAVORITE -> current?.let { viewModel.toggleFavorite(it) }
-                                PanelControl.RECORD -> current?.let { ch -> viewModel.toggleRecording(ch) { toast = it } }
+                                PanelControl.RECORD -> current?.let { ch -> viewModel.askToRecordNow(ch) { toast = it } }
                                 PanelControl.TIMELINE, null -> Unit
                             }
                             return@onPreviewKeyEvent true
@@ -2046,7 +2046,7 @@ fun LiveTvPlayerScreen(
                 onReset = { viewModel.updateSettings { it.copy(barHidden = "") } },
                 onRecord = if (archive) null else {
                     {
-                        viewModel.toggleRecording(ch) { toast = it }
+                        viewModel.askToRecordNow(ch) { toast = it }
                     }
                 },
                 onStartRecording = { stopAt -> viewModel.startRecording(ch, stopAt) { toast = it } },

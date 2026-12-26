@@ -164,7 +164,7 @@ internal fun ManualRecordingDialog(
     }
 
     LiveDialog(onDismiss = onDismiss, width = 520.dp) {
-        LiveText(stringResource(if (change != null) R.string.iptv_change_recording else R.string.iptv_manual_recording_title), size = 20.sp, weight = FontWeight.Bold)
+        LiveText(stringResource(if (change?.isNew == false) R.string.iptv_change_recording else R.string.iptv_manual_recording_title), size = 20.sp, weight = FontWeight.Bold)
         LiveText(stringResource(R.string.iptv_manual_recording_hint), color = NuvioTheme.colors.TextSecondary, size = 13.sp)
         Spacer(Modifier.height(12.dp))
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -236,7 +236,7 @@ internal fun ManualRecordingDialog(
                         problem = timePassedError
                     } else onSchedule(name, start, stop, emptySet())
                 }
-            }) { f -> LiveText(stringResource(if (change != null) R.string.action_save else R.string.iptv_manual_recording_schedule), color = focusedTextColor(f)) }
+            }) { f -> LiveText(stringResource(if (change?.isNew == false) R.string.action_save else R.string.iptv_manual_recording_schedule), color = focusedTextColor(f)) }
             LiveFocusRow(onClick = onDismiss) { f -> LiveText(stringResource(R.string.action_cancel), color = focusedTextColor(f)) }
             if (onKeyword != null) LiveFocusRow(modifier = Modifier.focusRequester(keywordButton), onClick = { enteringKeyword = true }) { focused ->
                 LiveText(stringResource(R.string.iptv_keyword_recording_dialog_title), color = focusedTextColor(focused))
@@ -504,4 +504,110 @@ internal fun ManualRecordingChannelPicker(
         }
     }
     LaunchedEffect(Unit) { delay(60); runCatching { first.requestFocus() } }
+}
+
+/** What the times screen shows and has been changed to, for both looks. */
+internal class PickedTimesState(
+    range: TimeRange,
+    private val show: com.nuvio.tv.livetv.model.EpgProgram?,
+    private val showTitle: String?,
+    private val dayText: (Long) -> String,
+    private val clock: (Long) -> String,
+    private val fallbackName: (Long) -> String,
+) {
+    var range by mutableStateOf(range)
+    var naming by mutableStateOf(false)
+    private var customName by mutableStateOf<String?>(null)
+
+    val day: String get() = dayText(range.startMs)
+    val start: String get() = clock(range.startMs)
+    /** With its day when that's another one than the start's. */
+    val stop: String get() = clock(range.stopMs).let { if (dayText(range.stopMs) == day) it else "$it (${dayText(range.stopMs)})" }
+    /** The show's title while the times still touch it; moved right away from it, the channel and the time. */
+    val name: String
+        get() = customName ?: showTitle?.takeIf { show != null && PickedTimes("", range.startMs, range.stopMs).overlaps(show) }
+            ?: fallbackName(range.startMs)
+
+    fun rename(text: String) { customName = text.trim().ifBlank { null } }
+    fun picked() = PickedTimes(name, range.startMs, range.stopMs)
+}
+
+@Composable
+internal fun rememberPickedTimes(request: TimesRequest, use24h: Boolean): PickedTimesState {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    return remember(request) {
+        val now = System.currentTimeMillis()
+        val clock = SimpleDateFormat(if (use24h) "HH:mm" else "h:mm a", Locale.getDefault())
+        val date = SimpleDateFormat("EEE d MMM", Locale.getDefault())
+        val weekday = SimpleDateFormat("EEE", Locale.getDefault())
+        PickedTimesState(
+            range = TimeRange.of(request, now),
+            show = request.program,
+            showTitle = request.program?.title?.takeUnless { com.nuvio.tv.livetv.data.LiveTvRepository.isPlaceholderTitle(it) }
+                ?.let { com.nuvio.tv.livetv.ui.titleMarks(it).title },
+            dayText = { ms ->
+                when (RecordingChange("", ms, ms).dayOffset(now)) {
+                    0 -> context.getString(R.string.iptv_manual_recording_today)
+                    1 -> context.getString(R.string.iptv_manual_recording_tomorrow)
+                    else -> date.format(Date(ms))
+                }
+            },
+            clock = { clock.format(Date(it)) },
+            fallbackName = { ms ->
+                context.getString(R.string.iptv_manual_recording_default_name_day, request.channel.name, weekday.format(Date(ms)), clock.format(Date(ms)))
+            },
+        )
+    }
+}
+
+/** A start and an end for [request], in the classic look (see MuiPickTimes). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun PickTimesDialog(
+    request: TimesRequest,
+    use24h: Boolean,
+    onDone: (TimesRequest, PickedTimes) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val state = rememberPickedTimes(request, use24h)
+    val go = remember { FocusRequester() }
+    val now = request.kind == TimesRequest.Kind.NOW
+    val play = request.kind == TimesRequest.Kind.PLAY_BETWEEN
+    LiveDialog(onDismiss = onDismiss, width = 520.dp) {
+        LiveText(com.nuvio.tv.livetv.ui.timesTitle(request.kind), size = 20.sp, weight = FontWeight.Bold)
+        LiveText(stringResource(R.string.iptv_times_hint), color = NuvioTheme.colors.TextSecondary, size = 13.sp)
+        Spacer(Modifier.height(12.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            ValueRow(stringResource(R.string.iptv_manual_recording_channel), request.channel.name, onChange = null, onClick = {})
+            if (!now) ValueRow(stringResource(R.string.iptv_manual_recording_day), state.day,
+                onChange = { state.range = state.range.stepDay(it) }, onClick = { state.range = state.range.stepDay(1) })
+            if (!now) ValueRow(stringResource(R.string.iptv_manual_recording_start_time), state.start,
+                onChange = { state.range = state.range.stepStart(it) }, onClick = { state.range = state.range.stepStart(1) })
+            else ValueRow(stringResource(R.string.iptv_manual_recording_start_time), stringResource(R.string.iptv_times_now), onChange = null, onClick = {})
+            ValueRow(stringResource(R.string.iptv_times_end_time), state.stop,
+                modifier = if (play) Modifier.focusProperties { down = go } else Modifier,
+                onChange = { state.range = state.range.stepStop(it) }, onClick = { state.range = state.range.stepStop(1) })
+            if (!play) ValueRow(stringResource(R.string.iptv_manual_recording_name), state.name,
+                modifier = Modifier.focusProperties { down = go }, onChange = null, onClick = { state.naming = true })
+        }
+        Spacer(Modifier.height(6.dp))
+        LiveText(com.nuvio.tv.livetv.ui.timesNote(request.kind, state.range.stopMs - state.range.startMs),
+            color = NuvioTheme.colors.TextSecondary, size = 13.sp, maxLines = 3)
+        Spacer(Modifier.height(12.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            LiveFocusRow(modifier = Modifier.focusRequester(go), onClick = { onDone(request, state.picked()) }) { f ->
+                LiveText(com.nuvio.tv.livetv.ui.timesConfirm(request.kind), color = focusedTextColor(f))
+            }
+            LiveFocusRow(onClick = onDismiss) { f -> LiveText(stringResource(R.string.action_cancel), color = focusedTextColor(f)) }
+        }
+    }
+    LaunchedEffect(Unit) { delay(60); runCatching { go.requestFocus() } }
+    if (state.naming) TextInputDialog(
+        title = stringResource(R.string.iptv_manual_recording_name_title),
+        initial = state.name,
+        hint = state.name,
+        confirmLabel = stringResource(R.string.iptv_manual_recording_set),
+        onDismiss = { state.naming = false },
+        onConfirm = { text -> state.rename(text); state.naming = false }
+    )
 }

@@ -129,6 +129,24 @@ class RecordingChangeTest {
         until("canceled") { scheduler.schedules.value.isEmpty() }
     }
 
+    @Test fun `a show set with times of its own is saved with them, and the guide still shows it as set`() {
+        val archived = channel.copy(catchup = com.nuvio.tv.livetv.model.CatchupInfo("default", null, 7))
+        val show = EpgProgram(start, stop, "Drama", "Synopsis.", episode = "S01E07")
+        scheduler.add(archived, show, times = PickedTimes("My drama", start - 10 * min, stop + 20 * min))
+        until("set") { scheduler.schedules.value.isNotEmpty() }
+        val s = scheduler.schedules.value.single()
+        assertEquals(listOf("My drama", start - 10 * min, stop + 20 * min, "S01E07"), listOf(s.title, s.startMs, s.stopMs, s.episode))
+        assertTrue(s.useCatchup); assertTrue(scheduler.isScheduled(channel.key, show))
+        assertEquals(listOf(s), saved())
+        // The same show again says so instead of quietly doing nothing.
+        scheduler.add(archived, show, times = PickedTimes("Again", start, stop))
+        verify(exactly = 1) { context.getString(com.nuvio.tv.R.string.iptv_rec_already_set, "Again") }
+        // Times that leave the show altogether are a recording of their own.
+        scheduler.add(archived, show, times = PickedTimes("Late", stop + hour, stop + 2 * hour))
+        until("two") { scheduler.schedules.value.size == 2 }
+        assertEquals(listOf<Any?>(stop + hour, null), scheduler.schedules.value.last().let { listOf(it.listedStartMs, it.episode) })
+    }
+
     @Test fun `a recording that has gone meanwhile isn't set again`() {
         val s = set()
         scheduler.cancel(s.id)

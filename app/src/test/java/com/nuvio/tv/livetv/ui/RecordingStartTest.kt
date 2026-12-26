@@ -385,6 +385,113 @@ class RecordingStartTest {
         } finally { h.store.clear(); connections.resetForTests() }
     }
 
+    // ---- times picked first
+
+    private fun times(p: EpgProgram, before: Long = 600_000L) = com.nuvio.tv.livetv.record.PickedTimes("Mine", p.startMs - before, p.stopMs + 600_000L)
+
+    @Test fun `Record asks for the times first, with the show's own to begin with`() = runTest {
+        val h = Harness()
+        try {
+            val now = System.currentTimeMillis()
+            val live = EpgProgram(now - hour / 2, now + hour / 2, "Live")
+            val later = EpgProgram(now + hour, now + 2 * hour, "Later")
+            fun ask(ch: LiveChannel, p: EpgProgram) = h.viewModel.run { askToRecord(ch, p); timesRequest.value.also { closeTimes() } }
+            assertEquals("SAVE" to past.startMs, ask(archived, past)!!.let { it.kind.name to it.startMs })
+            assertEquals("SAVE", ask(archived, live)!!.kind.name)
+            assertEquals("SCHEDULE", ask(archived, later)!!.kind.name)
+            assertEquals("SCHEDULE", ask(h.channel, later)!!.kind.name)
+            h.programs.value = mapOf(h.channel.key to listOf(live))
+            ask(h.channel, live)!!.let { assertEquals("NOW" to live.stopMs, it.kind.name to it.stopMs) }
+            verify(exactly = 0) { h.scheduler.add(any(), any(), any(), any()) }
+            // Set already: canceled without asking.
+            every { h.scheduler.isScheduled(any(), later) } returns true
+            assertNull(ask(archived, later))
+            verify(exactly = 1) { h.scheduler.cancel(archived.key, later.startMs) }
+        } finally { h.store.clear() }
+    }
+
+    @Test fun `a show to come is set with the times picked, or as a repeat`() = runTest {
+        val h = Harness()
+        val now = System.currentTimeMillis()
+        val later = EpgProgram(now + hour, now + 2 * hour, "Later")
+        try {
+            h.viewModel.askToRecord(archived, later)
+            h.viewModel.scheduleAt(h.viewModel.timesRequest.value!!, times(later), emptySet())
+            verify(exactly = 1) { h.scheduler.add(archived, later, null, times(later)) }
+            assertNull(h.viewModel.timesRequest.value)
+            h.viewModel.askToRecord(archived, later)
+            h.viewModel.scheduleAt(h.viewModel.timesRequest.value!!, times(later), setOf(2))
+            verify(exactly = 1) { h.scheduler.addManual(archived, "Mine", later.startMs - 600_000L, later.stopMs + 600_000L, setOf(2)) }
+        } finally { h.store.clear() }
+    }
+
+    @Test fun `recording from now stops at the end picked, under the name picked`() = runTest {
+        val h = Harness()
+        h.settings.value = LiveTvSettings(recordPostMinutes = 2)
+        try {
+            until { h.viewModel.settings.value.recordPostMinutes == 2 }
+            h.viewModel.askToRecordNow(h.channel)
+            val request = h.viewModel.timesRequest.value!!
+            assertEquals("No listing: an hour", hour, request.stopMs - request.startMs)
+            h.viewModel.startTimes(request, com.nuvio.tv.livetv.record.PickedTimes("Mine", request.startMs, request.stopMs + hour))
+            until { runCatching { coVerify { h.recorder.start(channel = h.channel, url = any(), title = "Mine", episode = any(), description = any(),
+                programStartMs = any(), programStopMs = any(), stopAtMs = request.stopMs + hour + 120_000L, startDelayMs = any(), preparedStorage = h.storage) } }.isSuccess }
+        } finally { h.store.clear() }
+    }
+
+    @Test fun `a past show with other times stops the player just the same, and its download is found`() = runTest {
+        val h = watching(1)
+        var started = 0
+        try {
+            h.viewModel.askToRecord(archived, past) { started++ }
+            h.viewModel.startTimes(h.viewModel.timesRequest.value!!, times(past))
+            assertEquals(1, started)
+            advanceTimeBy(1_600); runCurrent()
+            verify(exactly = 1) { h.scheduler.add(archived, past, null, times(past)) }
+            val running = saving(com.nuvio.tv.livetv.record.RecordingStatus.RECORDING)
+            h.recordings.value = listOf(running); runCurrent()
+            assertEquals(com.nuvio.tv.livetv.record.CatchupDownload.State.Running(running), h.viewModel.catchupDownload.value?.state)
+            assertEquals("Mine", h.viewModel.catchupDownload.value?.title)
+        } finally { h.store.clear(); connections.resetForTests() }
+    }
+
+    @Test fun `record between, away from the show, is found by its own start`() = runTest {
+        val h = watching(1)
+        try {
+            h.viewModel.askBetween(archived, past, play = false) { }
+            val picked = com.nuvio.tv.livetv.record.PickedTimes("Mine", past.stopMs + 60_000L, past.stopMs + hour)
+            h.viewModel.startTimes(h.viewModel.timesRequest.value!!, picked)
+            assertEquals(picked.startMs, h.viewModel.catchupDownload.value?.startMs)
+        } finally { h.store.clear(); connections.resetForTests() }
+    }
+
+    @Test fun `play between plays that stretch, then goes back to live`() = runTest {
+        val h = watching(2)
+        val player = mockk<androidx.media3.exoplayer.ExoPlayer>(relaxed = true)
+        every { h.playback.player } returns player
+        every { h.playback.archiveOffsetMs(any()) } returns null
+        every { player.playbackState } returns androidx.media3.common.Player.STATE_READY
+        var started = 0
+        // The link's own whole minutes: a round start keeps the sums below plain.
+        val from = past.startMs - Math.floorMod(past.startMs, 60_000L)
+        val picked = com.nuvio.tv.livetv.record.PickedTimes("Mine", from, from + 20 * 60_000L)
+        try {
+            h.viewModel.askBetween(archived.copy(url = "https://example.invalid/channel"), past, play = true) { started++ }
+            val request = h.viewModel.timesRequest.value!!
+            h.viewModel.startTimes(request.copy(channel = archived.copy(url = "http://example.invalid/x.m3u8", catchup = com.nuvio.tv.livetv.model.CatchupInfo("append", "?utc={utc}&lutc={lutc}", 7))), picked)
+            assertEquals(1, started)
+            val session = h.viewModel.catchup.value!!
+            assertEquals(listOf<Any>("Mine", picked.startMs, picked.stopMs), session.program.run { listOf(title, startMs, stopMs) })
+            every { player.currentPosition } returns 19 * 60_000L
+            h.viewModel.followCatchup()
+            assertEquals("Still inside it", session, h.viewModel.catchup.value)
+            every { player.currentPosition } returns 20 * 60_000L + 500L
+            h.viewModel.followCatchup()
+            assertNull(h.viewModel.catchup.value)
+            verify(exactly = 1) { h.playback.play(session.channel) }
+        } finally { h.store.clear(); connections.resetForTests() }
+    }
+
     private class Harness {
         val store = ViewModelStore()
         val channel = LiveChannel("a", "p", "Playlist", "Channel", null, null, null, "g", "Group", 1, "https://example.invalid/live.ts")
@@ -453,8 +560,11 @@ class RecordingStartTest {
                 every { known } returns MutableStateFlow(emptyList())
                 every { matches } returns MutableStateFlow(emptyMap())
             }
+            val hooks = mockk<com.nuvio.tv.livetv.player.LiveTvPlayerHooks>(relaxed = true) {
+                every { catchupForms } returns java.util.concurrent.ConcurrentHashMap()
+            }
             viewModel = LiveTvViewModel(repository, prefs, playback, LiveTvSession(repository, prefs), channels, mockk(relaxed = true),
-                mockk(relaxed = true), layout, mockk(relaxed = true), recorder, scheduler, mockk(relaxed = true), sports, mockk(relaxed = true), mockk(relaxed = true))
+                mockk(relaxed = true), layout, mockk(relaxed = true), recorder, scheduler, mockk(relaxed = true), sports, hooks, mockk(relaxed = true))
             store.put("recording", viewModel)
         }
     }

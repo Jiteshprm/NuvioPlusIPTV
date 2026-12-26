@@ -132,8 +132,8 @@ internal fun BackupChannelMenu(
                     item(recordLabel) {
                         when {
                             recordingNow -> viewModel.toggleRecording(channel)
-                            program != null -> viewModel.toggleScheduled(channel, program)
-                            else -> viewModel.toggleRecording(channel)
+                            program != null -> viewModel.askToRecord(channel, program)
+                            else -> viewModel.askToRecordNow(channel)
                         }
                         onDismiss()
                     }
@@ -185,9 +185,9 @@ internal fun BackupChannelMenu(
                         MenuItem(recordLabel, if (playing && !canRestart) Modifier.focusRequester(first) else Modifier) {
                             when {
                                 recordingNow -> viewModel.toggleRecording(channel)
-                                program != null -> viewModel.toggleScheduled(channel, program)
+                                program != null -> viewModel.askToRecord(channel, program)
                                 // No listings: record from now (an hour, as the play bar's Record does).
-                                else -> viewModel.toggleRecording(channel)
+                                else -> viewModel.askToRecordNow(channel)
                             }
                             onDismiss()
                         }

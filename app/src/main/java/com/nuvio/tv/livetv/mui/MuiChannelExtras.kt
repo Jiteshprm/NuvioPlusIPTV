@@ -154,7 +154,7 @@ internal fun MuiArchiveSheet(
                     menuFor = null
                     if (vm.playCatchup(channel, p)) onPlay() else LiveTvNotice.show(cannot)
                 },
-                MuiItem(stringResource(R.string.mui_record), icon = Icons.Filled.FiberManualRecord) { menuFor = null; LiveTvNotice.show(vm.scheduler.add(channel, p)) },
+                MuiItem(stringResource(R.string.mui_record), icon = Icons.Filled.FiberManualRecord) { menuFor = null; vm.askToRecord(channel, p, onStarted = onPlay) },
                 MuiItem(stringResource(R.string.mpb_find_in_nuvio), icon = Icons.Filled.Search) {
                     menuFor = null
                     vm.findInNuvio(p, channel, onTitle = onFindTitle, onSearch = onFindSearch)

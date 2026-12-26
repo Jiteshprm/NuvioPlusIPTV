@@ -1280,7 +1280,7 @@ internal fun MuiGuideShowMenu(
                 }
                 val record = if (vm.scheduler.isScheduled(ch.key, p)) R.string.livetv_backups_cancel_recording else R.string.mui_record
                 if (real && p.stopMs > now) add(MuiItem(stringResource(record), icon = Icons.Filled.FiberManualRecord) {
-                    onClose(); vm.toggleScheduled(ch, p)
+                    onClose(); vm.askToRecord(ch, p)
                 })
                 // Record this show's series (the show you are on, not the one playing now).
                 if (real && !com.nuvio.tv.livetv.data.LiveTvRepository.isPlaceholderTitle(p.title)) {

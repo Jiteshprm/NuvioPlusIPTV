@@ -446,7 +446,7 @@ internal fun MuiChannelOptions(
                     add(MuiItem(stringResource(R.string.mui_add_to_multiview), icon = Icons.Filled.GridView) {
                         com.nuvio.tv.livetv.multiview.MultiviewQueue.addAndAnnounce(menuContext, channel.key); onClose()
                     })
-                    add(MuiItem(stringResource(R.string.mui_record), icon = Icons.Filled.FiberManualRecord) { vm.toggleRecording(channel) { LiveTvNotice.show(it) }; onClose() })
+                    add(MuiItem(stringResource(R.string.mui_record), icon = Icons.Filled.FiberManualRecord) { onClose(); vm.askToRecordNow(channel) })
                     add(MuiItem(stringResource(R.string.livetv_backups_schedule_recording), hint = stringResource(R.string.mui_schedule_hint), icon = Icons.Filled.Schedule) { sheet = ChannelSheet.SCHEDULE })
                     if (vm.canWatchFromStart(channel)) {
                         add(MuiItem(stringResource(vm.restartLabel(channel)), icon = Icons.Filled.Replay) {
@@ -491,7 +491,7 @@ internal fun MuiChannelOptions(
                     }
                     if (upcoming != null) {
                         add(MuiItem(stringResource(R.string.mui7_schedule_next), hint = upcoming.title, icon = Icons.Filled.Schedule) {
-                            vm.toggleScheduled(channel, upcoming); onClose()
+                            onClose(); vm.askToRecord(channel, upcoming)
                         })
                     }
                     // ---- groups

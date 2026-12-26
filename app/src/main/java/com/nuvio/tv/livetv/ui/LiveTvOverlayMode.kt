@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.FilterNone
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -71,7 +72,12 @@ import java.util.Calendar
 /** Where you are in overlay mode (TiviMate's name for it). */
 private enum class OverlayLevel { CHANNELS, GROUPS, SCHEDULE, DATES,
     /** Modern Interface only: the buttons on the details card (Right from the channels). */
-    ACTIONS }
+    ACTIONS,
+    /** Modern Interface only: the buttons on a show's card (Right from the dates). */
+    SHOW }
+
+/** A button on a show's card, and the same choice in its menu ([mark] in front). */
+private class ShowAction(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val mark: String, val red: Boolean = false, val run: () -> Unit)
 
 /** A row of a channel's schedule: a day heading, or a program. */
 private sealed interface ScheduleRow {
@@ -229,7 +235,12 @@ private fun OverlayModeContent(
     // Closes itself after a while without a key press.
     if (autoClose && stationPicker == null) LaunchedEffect(activity) {
         delay(15_000)
-        if (futurePrompt == null && pastPrompt == null && recordMenu == null && infoMenu == null) onClose()
+        if (futurePrompt == null && pastPrompt == null && recordMenu == null && infoMenu == null && viewModel.timesRequest.value == null) onClose()
+    }
+    // The times screen closed: the remote is back here, and the wait to close starts again.
+    val pickingTimes by viewModel.timesRequest.collectAsStateWithLifecycle()
+    LaunchedEffect(pickingTimes == null) {
+        if (pickingTimes == null) { activity++; delay(60); runCatching { focus.requestFocus() } }
     }
 
     ChannelGuideWindow(viewModel, channels, chIndex, now, settings.epgOffsetMinutes)
@@ -277,7 +288,7 @@ private fun OverlayModeContent(
             OverlayLevel.CHANNELS, OverlayLevel.ACTIONS -> if (settings.overlayShowDetails || level == OverlayLevel.ACTIONS) {
                 (if (level == OverlayLevel.ACTIONS) focusedChannel else settledChannel)?.let { viewModel.ensureSchedulePreview(it.key) }
             } else viewModel.releaseScheduleViewport()
-            OverlayLevel.SCHEDULE, OverlayLevel.DATES -> scheduleChannel?.let { viewModel.ensureChannelSchedule(it.key) }
+            OverlayLevel.SCHEDULE, OverlayLevel.DATES, OverlayLevel.SHOW -> scheduleChannel?.let { viewModel.ensureChannelSchedule(it.key) }
             else -> viewModel.releaseScheduleViewport()
         }
     }
@@ -371,7 +382,7 @@ private fun OverlayModeContent(
     /** The show the record menu is for: the highlighted show, or what's on now on the highlighted channel. */
     fun openRecordMenu() {
         val target: Pair<LiveChannel, EpgProgram> = when (level) {
-            OverlayLevel.SCHEDULE -> scheduleChannel?.let { c -> focusedShow?.program?.let { c to it } }
+            OverlayLevel.SCHEDULE, OverlayLevel.SHOW -> scheduleChannel?.let { c -> focusedShow?.program?.let { c to it } }
             OverlayLevel.CHANNELS, OverlayLevel.ACTIONS -> focusedChannel?.let { c ->
                 programs[c.key]?.firstOrNull { now >= it.startMs && now < it.stopMs }?.let { c to it }
             }
@@ -419,6 +430,49 @@ private fun OverlayModeContent(
     }
     if (actionIndex > actions.lastIndex) actionIndex = actions.lastIndex.coerceAtLeast(0)
 
+    // ---- what can be done with a show in the schedule: on its card (Modern) and in its menu.
+    val labelPlay = androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.iptv_times_play)
+    val labelRecordShow = androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.livetv_backups_record)
+    val labelCancelRecording = androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.livetv_backups_cancel_recording)
+    val labelStopRecording = androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.livetv_backups_stop_recording)
+    val labelPlayRecording = androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.iptv_calendar_play_recording)
+    val labelPlayBetween = androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.iptv_times_play_between)
+    val labelRecordBetween = androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.iptv_times_record_between)
+    fun showActions(ch: LiveChannel, p: EpgProgram): List<ShowAction> = buildList {
+        val play = androidx.compose.material.icons.Icons.Filled.PlayArrow
+        val record = androidx.compose.material.icons.Icons.Filled.FiberManualRecord
+        val past = p.stopMs <= now
+        val onNow = now >= p.startMs && !past
+        val base = com.nuvio.tv.livetv.model.ChannelPlacement.baseKeyOf(ch.key)
+        val kept = CatchupUrlBuilder.isAvailable(ch, p, now)
+        if (past && !kept) return@buildList
+        if (past) add(ShowAction(labelPlay, play, "▶") { if (viewModel.playCatchup(ch, p)) onClose() })
+        if (onNow) {
+            add(ShowAction(labelWatch, play, "▶") { viewModel.preview(ch); onClose() })
+            if (kept) add(ShowAction(labelStart, androidx.compose.material.icons.Icons.Filled.History, "▶") { if (viewModel.playCatchup(ch, p)) onClose() })
+        }
+        val saved = if (past) viewModel.recordingOf(ch, p) else null
+        val running = if (onNow) recordingsList.firstOrNull { it.channelKey == base && it.isRecording && !it.fromCatchup && !it.fromOtherTv } else saved?.takeIf { it.isRecording }
+        when {
+            running != null -> add(ShowAction(labelStopRecording, androidx.compose.material.icons.Icons.Filled.Stop, "■", red = true) { viewModel.stopRecording(running.id) })
+            saved != null -> add(ShowAction(labelPlayRecording, play, "▶") { if (viewModel.playRecording(saved.id, fromStart = false)) onClose() })
+            else -> {
+                val set = schedulesList.any { it.channel.key == base && it.listedStartMs == p.startMs }
+                add(ShowAction(if (set) labelCancelRecording else labelRecordShow, record, "●", red = true) { viewModel.askToRecord(ch, p, onStarted = onClose) })
+            }
+        }
+        if (viewModel.canPickCatchup(ch, p)) {
+            add(ShowAction(labelPlayBetween, play, "▶") { viewModel.askBetween(ch, p, play = true, onStarted = onClose) })
+            add(ShowAction(labelRecordBetween, record, "●", red = true) { viewModel.askBetween(ch, p, play = false, onStarted = onClose) })
+        }
+    }
+    val cardShow = focusedShow?.program
+    val cardActions = scheduleChannel?.let { c -> cardShow?.let { p -> if (modern) showActions(c, p) else null } }.orEmpty()
+    var showIndex by remember { mutableIntStateOf(0) }
+    if (showIndex > cardActions.lastIndex) showIndex = cardActions.lastIndex.coerceAtLeast(0)
+    // The show ended or went from the guide while the remote was on its buttons.
+    LaunchedEffect(level, cardActions.isEmpty()) { if (level == OverlayLevel.SHOW && cardActions.isEmpty()) level = OverlayLevel.SCHEDULE }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -435,6 +489,7 @@ private fun OverlayModeContent(
                                 OverlayLevel.CHANNELS -> focusedChannel?.let { pickChannel(it) }
                                 OverlayLevel.SCHEDULE -> activateShow()
                                 OverlayLevel.ACTIONS -> actions.getOrNull(actionIndex)?.second?.invoke()
+                                OverlayLevel.SHOW -> cardActions.getOrNull(showIndex)?.run?.invoke()
                                 else -> Unit
                             }
                         }
@@ -493,7 +548,15 @@ private fun OverlayModeContent(
                         e.key == Key.DirectionUp -> jumpToDate((dateIndex - 1).coerceAtLeast(0))
                         e.key == Key.DirectionDown -> jumpToDate((dateIndex + 1).coerceAtMost(days.lastIndex))
                         e.key == Key.DirectionLeft || isOk || e.key == Key.Back -> level = OverlayLevel.SCHEDULE
-                        e.key == Key.DirectionRight -> Unit
+                        // Modern: on to the buttons on the show's card.
+                        e.key == Key.DirectionRight -> if (cardActions.isNotEmpty()) { showIndex = 0; level = OverlayLevel.SHOW }
+                    }
+                    OverlayLevel.SHOW -> when {
+                        e.key == Key.DirectionUp -> if (showIndex > 0) showIndex--
+                        e.key == Key.DirectionDown -> if (showIndex < cardActions.lastIndex) showIndex++
+                        e.key == Key.DirectionLeft -> level = OverlayLevel.DATES
+                        e.key == Key.Back -> level = OverlayLevel.SCHEDULE
+                        isOk -> if (e.nativeKeyEvent.repeatCount == 0) armOk()
                     }
                 }
                 true
@@ -533,13 +596,14 @@ private fun OverlayModeContent(
                             )
                         }
                     }
-                    OverlayLevel.SCHEDULE, OverlayLevel.DATES -> scheduleChannel?.let { ch ->
+                    OverlayLevel.SCHEDULE, OverlayLevel.DATES, OverlayLevel.SHOW -> scheduleChannel?.let { ch ->
                         SchedulePanel(ch, schedule, rowIndex, focused = level == OverlayLevel.SCHEDULE, playingRow, now, use24h, dayLabels)
                         DatesPanel(days, dateIndex, focused = level == OverlayLevel.DATES, today = startOfDay(now), dayLabels = dayLabels)
                         focusedShow?.program?.let { p ->
                             ModernDetailsCard(
                                 viewModel, ch, p, now, use24h, dayLabels, settings.showEpisodeNumbers, settings.showPosters,
                                 buttons = emptyList(), focusedButton = -1, upcoming = emptyList(),
+                                showActions = cardActions, focusedAction = if (level == OverlayLevel.SHOW) showIndex else -1,
                                 modifier = Modifier.weight(1f, fill = false)
                             )
                         }
@@ -560,7 +624,7 @@ private fun OverlayModeContent(
                             channels, chIndex, focused = true, playingRow, programs, now, user.favorites, settings.showChannelNumbers, settings.showChannelLogos)
                         if (settings.overlayShowDetails) settledChannel?.let { SchedulePreview(it, programs[it.key].orEmpty(), now, use24h) }
                     }
-                    OverlayLevel.SCHEDULE, OverlayLevel.DATES -> scheduleChannel?.let { ch ->
+                    OverlayLevel.SCHEDULE, OverlayLevel.DATES, OverlayLevel.SHOW -> scheduleChannel?.let { ch ->
                         SchedulePanel(ch, schedule, rowIndex, focused = level == OverlayLevel.SCHEDULE, playingRow, now, use24h, dayLabels)
                         DatesPanel(days, dateIndex, focused = level == OverlayLevel.DATES, today = startOfDay(now), dayLabels = dayLabels)
                     }
@@ -577,7 +641,7 @@ private fun OverlayModeContent(
                 // "Show schedule and details" off: on the channel list only Right brings the details up.
                 OverlayLevel.CHANNELS, OverlayLevel.ACTIONS -> if (!settings.overlayShowDetails) null
                     else settledChannel?.let { ch -> programs[ch.key]?.firstOrNull { now >= it.startMs && now < it.stopMs } }
-                OverlayLevel.SCHEDULE, OverlayLevel.DATES -> focusedShow?.program
+                OverlayLevel.SCHEDULE, OverlayLevel.DATES, OverlayLevel.SHOW -> focusedShow?.program
                 OverlayLevel.GROUPS -> null
             }
             val cardChannelKey = if (level == OverlayLevel.CHANNELS) settledChannel?.key else scheduleChannel?.key
@@ -663,6 +727,7 @@ private fun OverlayModeContent(
                     futurePrompt = null
                     onFindInNuvio(p, ch)
                 }
+                showActions(ch, p).forEach { a -> MenuItem(a.mark + "  " + a.label) { futurePrompt = null; activity++; a.run() } }
                 MenuItem(
                     androidx.compose.ui.res.stringResource(
                         if (user.reminders.any { it.channelKey == ch.key && it.startMs == p.startMs }) com.nuvio.tv.R.string.iptv_guide_cancel_reminder
@@ -693,8 +758,6 @@ private fun OverlayModeContent(
     }
     pastPrompt?.let { (ch, p) ->
         val first = remember { FocusRequester() }
-        val saved = remember(recordingsList, ch.key, p.startMs) { viewModel.recordingOf(ch, p) }
-        val isSet = schedulesList.any { it.channel.key == com.nuvio.tv.livetv.model.ChannelPlacement.baseKeyOf(ch.key) && it.listedStartMs == p.startMs }
         LiveDialog(onDismiss = { pastPrompt = null; activity++ }, width = 460.dp) {
             LiveText(titleMarks(p.title).title, size = osp(20f), weight = FontWeight.Bold, maxLines = 2)
             LiveText(
@@ -703,24 +766,12 @@ private fun OverlayModeContent(
             )
             Spacer(Modifier.height(14.dp))
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                MenuItem("▶  " + androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.mui_watch_from_the_start), Modifier.focusRequester(first)) {
-                    pastPrompt = null
-                    activity++
-                    if (viewModel.playCatchup(ch, p)) onClose()
-                }
-                when {
-                    saved?.isRecording == true -> MenuItem("■  " + androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.livetv_backups_stop_recording)) {
-                        viewModel.stopRecording(saved.id); pastPrompt = null; activity++
-                    }
-                    saved != null -> MenuItem("▶  " + androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.iptv_calendar_play_recording)) {
+                val watch = androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.mui_watch_from_the_start)
+                showActions(ch, p).forEachIndexed { i, a ->
+                    MenuItem(a.mark + "  " + if (i == 0) watch else a.label, if (i == 0) Modifier.focusRequester(first) else Modifier) {
                         pastPrompt = null
                         activity++
-                        if (viewModel.playRecording(saved.id, fromStart = false)) onClose()
-                    }
-                    else -> MenuItem("●  " + androidx.compose.ui.res.stringResource(if (isSet) com.nuvio.tv.R.string.livetv_backups_cancel_recording else com.nuvio.tv.R.string.livetv_backups_record)) {
-                        pastPrompt = null
-                        activity++
-                        if (viewModel.recordPast(ch, p)) onClose()
+                        a.run()
                     }
                 }
                 MenuItem(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.action_close)) { pastPrompt = null; activity++ }
@@ -758,8 +809,11 @@ private fun OverlayModeContent(
                 if (recordLabel != null) MenuItem(androidx.compose.ui.res.stringResource(recordLabel), Modifier.focusRequester(first)) {
                     recordMenu = null
                     activity++
-                    if (p.stopMs <= now) { if (viewModel.recordPast(ch, p)) onClose() }
-                    else if (onNow && recordingNow) viewModel.toggleRecording(ch) else viewModel.toggleScheduled(ch, p)
+                    if (onNow && recordingNow) viewModel.toggleRecording(ch) else viewModel.askToRecord(ch, p, onStarted = onClose)
+                }
+                if (viewModel.canPickCatchup(ch, p)) {
+                    MenuItem(labelPlayBetween) { recordMenu = null; activity++; viewModel.askBetween(ch, p, play = true, onStarted = onClose) }
+                    MenuItem(labelRecordBetween) { recordMenu = null; activity++; viewModel.askBetween(ch, p, play = false, onStarted = onClose) }
                 }
                 if (seriesLabel != null) MenuItem(androidx.compose.ui.res.stringResource(seriesLabel), if (recordLabel == null) Modifier.focusRequester(first) else Modifier) {
                     com.nuvio.tv.livetv.record.LiveTvNotice.show(viewModel.toggleSeries(ch, p))
@@ -1410,6 +1464,8 @@ private fun ModernDetailsCard(
     focusedButton: Int,
     upcoming: List<EpgProgram>,
     modifier: Modifier = Modifier,
+    showActions: List<ShowAction> = emptyList(),
+    focusedAction: Int = -1,
 ) {
     val mui = com.nuvio.tv.livetv.mui.Mui
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -1509,6 +1565,26 @@ private fun ModernDetailsCard(
                 }
             }
         }
+        // A show in the schedule: one under the other, so every name can be read (Up / Down moves between them).
+        if (showActions.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            showActions.forEachIndexed { i, action ->
+                val on = i == focusedAction
+                val shape = RoundedCornerShape(50)
+                Row(
+                    Modifier.fillMaxWidth().clip(shape)
+                        .background(if (on) NuvioTheme.colors.FocusBackground else mui.Card)
+                        .border(2.dp, if (on) NuvioTheme.colors.FocusRing else Color.Transparent, shape)
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                ) {
+                    Icon(action.icon, contentDescription = null, modifier = Modifier.size(16.dp),
+                        tint = if (action.red) Color(0xFFFF5A5F) else if (on) NuvioTheme.colors.TextPrimary else mui.Text)
+                    LiveText(action.label, size = osp(13f), weight = FontWeight.SemiBold, color = if (on) NuvioTheme.colors.TextPrimary else mui.Text)
+                }
+            }
+        }
+        if (focusedAction >= 0) LiveText(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.iptv_times_card_hint), color = mui.Dim, size = osp(11f))
         if (upcoming.isNotEmpty()) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(mui.Line))
             upcoming.forEach { u ->

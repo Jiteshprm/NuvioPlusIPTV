@@ -392,7 +392,7 @@ private fun LiveTvGuideScreenBody(
         val nowMs = System.currentTimeMillis()
         if (nowMs >= p.startMs && nowMs < p.stopMs && (recordingUntil.containsKey(ch.key) ||
                 recordingUntil.containsKey(com.nuvio.tv.livetv.model.ChannelPlacement.baseKeyOf(ch.key)))) viewModel.toggleRecording(ch)
-        else viewModel.toggleScheduled(ch, p)
+        else viewModel.askToRecord(ch, p, onStarted = { goFullscreen() })
     }
     fun doSeries(ch: LiveChannel, p: EpgProgram, newOnly: Boolean = false) {
         com.nuvio.tv.livetv.record.LiveTvNotice.show(viewModel.toggleSeries(ch, p, newOnly))
@@ -2482,6 +2482,17 @@ private fun LiveTvGuideScreenBody(
 
         BoxPart { // Its own part of the guide screen (see [BoxPart]).
         // ---------------------------------------------------------------- dialogs
+        RecordTimesHost(viewModel)
+        val pickingTimes by viewModel.timesRequest.collectAsStateWithLifecycle()
+        var pickedTimes by remember { mutableStateOf(false) }
+        LaunchedEffect(pickingTimes == null) {
+            if (pickingTimes != null) pickedTimes = true
+            else if (pickedTimes) {
+                pickedTimes = false
+                delay(60)
+                if (!fullscreen) runCatching { gridFocus.requestFocus() }
+            }
+        }
         manualRecordingFor?.let { ch ->
             com.nuvio.tv.livetv.record.ManualRecordingDialog(
                 channel = ch,

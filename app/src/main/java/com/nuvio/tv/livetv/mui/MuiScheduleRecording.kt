@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,8 +39,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.nuvio.tv.livetv.model.LiveChannel
 import com.nuvio.tv.livetv.record.LiveTvNotice
+import com.nuvio.tv.livetv.record.PickedTimes
 import com.nuvio.tv.livetv.record.RecordingChange
 import com.nuvio.tv.livetv.record.RepeatRule
+import com.nuvio.tv.livetv.record.TimesRequest
+import com.nuvio.tv.livetv.record.rememberPickedTimes
 import com.nuvio.tv.livetv.ui.LiveTvViewModel
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -104,7 +108,7 @@ internal fun MuiScheduleRecording(vm: LiveTvViewModel, channel: LiveChannel, onC
 
 /**
  * The same screen to change a recording that's already set: it opens on that recording's own name and times,
- * and has no Keyword Recording. In a window of its own, as Recordings' other pop-ups are, so the list behind keeps its highlight.
+ * and has no Keyword Recording. Also for a show from the guide before it's set. In a window of its own, as Recordings' other pop-ups are, so the list behind keeps its highlight.
  */
 @Composable
 internal fun MuiChangeRecording(
@@ -236,7 +240,7 @@ internal fun MuiScheduleRecording(
     val first = remember { FocusRequester() }
     val save = remember { FocusRequester() }
     LaunchedEffect(Unit) { muiTakeFocus(first) }
-    MuiDialogFrame(title = stringResource(if (change != null) R.string.iptv_change_recording else R.string.iptv_manual_recording_title), subtitle = stringResource(R.string.iptv_manual_recording_hint), onClose = onClose, width = 620.dp) {
+    MuiDialogFrame(title = stringResource(if (change?.isNew == false) R.string.iptv_change_recording else R.string.iptv_manual_recording_title), subtitle = stringResource(R.string.iptv_manual_recording_hint), onClose = onClose, width = 620.dp) {
         Column3(Modifier) {
             StepRow(stringResource(R.string.iptv_manual_recording_channel), channelName, requester = first) { }
             val custom = REPEAT_NAMES[repeat] == R.string.iptv_manual_recording_repeat_custom
@@ -290,7 +294,7 @@ internal fun MuiScheduleRecording(
         problem?.let { MuiText(it, size = 14, color = Mui.Live, modifier = Modifier.padding(top = 4.dp), maxLines = 2) }
         Spacer(Modifier.height(16.dp))
         MuiDialogButtons {
-            MuiPill(stringResource(if (change != null) R.string.action_save else R.string.iptv_manual_recording_schedule), selected = true, requester = save, vector = Icons.Filled.FiberManualRecord, onClick = {
+            MuiPill(stringResource(if (change?.isNew == false) R.string.action_save else R.string.iptv_manual_recording_schedule), selected = true, requester = save, vector = Icons.Filled.FiberManualRecord, onClick = {
                 val days = repeatDays()
                 if (repeat != 0) {
                     if (days.isEmpty()) problem = pickDayError
@@ -318,4 +322,54 @@ internal fun MuiScheduleRecording(
 @Composable
 private fun Column3(modifier: Modifier, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     androidx.compose.foundation.layout.Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
+}
+
+/**
+ * A start and an end for [request]: a show's own times to begin with, changed in steps of five minutes. The
+ * highlight begins on the button, so a guide that's right needs only one more OK.
+ */
+@Composable
+internal fun MuiPickTimes(
+    request: TimesRequest,
+    use24h: Boolean,
+    onDone: (TimesRequest, PickedTimes) -> Unit,
+    onClose: () -> Unit,
+) = androidx.compose.ui.window.Dialog(
+    onDismissRequest = onClose,
+    properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+) {
+    remember { MuiFocusMemory.last = null; MuiFocusMemory.handoff = null }
+    androidx.compose.runtime.CompositionLocalProvider(LocalMuiScaled provides false) {
+        val state = rememberPickedTimes(request, use24h)
+        if (state.naming) {
+            MuiNameDialog(
+                title = stringResource(R.string.iptv_manual_recording_name_title), initial = state.name, confirmLabel = stringResource(R.string.iptv_manual_recording_set),
+                onDone = { state.rename(it); state.naming = false },
+                onClose = { state.naming = false },
+            )
+            return@CompositionLocalProvider
+        }
+        val go = remember { FocusRequester() }
+        LaunchedEffect(Unit) { muiTakeFocus(go) }
+        MuiDialogFrame(title = com.nuvio.tv.livetv.ui.timesTitle(request.kind), subtitle = stringResource(R.string.iptv_times_hint), onClose = onClose, width = 620.dp) {
+            val now = request.kind == TimesRequest.Kind.NOW
+            val play = request.kind == TimesRequest.Kind.PLAY_BETWEEN
+            Column3(Modifier) {
+                StepRow(stringResource(R.string.iptv_manual_recording_channel), request.channel.name) { }
+                if (!now) StepRow(stringResource(R.string.iptv_manual_recording_day), state.day) { state.range = state.range.stepDay(it) }
+                if (!now) StepRow(stringResource(R.string.iptv_manual_recording_start_time), state.start) { state.range = state.range.stepStart(it) }
+                else StepRow(stringResource(R.string.iptv_manual_recording_start_time), stringResource(R.string.iptv_times_now)) { }
+                StepRow(stringResource(R.string.iptv_times_end_time), state.stop, down = go.takeIf { play }) { state.range = state.range.stepStop(it) }
+                if (!play) StepRow(stringResource(R.string.iptv_manual_recording_name), state.name, down = go) { state.naming = true }
+            }
+            Spacer(Modifier.height(8.dp))
+            MuiText(com.nuvio.tv.livetv.ui.timesNote(request.kind, state.range.stopMs - state.range.startMs), size = 13, color = Mui.Dim, maxLines = 3)
+            Spacer(Modifier.height(16.dp))
+            MuiDialogButtons {
+                MuiPill(com.nuvio.tv.livetv.ui.timesConfirm(request.kind), selected = true, requester = go,
+                    vector = if (play) Icons.Filled.PlayArrow else Icons.Filled.FiberManualRecord, onClick = { onDone(request, state.picked()) })
+                MuiPill(stringResource(R.string.action_cancel), selected = false, onClick = onClose)
+            }
+        }
+    }
 }

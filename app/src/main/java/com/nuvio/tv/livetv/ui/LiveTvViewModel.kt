@@ -559,7 +559,8 @@ class LiveTvViewModel @Inject constructor(
                 backToLive(s.channel)
                 return true
             }
-            val at = programs.value[s.channel.key].orEmpty().firstOrNull { absolute >= it.startMs && absolute < it.stopMs } ?: s.program
+            val at = s.program.takeIf { it === between }
+                ?: programs.value[s.channel.key].orEmpty().firstOrNull { absolute >= it.startMs && absolute < it.stopMs } ?: s.program
             playCatchup(s.channel, at, absolute - at.startMs)
         }
     }
@@ -1213,6 +1214,32 @@ class LiveTvViewModel @Inject constructor(
         return startCatchup(channel, catchup, program, offsetMs, playlistZones.value[channel.sourceId])
     }
 
+    /** The stretch "Play between…" is playing (its own [EpgProgram], compared by identity): it ends where it was asked to. */
+    private var between: EpgProgram? = null
+
+    /** Plays [times] of [channel] from the archive, then goes back to live. False when the provider can't. */
+    internal fun playBetween(channel: LiveChannel, times: com.nuvio.tv.livetv.record.PickedTimes): Boolean {
+        if (channel.stalkerRef != null) return false
+        val stretch = EpgProgram(startMs = times.startMs, stopMs = times.stopMs, title = times.title)
+        between = stretch
+        return playCatchup(channel, stretch).also { if (!it) between = null }
+    }
+
+    /** Playing a picked stretch: on to live at its end. */
+    private fun followBetween(s: CatchupSession, absolute: Long) {
+        val ended = playback.player?.playbackState == androidx.media3.common.Player.STATE_ENDED
+        when {
+            absolute >= s.program.stopMs - (if (ended) BETWEEN_END_MS else 0L) -> {
+                between = null
+                val clock = formatClock(s.program.stopMs, settings.value.use24HourClock)
+                com.nuvio.tv.livetv.record.LiveTvNotice.show(string(R.string.iptv_times_played, clock))
+                backToLive(s.channel)
+            }
+            // The link ran out before the end: a new one from here.
+            ended -> playCatchup(s.channel, s.program, absolute - s.program.startMs)
+        }
+    }
+
     private fun startCatchup(
         channel: LiveChannel,
         catchup: com.nuvio.tv.livetv.model.CatchupInfo,
@@ -1359,6 +1386,7 @@ class LiveTvViewModel @Inject constructor(
         val pos = catchupPositionMs() ?: return
         val absolute = s.program.startMs + pos
         repository.ensureCatchupRange(s.channel.key, absolute - settings.value.epgOffsetMinutes * 60_000L)
+        if (s.program === between) { followBetween(s, absolute); return }
         val list = programs.value[s.channel.key].orEmpty()
         val p = playback.player
         if (p?.playbackState == androidx.media3.common.Player.STATE_ENDED) {
@@ -2223,6 +2251,87 @@ class LiveTvViewModel @Inject constructor(
         onResult(scheduler.add(channel, program))
     }
 
+    private val _timesRequest = MutableStateFlow<com.nuvio.tv.livetv.record.TimesRequest?>(null)
+    /** The start and end being picked before something is recorded or played, or null (see [RecordTimesHost]). */
+    internal val timesRequest: StateFlow<com.nuvio.tv.livetv.record.TimesRequest?> = _timesRequest
+
+    fun closeTimes() { _timesRequest.value = null }
+
+    /**
+     * Record on a show in the guide: asks for its start and end first, as listings are often a few minutes off.
+     * One that's already set is canceled, and one being recorded is stopped, without asking. [onStarted]: a
+     * download took the player over, so menus over the video close.
+     */
+    fun askToRecord(channel: LiveChannel, program: EpgProgram, onStarted: () -> Unit = {}) {
+        val now = System.currentTimeMillis()
+        val kind = when {
+            scheduler.isScheduled(channel.key, program) -> null
+            program.startMs > now -> com.nuvio.tv.livetv.record.TimesRequest.Kind.SCHEDULE
+            // A portal's archive only has whole shows: there's nothing to pick.
+            channel.stalkerRef != null && channel.catchup != null -> null
+            program.stopMs <= now -> com.nuvio.tv.livetv.record.TimesRequest.Kind.SAVE
+            recorder.activeFor(channel.key) != null -> null
+            channel.catchup == null -> { askToRecordNow(channel); return }
+            else -> com.nuvio.tv.livetv.record.TimesRequest.Kind.SAVE
+        }
+        when {
+            kind != null -> _timesRequest.value = com.nuvio.tv.livetv.record.TimesRequest(channel, program, kind, program.startMs, program.stopMs, onStarted)
+            program.stopMs <= now -> if (recordPast(channel, program)) onStarted()
+            else -> toggleScheduled(channel, program)
+        }
+    }
+
+    /** Record what's on [channel] from now (or stop the recording running on it): asks when to stop first. */
+    fun askToRecordNow(channel: LiveChannel, onResult: (String) -> Unit = com.nuvio.tv.livetv.record.LiveTvNotice::show) {
+        if (recorder.activeFor(channel.key) != null) { toggleRecording(channel, onResult); return }
+        resolveRecordingProgram(channel) { show ->
+            val now = System.currentTimeMillis()
+            _timesRequest.value = com.nuvio.tv.livetv.record.TimesRequest(
+                channel, show, com.nuvio.tv.livetv.record.TimesRequest.Kind.NOW, now, show?.stopMs ?: (now + 60 * 60_000L)
+            )
+        }
+    }
+
+    /** True when any stretch of [channel]'s catch-up can be asked for, not only the shows as listed. */
+    fun canPickCatchup(channel: LiveChannel, program: EpgProgram): Boolean =
+        channel.stalkerRef == null && CatchupUrlBuilder.isAvailable(channel, program, System.currentTimeMillis())
+
+    /** "Play between…" / "Record between…": a stretch of [channel]'s catch-up, starting from [program]'s times. */
+    fun askBetween(channel: LiveChannel, program: EpgProgram, play: Boolean, onStarted: () -> Unit) {
+        val kind = if (play) com.nuvio.tv.livetv.record.TimesRequest.Kind.PLAY_BETWEEN else com.nuvio.tv.livetv.record.TimesRequest.Kind.RECORD_BETWEEN
+        _timesRequest.value = com.nuvio.tv.livetv.record.TimesRequest(channel, program, kind, program.startMs, minOf(program.stopMs, System.currentTimeMillis()), onStarted)
+    }
+
+    /** Schedule on the screen for a show still to come. */
+    internal fun scheduleAt(request: com.nuvio.tv.livetv.record.TimesRequest, times: com.nuvio.tv.livetv.record.PickedTimes, days: Set<Int>) {
+        closeTimes()
+        val show = request.program ?: return
+        com.nuvio.tv.livetv.record.LiveTvNotice.show(
+            if (days.isNotEmpty()) scheduler.addManual(request.channel, times.title, times.startMs, times.stopMs, days)
+            else scheduler.add(request.channel, show, times = times)
+        )
+    }
+
+    /** Record or Play on the times screen. */
+    internal fun startTimes(request: com.nuvio.tv.livetv.record.TimesRequest, times: com.nuvio.tv.livetv.record.PickedTimes) {
+        closeTimes()
+        val channel = request.channel
+        when (request.kind) {
+            com.nuvio.tv.livetv.record.TimesRequest.Kind.SCHEDULE -> scheduleAt(request, times, emptySet())
+            com.nuvio.tv.livetv.record.TimesRequest.Kind.NOW -> startRecording(
+                channel, times.stopMs + settings.value.recordPostMinutes.coerceAtLeast(0) * 60_000L, request.program,
+                com.nuvio.tv.livetv.record.LiveTvNotice::show, times.title
+            )
+            com.nuvio.tv.livetv.record.TimesRequest.Kind.PLAY_BETWEEN ->
+                if (playBetween(channel, times)) request.onStarted()
+                else com.nuvio.tv.livetv.record.LiveTvNotice.show(string(R.string.iptv_times_cant_play))
+            com.nuvio.tv.livetv.record.TimesRequest.Kind.SAVE, com.nuvio.tv.livetv.record.TimesRequest.Kind.RECORD_BETWEEN -> {
+                val show = request.program ?: EpgProgram(times.startMs, times.stopMs, times.title)
+                if (recordPast(channel, show, times)) request.onStarted()
+            }
+        }
+    }
+
     private val _catchupDownload = MutableStateFlow<com.nuvio.tv.livetv.record.CatchupDownload?>(null)
     /** A past show being saved with the player stopped for it (full screen shows how far it is), or null. */
     val catchupDownload: StateFlow<com.nuvio.tv.livetv.record.CatchupDownload?> = _catchupDownload
@@ -2244,18 +2353,29 @@ class LiveTvViewModel @Inject constructor(
      * Saves a past show from catch-up. With a connection free (or Limit connections per provider off) it goes on
      * in the background, as before. When what's playing holds the provider's last one, that is stopped and full
      * screen shows the download, then plays the recording: true. When something else holds it (a recording,
-     * Multiview), it says so and stops nothing.
+     * Multiview), it says so and stops nothing. [times]: the name, start and end picked, instead of the show's own.
      */
-    fun recordPast(channel: LiveChannel, program: EpgProgram): Boolean {
+    internal fun recordPast(channel: LiveChannel, program: EpgProgram, times: com.nuvio.tv.livetv.record.PickedTimes? = null): Boolean {
+        fun set() {
+            if (times == null) toggleScheduled(channel, program)
+            else com.nuvio.tv.livetv.record.LiveTvNotice.show(scheduler.add(channel, program, times = times))
+        }
+        val startMs = times?.startMs ?: program.startMs
+        val stopMs = times?.stopMs ?: program.stopMs
         val now = System.currentTimeMillis()
         val connections = com.nuvio.tv.livetv.data.ProviderConnections
         val next = connections.recordingToken("next")
         val denied = connections.check(next, channel.sourceId)
-        if (denied == null || scheduler.isScheduled(channel.key, program)) { toggleScheduled(channel, program); return false }
-        if (!CatchupUrlBuilder.isAvailable(channel, program, now)) return false
+        val listed = if (times == null) program else program.copy(startMs = times.listedStartMs(program))
+        if (times != null && !CatchupUrlBuilder.isAvailable(channel, program.copy(startMs = startMs), now)) {
+            com.nuvio.tv.livetv.record.LiveTvNotice.show(string(R.string.iptv_times_cant_save))
+            return false
+        }
+        if (denied == null || scheduler.isScheduled(channel.key, listed)) { set(); return false }
+        if (times == null && !CatchupUrlBuilder.isAvailable(channel, program, now)) return false
         // Just over (the provider needs a while), or another download is going: it waits its turn by itself.
-        if (now < program.stopMs + com.nuvio.tv.livetv.record.LiveTvRecordingScheduler.CATCHUP_DELAY_MS || recorder.catchupBusy(channel.sourceId)) {
-            toggleScheduled(channel, program)
+        if (now < stopMs + com.nuvio.tv.livetv.record.LiveTvRecordingScheduler.CATCHUP_DELAY_MS || recorder.catchupBusy(channel.sourceId)) {
+            set()
             return false
         }
         if (connections.check(next, channel.sourceId, without = connections.PLAYER) != null) {
@@ -2270,8 +2390,8 @@ class LiveTvViewModel @Inject constructor(
             else if (live != null) preview(live, startFullscreen = true)
         }
         val download = com.nuvio.tv.livetv.record.CatchupDownload(
-            title = titleMarks(program.title).title, channelName = channel.name, channelKey = ChannelPlacement.baseKeyOf(channel.key),
-            startMs = program.startMs, providerName = denied.providerName, before = recorder.recordings.value.mapTo(HashSet()) { it.id },
+            title = times?.title ?: titleMarks(program.title).title, channelName = channel.name, channelKey = ChannelPlacement.baseKeyOf(channel.key),
+            startMs = listed.startMs, providerName = denied.providerName, before = recorder.recordings.value.mapTo(HashSet()) { it.id },
         )
         _catchupDownload.value = download
         _catchup.value = null
@@ -2280,7 +2400,7 @@ class LiveTvViewModel @Inject constructor(
         catchupDownloadJob = viewModelScope.launch {
             // Accounts with one connection can refuse a new one while the old is still closing.
             delay(CONNECTION_CLOSE_MS)
-            scheduler.add(channel, program)
+            scheduler.add(channel, program, times = times)
             kotlinx.coroutines.flow.combine(scheduler.schedules, recorder.recordings) { s, r -> download.stateIn(s, r, System.currentTimeMillis()) }
                 .distinctUntilChanged().collectLatest { state ->
                     // In neither list for a moment as it starts; a failed try is set again for later just after.
@@ -2453,14 +2573,14 @@ class LiveTvViewModel @Inject constructor(
         }
     }
 
-    private fun startRecording(channel: LiveChannel, stopAtMs: Long?, show: EpgProgram?, onResult: (String) -> Unit) {
+    private fun startRecording(channel: LiveChannel, stopAtMs: Long?, show: EpgProgram?, onResult: (String) -> Unit, name: String? = null) {
         recorder.activeFor(channel.key)?.let { onResult(string(R.string.iptv_guide_already_recording)); return }
         if (!startingRecordings.add(channel.key)) { onResult(string(R.string.iptv_guide_recording_starting)); return }
         val now = System.currentTimeMillis()
         val guideOffsetMs = settings.value.epgOffsetMinutes * 60_000L
         val untilStopped = stopAtMs == null
         val stopAt = (stopAtMs ?: (now + UNTIL_STOPPED_MAX_MS)).coerceAtLeast(now + 60_000L)
-        val title = show?.title?.let { titleMarks(it).title } ?: channel.name
+        val title = name ?: show?.title?.let { titleMarks(it).title } ?: channel.name
         // Say so if it may not fit.
         val needed = recordingBytes(now, stopAt, untilStopped)
         onResult(string(R.string.iptv_guide_starting_recording_title, title))
@@ -2710,6 +2830,8 @@ private const val CONTINUE_MS = 3L * 60 * 60 * 1000
 
 /** How long a provider gets to close a connection before another is opened. */
 private const val CONNECTION_CLOSE_MS = 1_500L
+/** A stretch that stops this close to its end has played to the end. */
+private const val BETWEEN_END_MS = 15_000L
 
 /** How long a replay waits for the server's time zone before playing without it. */
 private const val ZONE_WAIT_MS = 5_000L

@@ -810,6 +810,7 @@ internal fun MuiLiveTvScreen(
                 onHandOff = { guideShowMenu = null },
             )
         }
+        com.nuvio.tv.livetv.ui.RecordTimesHost(vm)
         guideProgramInfo?.let { (ch, p) ->
             GuideProgramDescription(vm, ch, p) { guideProgramInfo = null; restoreFocus(guideCellFocus) }
         }

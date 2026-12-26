@@ -91,7 +91,7 @@ internal fun MuiPlayerSheet(
                             if (recording) Icons.Filled.Stop else Icons.Filled.FiberManualRecord,
                             stringResource(if (recording) R.string.mui7_stop_recording else R.string.mui_record),
                             modifier = androidx.compose.ui.Modifier.weight(1f), value = if (recording) "Recording" else null, active = recording, requester = first,
-                        ) { vm.toggleRecording(channel) { LiveTvNotice.show(it) }; close() }
+                        ) { close(); vm.askToRecordNow(channel) }
                         MuiGearTile(Icons.Filled.Headphones, "Audio", modifier = androidx.compose.ui.Modifier.weight(1f), value = audioHint) {
                             if (audioTracks.size > 1) onAudio() else LiveTvNotice.show(noLangs)
                         }
