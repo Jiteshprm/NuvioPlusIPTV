@@ -1102,6 +1102,9 @@ class LiveTvViewModel @Inject constructor(
         return true
     }
 
+    /** True while [channelKey] is being recorded as it airs, so opening it can play from that recording. */
+    fun isRecordingLive(channelKey: String): Boolean = recorder.activeFor(channelKey)?.fromCatchup == false
+
     /**
      * The channel [recordingId] is recorded from, live and full screen (Live in Recordings). Waits a moment for
      * the channels when the app has only just opened. False when the channel is no longer in a playlist.

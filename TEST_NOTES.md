@@ -21,6 +21,7 @@ too. Typing in the box uses the box instead and leaves this file alone.
 ## Rewind Anytime
 
 ## Recordings
+- In Recordings, press Live on a running recording of an HD or FHD channel: it should show the picture, not a black screen with sound. The same when you open a channel that is being recorded straight to full screen from the channel list.
 - In full screen, press Left, Right to the details card, Down to the channel's shows, then OK on a past one: it now asks Watch from the start or Record. With Limit connections per provider on and the provider's last connection used by what you're watching, Record stops it, shows the download in the middle of the screen and plays the recording when it's saved. Try Continue in the background and Cancel Recording (what was playing comes back). With a connection free, it saves in the background and playback carries on.
 - In Recordings, a recording that's running has Live between Watch and Stop: it opens its channel live, full screen, while the recording carries on. Back returns to that recording. Watch still plays the recording from its start or where you left off. Try it with two recordings on different providers.
 - Settings, Live TV, Recordings has Active recordings shown under Limit connections per provider (2 unless changed). With three or more recording, try 1, 3 and All: Recordings lists that many at the top, one below the other, and a line counts the rest. Up, Down, Watch and Stop should work on each, and Back from watching one should return to it.

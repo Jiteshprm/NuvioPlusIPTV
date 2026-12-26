@@ -191,10 +191,12 @@ internal fun MuiLiveTvScreen(
     // full size, and starts only once that's on screen, as in the classic player. Reusing the
     // hidden/mini picture's surface (resized to full screen just as a local recording's decoder opens
     // on it) made some boxes (Amlogic) route HD video through their video composer: black picture,
-    // sound fine. Live channels keep the shared surface (their first frame comes seconds later).
+    // sound fine. Live channels keep the shared surface (their first frame comes seconds later), except one
+    // that's being recorded: that plays from its recording.
     var archiveSurface by remember { mutableStateOf(false) }
     var archiveAttached by remember { mutableStateOf<kotlinx.coroutines.CompletableDeferred<Unit>?>(null) }
     LaunchedEffect(full) { if (!full) { archiveSurface = false; archiveAttached = null } }
+    val fullScope = rememberCoroutineScope()
     suspend fun openArchiveFullScreen() {
         val attached = kotlinx.coroutines.CompletableDeferred<Unit>()
         archiveAttached = attached
@@ -357,6 +359,14 @@ internal fun MuiLiveTvScreen(
     }
 
     fun goFull(channel: LiveChannel? = null) {
+        if (channel != null && pb.channelKey != channel.key && vm.isRecordingLive(channel.key)) {
+            fullScope.launch {
+                vm.markFullscreenOpened()
+                openArchiveFullScreen()
+                vm.preview(channel, startFullscreen = true)
+            }
+            return
+        }
         if (channel != null && pb.channelKey != channel.key) vm.preview(channel, startFullscreen = true)
         if (channel != null || vm.playback.playingChannel != null || pb.channelKey != null) enterFullscreen()
     }
@@ -427,7 +437,8 @@ internal fun MuiLiveTvScreen(
             LiveTvFullscreen.pending = false
             com.nuvio.tv.livetv.record.RecordingLaunch.take()?.let { r ->
                 listWasShown = false
-                if (r.live) full = true else openArchiveFullScreen()
+                // Live too: the channel is mostly watched from its recording, which is on this box, so its first frame is as quick.
+                openArchiveFullScreen()
                 if (!(if (r.live) vm.watchRecordingLive(r.recordingId) else vm.playRecording(r.recordingId, r.fromStart, r.poster))) {
                     LiveTvNotice.show(appCtx.getString(if (r.live) R.string.iptv_sports_channel_gone else R.string.iptv_guide_recording_cant_play))
                     val back = com.nuvio.tv.livetv.record.RecordingLaunch.takeReturn()
