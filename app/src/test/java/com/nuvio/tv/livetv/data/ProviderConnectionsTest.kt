@@ -198,4 +198,15 @@ class ProviderConnectionsTest {
         pc.enforce = true
         assertTrue(pc.version.value > released)
     }
+
+    @Test fun `it can be asked whether stopping the player would make room`() {
+        pc.configure(listOf(plain.copy(maxConnections = 1), xtream), emptyMap())
+        pc.enforce = true
+        pc.tryHold(player, plain.id, label("Watching A"))
+        assertNotNull(pc.check(rec("1"), plain.id))
+        assertNull(pc.check(rec("1"), plain.id, without = player))
+        assertEquals("Only asked: the player still has it", 1, pc.inUse(plain.id))
+        pc.release(player); pc.tryHold(rec("0"), plain.id, label("Recording B"))
+        assertNotNull("A recording holds it", pc.check(rec("1"), plain.id, without = player))
+    }
 }

@@ -106,14 +106,14 @@ object ProviderConnections {
 
     /**
      * Would [token] be allowed a connection on [sourceId] (not counting what [token] already holds)?
-     * Null when yes.
+     * Null when yes. [without]: as if that one had let go of its connection.
      */
     @Synchronized
-    fun check(token: String, sourceId: String?): Denied? {
+    fun check(token: String, sourceId: String?, without: String? = null): Denied? {
         if (sourceId == null || !enforce) return null
         val key = accountKey(sourceId)
         val limit = limits[key] ?: return null
-        val others = uses.filter { (t, u) -> t != token && accountKey(u.sourceId) == key }
+        val others = uses.filter { (t, u) -> t != token && t != without && accountKey(u.sourceId) == key }
         if (others.size < limit.max) return null
         return Denied(names[key] ?: sourceId, others.size, limit.max, others.values.map { runCatching { it.label() }.getOrDefault("") })
     }

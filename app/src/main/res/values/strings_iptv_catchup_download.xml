@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Full screen, while a past show is saved from catch-up with playback stopped for it. -->
+    <string name="iptv_catchup_download_title">Saving from catch-up</string>
+    <string name="iptv_catchup_download_connecting">Connecting…</string>
+    <!-- %1$s: the playlist's name -->
+    <string name="iptv_catchup_download_why">Playback stopped because %1$s has no other free connection. The recording plays as soon as it\'s saved.</string>
+    <string name="iptv_catchup_download_background">Continue in the background</string>
+    <string name="iptv_catchup_download_stopping">Stopping…</string>
+    <string name="iptv_catchup_download_failed">Couldn\'t be saved</string>
+    <!-- %1$s: a time (22:05) -->
+    <string name="iptv_catchup_download_retry">The provider didn\'t send it. It\'s tried again at %1$s.</string>
+    <string name="iptv_catchup_download_no_reason">The download didn\'t start.</string>
+</resources>

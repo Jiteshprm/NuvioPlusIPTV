@@ -2220,6 +2220,128 @@ class LiveTvViewModel @Inject constructor(
         onResult(scheduler.add(channel, program))
     }
 
+    private val _catchupDownload = MutableStateFlow<com.nuvio.tv.livetv.record.CatchupDownload?>(null)
+    /** A past show being saved with the player stopped for it (full screen shows how far it is), or null. */
+    val catchupDownload: StateFlow<com.nuvio.tv.livetv.record.CatchupDownload?> = _catchupDownload
+    private var catchupDownloadJob: kotlinx.coroutines.Job? = null
+    /** Puts back what was playing before the download. */
+    private var beforeDownload: () -> Unit = {}
+
+    /** The recording of a past show that's in Recordings: finished, or being saved now. */
+    fun recordingOf(channel: LiveChannel, program: EpgProgram): com.nuvio.tv.livetv.record.LiveTvRecording? {
+        val base = ChannelPlacement.baseKeyOf(channel.key)
+        return recorder.recordings.value.firstOrNull {
+            it.channelKey == base && it.programStartMs == program.startMs && it.status != com.nuvio.tv.livetv.record.RecordingStatus.FAILED
+        }
+    }
+
+    fun stopRecording(id: String) = recorder.stop(id)
+
+    /**
+     * Saves a past show from catch-up. With a connection free (or Limit connections per provider off) it goes on
+     * in the background, as before. When what's playing holds the provider's last one, that is stopped and full
+     * screen shows the download, then plays the recording: true. When something else holds it (a recording,
+     * Multiview), it says so and stops nothing.
+     */
+    fun recordPast(channel: LiveChannel, program: EpgProgram): Boolean {
+        val now = System.currentTimeMillis()
+        val connections = com.nuvio.tv.livetv.data.ProviderConnections
+        val next = connections.recordingToken("next")
+        val denied = connections.check(next, channel.sourceId)
+        if (denied == null || scheduler.isScheduled(channel.key, program)) { toggleScheduled(channel, program); return false }
+        if (!CatchupUrlBuilder.isAvailable(channel, program, now)) return false
+        // Just over (the provider needs a while), or another download is going: it waits its turn by itself.
+        if (now < program.stopMs + com.nuvio.tv.livetv.record.LiveTvRecordingScheduler.CATCHUP_DELAY_MS || recorder.catchupBusy(channel.sourceId)) {
+            toggleScheduled(channel, program)
+            return false
+        }
+        if (connections.check(next, channel.sourceId, without = connections.PLAYER) != null) {
+            com.nuvio.tv.livetv.record.LiveTvNotice.show(connections.message(recorder.appContext, denied))
+            return false
+        }
+        val replay = _catchup.value?.takeIf { it.recordingId == null }
+        val replayAt = catchupPositionMs() ?: 0L
+        val live = playback.playingChannel
+        beforeDownload = {
+            if (replay != null) playCatchup(replay.channel, replay.program, replayAt)
+            else if (live != null) preview(live, startFullscreen = true)
+        }
+        val download = com.nuvio.tv.livetv.record.CatchupDownload(
+            title = titleMarks(program.title).title, channelName = channel.name, channelKey = ChannelPlacement.baseKeyOf(channel.key),
+            startMs = program.startMs, providerName = denied.providerName, before = recorder.recordings.value.mapTo(HashSet()) { it.id },
+        )
+        _catchupDownload.value = download
+        _catchup.value = null
+        playback.stop()
+        catchupDownloadJob?.cancel()
+        catchupDownloadJob = viewModelScope.launch {
+            // Accounts with one connection can refuse a new one while the old is still closing.
+            delay(CONNECTION_CLOSE_MS)
+            scheduler.add(channel, program)
+            kotlinx.coroutines.flow.combine(scheduler.schedules, recorder.recordings) { s, r -> download.stateIn(s, r, System.currentTimeMillis()) }
+                .distinctUntilChanged().collectLatest { state ->
+                    // In neither list for a moment as it starts; a failed try is set again for later just after.
+                    if (state == null) delay(20_000) else if (state is com.nuvio.tv.livetv.record.CatchupDownload.State.Failed) delay(1_500)
+                    _catchupDownload.value = download.copy(state = state ?: com.nuvio.tv.livetv.record.CatchupDownload.State.Failed(null, null))
+                }
+        }
+        return true
+    }
+
+    /** The download carries on by itself (Recordings shows it); nothing plays when it's done. */
+    fun backgroundCatchupDownload() {
+        beforeDownload = {} // nothing starts by itself once full screen has gone
+        if (_catchupDownload.value?.state is com.nuvio.tv.livetv.record.CatchupDownload.State.Stopping) return
+        catchupDownloadJob?.cancel()
+        _catchupDownload.value = null
+    }
+
+    /** Stops the download, deletes what it saved and goes back to what was playing. */
+    fun cancelCatchupDownload() {
+        val download = _catchupDownload.value ?: return
+        catchupDownloadJob?.cancel()
+        _catchupDownload.value = download.copy(state = com.nuvio.tv.livetv.record.CatchupDownload.State.Stopping)
+        catchupDownloadJob = viewModelScope.launch {
+            // It can be between the two lists just now, so look a few times until it's in neither.
+            var quiet = 0
+            for (i in 0 until 40) {
+                val set = download.scheduledIn(scheduler.schedules.value)
+                val running = download.stateIn(emptyList(), recorder.recordings.value, 0L)
+                when {
+                    running is com.nuvio.tv.livetv.record.CatchupDownload.State.Running -> { recorder.delete(running.recording.id); quiet = 0 }
+                    set != null -> { scheduler.cancel(set.id); quiet = 0 }
+                    else -> quiet++
+                }
+                if (quiet >= 4) break
+                delay(300)
+            }
+            closeCatchupDownload()
+        }
+    }
+
+    /** Back to what was playing, once the provider's connection is free again. */
+    fun closeCatchupDownload() {
+        catchupDownloadJob = viewModelScope.launch {
+            delay(CONNECTION_CLOSE_MS)
+            _catchupDownload.value = null
+            beforeDownload().also { beforeDownload = {} }
+        }
+    }
+
+    /** It's saved: plays it from its beginning. */
+    fun playCatchupDownload() {
+        val saved = _catchupDownload.value?.state as? com.nuvio.tv.livetv.record.CatchupDownload.State.Saved ?: return
+        catchupDownloadJob?.cancel()
+        if (playRecording(saved.recordingId, fromStart = true)) {
+            saved.problem?.let { com.nuvio.tv.livetv.record.LiveTvNotice.show(it) }
+            beforeDownload = {}
+            _catchupDownload.value = null
+        } else {
+            com.nuvio.tv.livetv.record.LiveTvNotice.show(string(R.string.iptv_guide_recording_cant_play))
+            closeCatchupDownload()
+        }
+    }
+
     /** Record every airing of this show on this channel (or stop that). Returns a message. */
     fun toggleSeries(channel: LiveChannel, program: EpgProgram, newOnly: Boolean = false): String {
         scheduler.seriesFor(channel.key, titleMarks(program.title).title)?.let {
@@ -2582,6 +2704,9 @@ private const val ROW_LIST_MAX = 300
 
 /** How far past the end of a show a catch-up replay keeps going (into the next shows). */
 private const val CONTINUE_MS = 3L * 60 * 60 * 1000
+
+/** How long a provider gets to close a connection before another is opened. */
+private const val CONNECTION_CLOSE_MS = 1_500L
 
 /** How long a replay waits for the server's time zone before playing without it. */
 private const val ZONE_WAIT_MS = 5_000L

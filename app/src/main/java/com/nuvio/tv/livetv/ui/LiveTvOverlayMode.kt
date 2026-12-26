@@ -168,6 +168,8 @@ private fun OverlayModeContent(
     var dateIndex by remember { mutableIntStateOf(0) }
     var activity by remember { mutableIntStateOf(0) }
     var futurePrompt by remember { mutableStateOf<Pair<LiveChannel, EpgProgram>?>(null) }
+    // OK on a past show the provider still has: watch it, or record it.
+    var pastPrompt by remember { mutableStateOf<Pair<LiveChannel, EpgProgram>?>(null) }
     // Holding OK on a channel or a show: Record / Record series, as in the guide.
     var recordMenu by remember { mutableStateOf<Pair<LiveChannel, EpgProgram>?>(null) }
     // "Program info" from that menu: the show's whole description; Back goes back to the menu.
@@ -227,7 +229,7 @@ private fun OverlayModeContent(
     // Closes itself after a while without a key press.
     if (autoClose && stationPicker == null) LaunchedEffect(activity) {
         delay(15_000)
-        if (futurePrompt == null && recordMenu == null && infoMenu == null) onClose()
+        if (futurePrompt == null && pastPrompt == null && recordMenu == null && infoMenu == null) onClose()
     }
 
     ChannelGuideWindow(viewModel, channels, chIndex, now, settings.epgOffsetMinutes)
@@ -318,9 +320,7 @@ private fun OverlayModeContent(
         val p = focusedShow?.program ?: return
         when {
             now >= p.startMs && now < p.stopMs -> { viewModel.preview(ch); onClose() }
-            p.stopMs <= now && CatchupUrlBuilder.isAvailable(ch, p, now) -> {
-                if (viewModel.playCatchup(ch, p)) onClose()
-            }
+            p.stopMs <= now && CatchupUrlBuilder.isAvailable(ch, p, now) -> pastPrompt = ch to p
             p.startMs > now -> futurePrompt = ch to p
             else -> Unit // already over, and this channel has no catch-up
         }
@@ -691,6 +691,46 @@ private fun OverlayModeContent(
     LaunchedEffect(futurePrompt) {
         if (futurePrompt == null) { delay(60); runCatching { focus.requestFocus() } }
     }
+    pastPrompt?.let { (ch, p) ->
+        val first = remember { FocusRequester() }
+        val saved = remember(recordingsList, ch.key, p.startMs) { viewModel.recordingOf(ch, p) }
+        val isSet = schedulesList.any { it.channel.key == com.nuvio.tv.livetv.model.ChannelPlacement.baseKeyOf(ch.key) && it.listedStartMs == p.startMs }
+        LiveDialog(onDismiss = { pastPrompt = null; activity++ }, width = 460.dp) {
+            LiveText(titleMarks(p.title).title, size = osp(20f), weight = FontWeight.Bold, maxLines = 2)
+            LiveText(
+                "${dayLabels.label(p.startMs, now, fullWeekday = true)}, ${formatRange(p.startMs, p.stopMs, use24h)} · ${ch.name}",
+                color = NuvioTheme.colors.TextSecondary, size = osp(13f)
+            )
+            Spacer(Modifier.height(14.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                MenuItem("▶  " + androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.mui_watch_from_the_start), Modifier.focusRequester(first)) {
+                    pastPrompt = null
+                    activity++
+                    if (viewModel.playCatchup(ch, p)) onClose()
+                }
+                when {
+                    saved?.isRecording == true -> MenuItem("■  " + androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.livetv_backups_stop_recording)) {
+                        viewModel.stopRecording(saved.id); pastPrompt = null; activity++
+                    }
+                    saved != null -> MenuItem("▶  " + androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.iptv_calendar_play_recording)) {
+                        pastPrompt = null
+                        activity++
+                        if (viewModel.playRecording(saved.id, fromStart = false)) onClose()
+                    }
+                    else -> MenuItem("●  " + androidx.compose.ui.res.stringResource(if (isSet) com.nuvio.tv.R.string.livetv_backups_cancel_recording else com.nuvio.tv.R.string.livetv_backups_record)) {
+                        pastPrompt = null
+                        activity++
+                        if (viewModel.recordPast(ch, p)) onClose()
+                    }
+                }
+                MenuItem(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.action_close)) { pastPrompt = null; activity++ }
+            }
+        }
+        LaunchedEffect(Unit) { delay(60); runCatching { first.requestFocus() } }
+    }
+    LaunchedEffect(pastPrompt) {
+        if (pastPrompt == null) { delay(60); runCatching { focus.requestFocus() } }
+    }
     recordMenu?.let { (ch, p) ->
         val first = remember { FocusRequester() }
         val infoItem = remember { FocusRequester() }
@@ -716,9 +756,10 @@ private fun OverlayModeContent(
             Spacer(Modifier.height(14.dp))
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (recordLabel != null) MenuItem(androidx.compose.ui.res.stringResource(recordLabel), Modifier.focusRequester(first)) {
-                    if (onNow && recordingNow) viewModel.toggleRecording(ch) else viewModel.toggleScheduled(ch, p)
                     recordMenu = null
                     activity++
+                    if (p.stopMs <= now) { if (viewModel.recordPast(ch, p)) onClose() }
+                    else if (onNow && recordingNow) viewModel.toggleRecording(ch) else viewModel.toggleScheduled(ch, p)
                 }
                 if (seriesLabel != null) MenuItem(androidx.compose.ui.res.stringResource(seriesLabel), if (recordLabel == null) Modifier.focusRequester(first) else Modifier) {
                     com.nuvio.tv.livetv.record.LiveTvNotice.show(viewModel.toggleSeries(ch, p))

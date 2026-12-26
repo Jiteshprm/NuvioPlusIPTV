@@ -145,6 +145,8 @@ fun LiveTvPlayerScreen(
     val now by viewModel.now.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val view = LocalView.current
+    // A past show being saved with the player stopped for it.
+    val download by viewModel.catchupDownload.collectAsStateWithLifecycle()
 
     if (!embedded) PauseLiveTvInBackground(viewModel.playback)
     // A replay or highlight from Sports that played to its end: back where it was opened.
@@ -1333,6 +1335,7 @@ fun LiveTvPlayerScreen(
         val slowLoading = rememberDelayedTrue(playback.isBuffering, 1_200)
         val recStarting by viewModel.playback.recordingStarting.collectAsStateWithLifecycle()
         val centerMessage = when {
+            download != null -> null
             current == null -> stringResource(R.string.iptv_player_nothing_playing)
             playback.error != null -> null // shown with its reason below
             recStarting -> stringResource(R.string.iptv_player_starting_recording)
@@ -1777,6 +1780,24 @@ fun LiveTvPlayerScreen(
                 }
             )
         }
+
+        download?.let { d ->
+            Box(Modifier.fillMaxSize().background(Color.Black))
+            CatchupDownloadCard(
+                d, settings.use24HourClock,
+                onBackground = { viewModel.backgroundCatchupDownload(); onBack() },
+                onCancel = viewModel::cancelCatchupDownload,
+                onClose = viewModel::closeCatchupDownload
+            )
+        }
+        // Saved: it plays, as soon as this is on screen (not behind another app).
+        val savedDownload = (download?.state as? com.nuvio.tv.livetv.record.CatchupDownload.State.Saved)?.recordingId
+        val downloadLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
+        if (savedDownload != null) LaunchedEffect(savedDownload) {
+            downloadLifecycle.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { viewModel.playCatchupDownload() }
+        }
+        // Full screen left some other way: the download carries on without it.
+        DisposableEffect(Unit) { onDispose { viewModel.backgroundCatchupDownload() } }
 
         if (numberBuffer.isNotEmpty()) {
             LiveText(

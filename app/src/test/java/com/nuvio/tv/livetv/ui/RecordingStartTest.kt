@@ -31,6 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.TestScope
@@ -282,6 +283,108 @@ class RecordingStartTest {
         } finally { h.store.clear() }
     }
 
+    // ---- a past show, saved from catch-up
+
+    private val connections = com.nuvio.tv.livetv.data.ProviderConnections
+    private val hour = 3_600_000L
+    private val past = System.currentTimeMillis().let { EpgProgram(it - 5 * hour, it - 4 * hour, "Drama") }
+
+    /** Watching the channel, whose provider allows [max] connections. */
+    private fun watching(max: Int, limited: Boolean = true) = Harness().also { h ->
+        connections.resetForTests()
+        connections.configure(listOf(com.nuvio.tv.livetv.model.PlaylistSource("p", "Playlist", "https://example.invalid/l.m3u", maxConnections = max)), emptyMap())
+        connections.enforce = limited
+        connections.hold(connections.PLAYER, "p") { "Watching" }
+        every { h.playback.stop() } answers { connections.release(connections.PLAYER) }
+    }
+    private val archived = LiveChannel("a", "p", "Playlist", "Channel", null, null, null, "g", "Group", 1, "https://example.invalid/live.ts",
+        catchup = com.nuvio.tv.livetv.model.CatchupInfo("default", null, 7))
+    private fun saving(status: com.nuvio.tv.livetv.record.RecordingStatus) = LiveTvRecording("rec9", "a", "Channel", null, "Drama", programStartMs = past.startMs, programStopMs = past.stopMs,
+        startedAtMs = 9, stopAtMs = Long.MAX_VALUE, dir = "d", status = status, fromCatchup = true)
+
+    @Test fun `a past show is saved in the background when a connection is free, or the limit is off`() = runTest {
+        for (h in listOf(watching(2), watching(1, limited = false))) try {
+            assertFalse(h.viewModel.recordPast(archived, past))
+            verify(exactly = 1) { h.scheduler.add(archived, past) }
+            verify(exactly = 0) { h.playback.stop() }
+            assertNull(h.viewModel.catchupDownload.value)
+        } finally { h.store.clear(); connections.resetForTests() }
+    }
+
+    @Test fun `with the last connection playing, that stops, the show is saved and then plays`() = runTest {
+        val h = watching(1)
+        val file = File.createTempFile("index", ".m3u8")
+        every { h.recorder.playlistFile(any()) } returns file
+        try {
+            assertTrue(h.viewModel.recordPast(archived, past))
+            verify(exactly = 1) { h.playback.stop() }
+            verify(exactly = 0) { h.scheduler.add(any(), any()) }
+            advanceTimeBy(1_600); runCurrent()
+            verify(exactly = 1) { h.scheduler.add(archived, past) }
+            val running = saving(com.nuvio.tv.livetv.record.RecordingStatus.RECORDING)
+            h.recordings.value = listOf(running); runCurrent()
+            assertEquals(com.nuvio.tv.livetv.record.CatchupDownload.State.Running(running), h.viewModel.catchupDownload.value?.state)
+            h.viewModel.playCatchupDownload()
+            verify(exactly = 0) { h.playback.playSavedRecording(any(), any(), any(), any(), any()) }
+            h.recordings.value = listOf(saving(com.nuvio.tv.livetv.record.RecordingStatus.DONE)); runCurrent()
+            assertEquals(com.nuvio.tv.livetv.record.CatchupDownload.State.Saved("rec9", null), h.viewModel.catchupDownload.value?.state)
+            h.viewModel.playCatchupDownload()
+            verify(exactly = 1) { h.playback.playSavedRecording(any(), file, "Drama", "rec9", 0L) }
+            assertNull(h.viewModel.catchupDownload.value)
+        } finally { file.delete(); h.store.clear(); connections.resetForTests() }
+    }
+
+    @Test fun `nothing is stopped when a recording holds the connection`() = runTest {
+        val h = watching(1)
+        connections.release(connections.PLAYER); connections.hold(connections.recordingToken("r"), "p") { "Recording" }
+        try {
+            assertFalse(h.viewModel.recordPast(archived, past))
+            verify(exactly = 0) { h.playback.stop() }
+            verify(exactly = 0) { h.scheduler.add(any(), any()) }
+        } finally { h.store.clear(); connections.resetForTests() }
+    }
+
+    @Test fun `one that has only just ended waits in the background, as the provider isn't ready`() = runTest {
+        val h = watching(1)
+        val justOver = past.copy(startMs = System.currentTimeMillis() - hour, stopMs = System.currentTimeMillis() - 60_000)
+        try {
+            assertFalse(h.viewModel.recordPast(archived, justOver))
+            verify(exactly = 1) { h.scheduler.add(archived, justOver) }
+            verify(exactly = 0) { h.playback.stop() }
+        } finally { h.store.clear(); connections.resetForTests() }
+    }
+
+    @Test fun `canceling deletes the download and brings back what was playing, leaving full screen doesn't`() = runTest {
+        for (leave in listOf(false, true)) {
+            val h = watching(1)
+            every { h.recorder.delete("rec9") } answers { h.recordings.value = emptyList() }
+            try {
+                assertTrue(h.viewModel.recordPast(archived, past))
+                advanceTimeBy(1_600); runCurrent()
+                h.recordings.value = listOf(saving(com.nuvio.tv.livetv.record.RecordingStatus.RECORDING)); runCurrent()
+                h.viewModel.cancelCatchupDownload(); runCurrent()
+                verify(exactly = 1) { h.recorder.delete("rec9") }
+                assertEquals(com.nuvio.tv.livetv.record.CatchupDownload.State.Stopping, h.viewModel.catchupDownload.value?.state)
+                if (leave) h.viewModel.backgroundCatchupDownload()
+                advanceTimeBy(10_000); runCurrent()
+                assertNull(h.viewModel.catchupDownload.value)
+                verify(exactly = if (leave) 0 else 1) { h.playback.play(h.channel, startFullscreen = true) }
+            } finally { h.store.clear(); connections.resetForTests() }
+        }
+    }
+
+    @Test fun `continued in the background, nothing plays when it's saved`() = runTest {
+        val h = watching(1)
+        try {
+            assertTrue(h.viewModel.recordPast(archived, past))
+            advanceTimeBy(1_600); runCurrent()
+            h.viewModel.backgroundCatchupDownload()
+            h.recordings.value = listOf(saving(com.nuvio.tv.livetv.record.RecordingStatus.DONE)); advanceTimeBy(30_000); runCurrent()
+            assertNull(h.viewModel.catchupDownload.value)
+            verify(exactly = 0) { h.recorder.delete(any()) }
+        } finally { h.store.clear(); connections.resetForTests() }
+    }
+
     private class Harness {
         val store = ViewModelStore()
         val channel = LiveChannel("a", "p", "Playlist", "Channel", null, null, null, "g", "Group", 1, "https://example.invalid/live.ts")
@@ -294,6 +397,9 @@ class RecordingStartTest {
         val settings = MutableStateFlow(LiveTvSettings())
         val programs = MutableStateFlow<Map<String, List<EpgProgram>>>(emptyMap())
         val allChannels = MutableStateFlow<List<LiveChannel>>(emptyList())
+        val scheduler = mockk<LiveTvRecordingScheduler>(relaxed = true)
+        val schedules = MutableStateFlow<List<com.nuvio.tv.livetv.record.RecordingSchedule>>(emptyList())
+        val recordings = MutableStateFlow<List<LiveTvRecording>>(emptyList())
         val viewModel: LiveTvViewModel
 
         init {
@@ -323,8 +429,7 @@ class RecordingStartTest {
                 every { modernSidebarEnabled } returns MutableStateFlow(false)
                 every { modernSidebarBlurEnabled } returns MutableStateFlow(false)
             }
-            val scheduler = mockk<LiveTvRecordingScheduler>(relaxed = true)
-            every { scheduler.schedules } returns MutableStateFlow(emptyList())
+            every { scheduler.schedules } returns schedules
             every { scheduler.series } returns MutableStateFlow(emptyList())
             every { playback.state } returns MutableStateFlow(LivePlaybackState(channelKey = channel.key))
             every { playback.sleepAtMs } returns MutableStateFlow(null)
@@ -336,7 +441,7 @@ class RecordingStartTest {
                 secondArg<Array<out Any>>().joinToString(" ")
             }
             every { recorder.appContext } returns recordingContext
-            every { recorder.recordings } returns MutableStateFlow(emptyList())
+            every { recorder.recordings } returns recordings
             every { recorder.activeFor(any()) } returns null
             every { recorder.prepareStorage(any()) } returns storage
             every { recorder.freeBytes() } returns Long.MAX_VALUE
