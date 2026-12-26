@@ -100,7 +100,7 @@ internal fun BackupChannelMenu(
             val program = programs[channel.key]?.firstOrNull { now >= it.startMs && now < it.stopMs }
             val isFavorite = channel.key in user.favorites
             val recordingNow = recordings.any { it.channelKey == channel.key && it.isRecording }
-            val scheduled = program != null && schedules.any { it.channel.key == channel.key && it.startMs == program.startMs }
+            val scheduled = program != null && schedules.any { it.channel.key == channel.key && it.listedStartMs == program.startMs }
             val recordLabel = when {
                 recordingNow -> stringResource(R.string.livetv_backups_stop_recording)
                 scheduled -> stringResource(R.string.livetv_backups_cancel_recording)

@@ -698,7 +698,7 @@ private fun OverlayModeContent(
         val recordingNow = recordingsList.any { it.channelKey == ch.key && it.isRecording }
         val recordLabel = when {
             onNow && recordingNow -> com.nuvio.tv.R.string.livetv_backups_stop_recording
-            schedulesList.any { it.channel.key == ch.key && it.startMs == p.startMs } -> com.nuvio.tv.R.string.livetv_backups_cancel_recording
+            schedulesList.any { it.channel.key == ch.key && it.listedStartMs == p.startMs } -> com.nuvio.tv.R.string.livetv_backups_cancel_recording
             p.stopMs <= now -> if (CatchupUrlBuilder.isAvailable(ch, p, now)) com.nuvio.tv.R.string.iptv_guide_save_to_recordings else null
             else -> com.nuvio.tv.R.string.livetv_backups_record
         }

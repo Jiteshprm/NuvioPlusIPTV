@@ -27,17 +27,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.nuvio.tv.livetv.model.LiveChannel
 import com.nuvio.tv.livetv.record.LiveTvNotice
+import com.nuvio.tv.livetv.record.RecordingChange
 import com.nuvio.tv.livetv.record.RepeatRule
 import com.nuvio.tv.livetv.ui.LiveTvViewModel
 import java.text.SimpleDateFormat
@@ -61,9 +62,9 @@ private val WEEK = listOf(2, 3, 4, 5, 6, 7, 1)
 
 /** One setting: its name on the left; the value between two arrows on the right. Left / Right change it, OK steps forward. */
 @Composable
-private fun StepRow(label: String, value: String, requester: FocusRequester? = null, onStep: (Int) -> Unit) {
+private fun StepRow(label: String, value: String, requester: FocusRequester? = null, down: FocusRequester? = null, onStep: (Int) -> Unit) {
     MuiFocusBox(
-        Modifier.fillMaxWidth().onKeyEvent { e ->
+        Modifier.then(if (down != null) Modifier.focusProperties { this.down = down } else Modifier).fillMaxWidth().onKeyEvent { e ->
             if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
             when (e.key) {
                 Key.DirectionLeft -> { onStep(-1); true }
@@ -92,10 +93,47 @@ private fun StepRow(label: String, value: String, requester: FocusRequester? = n
  * Recordings list all behave as before.
  */
 @Composable
-internal fun MuiScheduleRecording(vm: LiveTvViewModel, channel: LiveChannel, onClose: () -> Unit) {
-    val ctx = LocalContext.current
+internal fun MuiScheduleRecording(vm: LiveTvViewModel, channel: LiveChannel, onClose: () -> Unit) = MuiScheduleRecording(
+    channelName = channel.name,
     // The app's own 12 / 24-hour setting, as everywhere in Live TV.
-    val use24h = remember { vm.settings.value.use24HourClock }
+    use24h = remember { vm.settings.value.use24HourClock },
+    onSchedule = { name, start, stop, days -> LiveTvNotice.show(vm.scheduler.addManual(channel, name, start, stop, days)) },
+    onKeyword = { term -> vm.scheduler.addKeyword(channel, term) },
+    onClose = onClose,
+)
+
+/**
+ * The same screen to change a recording that's already set: it opens on that recording's own name and times,
+ * and has no Keyword Recording. In a window of its own, as Recordings' other pop-ups are, so the list behind keeps its highlight.
+ */
+@Composable
+internal fun MuiChangeRecording(
+    channelName: String,
+    use24h: Boolean,
+    change: RecordingChange,
+    onSave: (String, Long, Long, Set<Int>) -> Unit,
+    onClose: () -> Unit,
+) = androidx.compose.ui.window.Dialog(
+    onDismissRequest = onClose,
+    properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+) {
+    // Nothing in this window opened it: closing it must not move the highlight in the page behind.
+    remember { MuiFocusMemory.last = null; MuiFocusMemory.handoff = null }
+    // A new window starts from the screen's own density.
+    androidx.compose.runtime.CompositionLocalProvider(LocalMuiScaled provides false) {
+        MuiScheduleRecording(channelName, use24h, onSave, onKeyword = null, onClose = onClose, change = change)
+    }
+}
+
+@Composable
+internal fun MuiScheduleRecording(
+    channelName: String,
+    use24h: Boolean,
+    onSchedule: (name: String, startMs: Long, stopMs: Long, days: Set<Int>) -> Unit,
+    onKeyword: (suspend (String) -> com.nuvio.tv.livetv.record.KeywordRecordingResult)?,
+    onClose: () -> Unit,
+    change: RecordingChange? = null,
+) {
     val now = remember { System.currentTimeMillis() }
     val startCal = remember {
         Calendar.getInstance().apply {
@@ -104,17 +142,18 @@ internal fun MuiScheduleRecording(vm: LiveTvViewModel, channel: LiveChannel, onC
             add(Calendar.MINUTE, 15 - get(Calendar.MINUTE) % 15)
         }
     }
-    var dayOffset by remember { mutableIntStateOf(0) }
-    var minuteOfDay by remember { mutableIntStateOf(startCal.get(Calendar.HOUR_OF_DAY) * 60 + startCal.get(Calendar.MINUTE)) }
-    LaunchedEffect(Unit) {
+    val firstDay = remember { change?.dayOffset(now) ?: 0 }
+    var dayOffset by remember { mutableIntStateOf(firstDay) }
+    var minuteOfDay by remember { mutableIntStateOf(change?.minuteOfDay ?: startCal.get(Calendar.HOUR_OF_DAY) * 60 + startCal.get(Calendar.MINUTE)) }
+    if (change == null) LaunchedEffect(Unit) {
         // The next quarter hour can already be after midnight.
         val today = Calendar.getInstance().apply { timeInMillis = now }
         if (startCal.get(Calendar.DAY_OF_YEAR) != today.get(Calendar.DAY_OF_YEAR)) dayOffset = 1
     }
-    var lengthMin by remember { mutableIntStateOf(120) }
-    var repeat by remember { mutableIntStateOf(0) }
-    var customDays by remember { mutableStateOf(setOf<Int>()) }
-    var customName by remember { mutableStateOf<String?>(null) }
+    var lengthMin by remember { mutableIntStateOf(change?.lengthMin ?: 120) }
+    var repeat by remember { mutableIntStateOf(change?.repeatChoice ?: 0) }
+    var customDays by remember { mutableStateOf(change?.days.orEmpty()) }
+    var customName by remember { mutableStateOf(change?.title) }
     var naming by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     // Keyword Recording (as the classic dialog): a word or phrase in this channel's programme titles.
@@ -152,8 +191,8 @@ internal fun MuiScheduleRecording(vm: LiveTvViewModel, channel: LiveChannel, onC
     val timeFmt = remember(use24h) { SimpleDateFormat(if (use24h) "HH:mm" else "h:mm a", Locale.getDefault()) }
     val dayFmt = remember { SimpleDateFormat("EEE d MMM", Locale.getDefault()) }
     val shortDays = remember { java.text.DateFormatSymbols.getInstance().shortWeekdays }
-    val defaultName = if (repeat == 0) stringResource(R.string.iptv_manual_recording_default_name_day, channel.name, SimpleDateFormat("EEE", Locale.getDefault()).format(Date(startMs())), timeFmt.format(Date(startMs())))
-        else stringResource(R.string.iptv_manual_recording_default_name, channel.name, timeFmt.format(Date(startMs())))
+    val defaultName = if (repeat == 0) stringResource(R.string.iptv_manual_recording_default_name_day, channelName, SimpleDateFormat("EEE", Locale.getDefault()).format(Date(startMs())), timeFmt.format(Date(startMs())))
+        else stringResource(R.string.iptv_manual_recording_default_name, channelName, timeFmt.format(Date(startMs())))
     val name = customName?.takeIf { it.isNotBlank() } ?: defaultName
 
     if (naming) {
@@ -164,7 +203,7 @@ internal fun MuiScheduleRecording(vm: LiveTvViewModel, channel: LiveChannel, onC
         )
         return
     }
-    if (keywording) {
+    if (keywording && onKeyword != null) {
         val added = stringResource(R.string.iptv_keyword_recording_dialog_added)
         val duplicate = stringResource(R.string.iptv_keyword_recording_dialog_duplicate)
         val invalid = stringResource(R.string.iptv_keyword_recording_dialog_invalid)
@@ -180,7 +219,7 @@ internal fun MuiScheduleRecording(vm: LiveTvViewModel, channel: LiveChannel, onC
                 if (term.isEmpty()) LiveTvNotice.show(invalid)
                 else scope.launch {
                     val message = try {
-                        when (vm.scheduler.addKeyword(channel, term)) {
+                        when (onKeyword(term)) {
                             com.nuvio.tv.livetv.record.KeywordRecordingResult.ADDED -> { LiveTvNotice.show(added); keywording = false; onClose(); return@launch }
                             com.nuvio.tv.livetv.record.KeywordRecordingResult.ALREADY_EXISTS -> duplicate
                             com.nuvio.tv.livetv.record.KeywordRecordingResult.INVALID -> invalid
@@ -195,12 +234,13 @@ internal fun MuiScheduleRecording(vm: LiveTvViewModel, channel: LiveChannel, onC
     }
 
     val first = remember { FocusRequester() }
+    val save = remember { FocusRequester() }
     LaunchedEffect(Unit) { muiTakeFocus(first) }
-    MuiDialogFrame(title = stringResource(R.string.iptv_manual_recording_title), subtitle = stringResource(R.string.iptv_manual_recording_hint), onClose = onClose, width = 620.dp) {
+    MuiDialogFrame(title = stringResource(if (change != null) R.string.iptv_change_recording else R.string.iptv_manual_recording_title), subtitle = stringResource(R.string.iptv_manual_recording_hint), onClose = onClose, width = 620.dp) {
         Column3(Modifier) {
-            StepRow(stringResource(R.string.iptv_manual_recording_channel), channel.name, requester = first) { }
+            StepRow(stringResource(R.string.iptv_manual_recording_channel), channelName, requester = first) { }
             val custom = REPEAT_NAMES[repeat] == R.string.iptv_manual_recording_repeat_custom
-            StepRow(
+            if (change?.canRepeat != false) StepRow(
                 stringResource(R.string.iptv_manual_recording_repeat),
                 if (custom && customDays.isNotEmpty()) RepeatRule.daysLabel(androidx.compose.ui.platform.LocalContext.current, customDays)
                 else if (custom) stringResource(R.string.iptv_manual_recording_pick_days) else stringResource(REPEAT_NAMES[repeat])
@@ -222,18 +262,22 @@ internal fun MuiScheduleRecording(vm: LiveTvViewModel, channel: LiveChannel, onC
                     1 -> stringResource(R.string.iptv_manual_recording_tomorrow)
                     else -> dayFmt.format(Date(now + dayOffset * 86_400_000L))
                 }) { d ->
-                    dayOffset = (dayOffset + d).coerceIn(0, 30); problem = null
+                    dayOffset = (dayOffset + d).coerceIn(minOf(0, firstDay), maxOf(30, firstDay)); problem = null
                 }
             }
             StepRow(stringResource(R.string.iptv_manual_recording_start_time), timeFmt.format(Date(startMs()))) { d ->
-                minuteOfDay = ((minuteOfDay + d * 15) % 1440 + 1440) % 1440; problem = null
+                minuteOfDay = Math.floorMod(if (change != null) RecordingChange.step(minuteOfDay, d) else minuteOfDay + d * 15, 1440); problem = null
             }
             StepRow(stringResource(R.string.iptv_manual_recording_length), when {
                 lengthMin < 60 -> stringResource(R.string.iptv_manual_recording_length_min, lengthMin)
                 lengthMin % 60 == 0 -> stringResource(R.string.iptv_manual_recording_length_h, lengthMin / 60)
                 else -> stringResource(R.string.iptv_manual_recording_length_h_min, lengthMin / 60, lengthMin % 60)
-            }) { d -> lengthMin = (lengthMin + d * 30).coerceIn(30, 8 * 60) }
-            StepRow(stringResource(R.string.iptv_manual_recording_name), name) { naming = true }
+            }) { d ->
+                lengthMin = if (change != null) RecordingChange.step(lengthMin, d).coerceIn(RecordingChange.MIN_LENGTH_MIN, maxOf(RecordingChange.MAX_LENGTH_MIN, change.lengthMin))
+                    else (lengthMin + d * 30).coerceIn(30, 8 * 60)
+            }
+            // Down goes to Save: the nearest button by position is Cancel, which would lose the changes.
+            StepRow(stringResource(R.string.iptv_manual_recording_name), name, down = save.takeIf { change != null }) { naming = true }
         }
         Spacer(Modifier.height(8.dp))
         MuiText(
@@ -246,26 +290,25 @@ internal fun MuiScheduleRecording(vm: LiveTvViewModel, channel: LiveChannel, onC
         problem?.let { MuiText(it, size = 14, color = Mui.Live, modifier = Modifier.padding(top = 4.dp), maxLines = 2) }
         Spacer(Modifier.height(16.dp))
         MuiDialogButtons {
-            MuiPill(stringResource(R.string.iptv_manual_recording_schedule), selected = true, vector = Icons.Filled.FiberManualRecord, onClick = {
+            MuiPill(stringResource(if (change != null) R.string.action_save else R.string.iptv_manual_recording_schedule), selected = true, requester = save, vector = Icons.Filled.FiberManualRecord, onClick = {
                 val days = repeatDays()
                 if (repeat != 0) {
                     if (days.isEmpty()) problem = pickDayError
                     else {
                         val start = nextAiring(days)
-                        LiveTvNotice.show(vm.scheduler.addManual(channel, name, start, start + lengthMin * 60_000L, days))
+                        onSchedule(name, start, start + lengthMin * 60_000L, days)
                         onClose()
                     }
                 } else {
-                    val start = startMs()
-                    val stop = start + lengthMin * 60_000L
+                    val (start, stop) = change?.times(startMs(), lengthMin) ?: startMs().let { it to it + lengthMin * 60_000L }
                     if (stop <= System.currentTimeMillis()) problem = timePassedError
                     else {
-                        LiveTvNotice.show(vm.scheduler.addManual(channel, name, start, stop, emptySet()))
+                        onSchedule(name, start, stop, emptySet())
                         onClose()
                     }
                 }
             })
-            MuiPill(stringResource(R.string.iptv_keyword_recording_dialog_title), selected = false, onClick = { keywording = true })
+            if (onKeyword != null) MuiPill(stringResource(R.string.iptv_keyword_recording_dialog_title), selected = false, onClick = { keywording = true })
             MuiPill(stringResource(R.string.action_cancel), selected = false, onClick = onClose)
         }
     }

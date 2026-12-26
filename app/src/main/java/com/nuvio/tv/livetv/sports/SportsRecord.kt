@@ -70,7 +70,7 @@ internal object SportsRecordings {
     /** The recording set for [ev] (by its title, starting up to the early padding before it). */
     fun forEvent(ev: SportsEvent, list: List<RecordingSchedule> = _scheduled.value): RecordingSchedule? {
         val key = titleKey(ev.title)
-        return list.firstOrNull { it.title == key && it.startMs in (ev.startMs - 15 * 60_000L)..(ev.startMs + 60_000L) }
+        return list.firstOrNull { it.title == key && it.listedStartMs in (ev.startMs - 15 * 60_000L)..(ev.startMs + 60_000L) }
     }
 
     /** The usual length for the sport, rounded up to the half hour (football 2:00, NFL 3:30). */

@@ -355,7 +355,7 @@ private fun LiveTvGuideScreenBody(
     val schedulesList by viewModel.schedules.collectAsStateWithLifecycle()
     val seriesList by viewModel.seriesRules.collectAsStateWithLifecycle()
     // Shows set to record, by channel (for the red dot in the guide).
-    val scheduledStarts = remember(schedulesList) { schedulesList.groupBy({ it.channel.key }, { it.startMs }).mapValues { it.value.toSet() } }
+    val scheduledStarts = remember(schedulesList) { schedulesList.groupBy({ it.channel.key }, { it.listedStartMs }).mapValues { it.value.toSet() } }
     // Reminders by channel, worked out once (each row used to filter the whole list itself, and
     // got a new set every redraw, so no row could ever skip redrawing).
     val reminderStartsByChannel = remember(user.reminders) {

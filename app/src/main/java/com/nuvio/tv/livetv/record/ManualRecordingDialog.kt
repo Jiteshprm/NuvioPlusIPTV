@@ -58,7 +58,8 @@ import java.util.Locale
  * listings (PPV events, a game that isn't in the guide). ◀ ▶ change the highlighted value.
  * Repeat records the same time every week on the days picked ([onSchedule]'s days, as
  * Calendar.SUNDAY..SATURDAY; empty: just once).
- * [onKeyword] saves a programme title rule for the same channel.
+ * [onKeyword] saves a programme title rule for the same channel (null: not offered).
+ * [change]: a recording that's already set, to change its name and times instead of setting a new one.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -66,8 +67,9 @@ internal fun ManualRecordingDialog(
     channel: LiveChannel,
     use24h: Boolean,
     onSchedule: (title: String, startMs: Long, stopMs: Long, days: Set<Int>) -> Unit,
-    onKeyword: suspend (String) -> KeywordRecordingResult,
-    onDismiss: () -> Unit
+    onKeyword: (suspend (String) -> KeywordRecordingResult)?,
+    onDismiss: () -> Unit,
+    change: RecordingChange? = null,
 ) {
     val now = remember { System.currentTimeMillis() }
     // Start: the next quarter hour, today.
@@ -79,25 +81,26 @@ internal fun ManualRecordingDialog(
             add(Calendar.MINUTE, 15 - m % 15)
         }
     }
-    var dayOffset by remember { mutableIntStateOf(0) }
+    val firstDay = remember { change?.dayOffset(now) ?: 0 }
+    var dayOffset by remember { mutableIntStateOf(firstDay) }
     var minuteOfDay by remember {
-        mutableIntStateOf(startCal.get(Calendar.HOUR_OF_DAY) * 60 + startCal.get(Calendar.MINUTE))
+        mutableIntStateOf(change?.minuteOfDay ?: startCal.get(Calendar.HOUR_OF_DAY) * 60 + startCal.get(Calendar.MINUTE))
     }
     // The next quarter hour can be after midnight.
-    LaunchedEffect(Unit) {
+    if (change == null) LaunchedEffect(Unit) {
         val today = Calendar.getInstance().apply { timeInMillis = now }
         if (startCal.get(Calendar.DAY_OF_YEAR) != today.get(Calendar.DAY_OF_YEAR)) dayOffset = 1
     }
-    var lengthMin by remember { mutableIntStateOf(120) }
-    var customName by remember { mutableStateOf<String?>(null) }
+    var lengthMin by remember { mutableIntStateOf(change?.lengthMin ?: 120) }
+    var customName by remember { mutableStateOf(change?.title) }
     var editing by remember { mutableStateOf<String?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     val pickDayError = stringResource(R.string.iptv_manual_recording_pick_day_error)
     val timePassedError = stringResource(R.string.iptv_manual_recording_time_passed_error)
     val badTimeError = stringResource(R.string.iptv_manual_recording_bad_time_error)
     // Repeat: one of the presets, or days picked one by one (Custom).
-    var repeat by remember { mutableIntStateOf(0) }
-    var customDays by remember { mutableStateOf(setOf<Int>()) }
+    var repeat by remember { mutableIntStateOf(change?.repeatChoice ?: 0) }
+    var customDays by remember { mutableStateOf(change?.days.orEmpty()) }
     var pickingDays by remember { mutableStateOf(false) }
     fun repeatDays(): Set<Int> = when (REPEATS[repeat]) {
         R.string.iptv_manual_recording_repeat_every_day -> (1..7).toSet()
@@ -144,9 +147,10 @@ internal fun ManualRecordingDialog(
 
     val first = remember { FocusRequester() }
     val keywordButton = remember { FocusRequester() }
+    val save = remember { FocusRequester() }
     var enteringKeyword by remember { mutableStateOf(false) }
     var restoreKeywordFocus by remember { mutableStateOf(false) }
-    if (enteringKeyword) {
+    if (enteringKeyword && onKeyword != null) {
         KeywordRecordingDialog(
             channelName = channel.name,
             onKeyword = onKeyword,
@@ -160,17 +164,18 @@ internal fun ManualRecordingDialog(
     }
 
     LiveDialog(onDismiss = onDismiss, width = 520.dp) {
-        LiveText(stringResource(R.string.iptv_manual_recording_title), size = 20.sp, weight = FontWeight.Bold)
+        LiveText(stringResource(if (change != null) R.string.iptv_change_recording else R.string.iptv_manual_recording_title), size = 20.sp, weight = FontWeight.Bold)
         LiveText(stringResource(R.string.iptv_manual_recording_hint), color = NuvioTheme.colors.TextSecondary, size = 13.sp)
         Spacer(Modifier.height(12.dp))
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             ValueRow(
                 stringResource(R.string.iptv_manual_recording_channel),
-                stringResource(R.string.iptv_manual_recording_channel_label, channel.number, channel.name),
+                if (channel.number > 0) stringResource(R.string.iptv_manual_recording_channel_label, channel.number, channel.name) else channel.name,
                 onChange = null, onClick = {}
             )
-            ValueRow(
+            if (change?.canRepeat != false) ValueRow(
                 stringResource(R.string.iptv_manual_recording_repeat), repeatLabel(),
+                modifier = if (repeat != 0) Modifier.focusRequester(first) else Modifier,
                 onChange = { d -> repeat = Math.floorMod(repeat + d, REPEATS.size); problem = null },
                 onClick = {
                     if (REPEATS[repeat] == R.string.iptv_manual_recording_repeat_custom) pickingDays = true
@@ -181,20 +186,25 @@ internal fun ManualRecordingDialog(
             if (repeat == 0) ValueRow(
                 stringResource(R.string.iptv_manual_recording_day), dayLabel(dayOffset),
                 modifier = Modifier.focusRequester(first),
-                onChange = { d -> dayOffset = (dayOffset + d).coerceIn(0, 7); problem = null },
-                onClick = { dayOffset = (dayOffset + 1) % 8; problem = null }
+                onChange = { d -> dayOffset = (dayOffset + d).coerceIn(minOf(0, firstDay), maxOf(7, firstDay)); problem = null },
+                onClick = { dayOffset = if (dayOffset >= maxOf(7, firstDay)) 0 else dayOffset + 1; problem = null }
             )
             ValueRow(
                 stringResource(R.string.iptv_manual_recording_start_time), timeFmt.format(Date(startMs())),
-                onChange = { d -> minuteOfDay = Math.floorMod(minuteOfDay + d * 5, 24 * 60); problem = null },
+                onChange = { d -> minuteOfDay = Math.floorMod(if (change != null) RecordingChange.step(minuteOfDay, d) else minuteOfDay + d * 5, 24 * 60); problem = null },
                 onClick = { editing = "time" }
             )
             ValueRow(
                 stringResource(R.string.iptv_manual_recording_length), lengthLabel(lengthMin),
-                onChange = { d -> lengthMin = (lengthMin + d * 30).coerceIn(30, 8 * 60) },
+                onChange = { d ->
+                    lengthMin = if (change != null) RecordingChange.step(lengthMin, d).coerceIn(RecordingChange.MIN_LENGTH_MIN, maxOf(RecordingChange.MAX_LENGTH_MIN, change.lengthMin))
+                        else (lengthMin + d * 30).coerceIn(30, 8 * 60)
+                },
                 onClick = { lengthMin = if (lengthMin >= 8 * 60) 30 else lengthMin + 30 }
             )
-            ValueRow(stringResource(R.string.iptv_manual_recording_name), name, onChange = null, onClick = { editing = "name" })
+            // Down goes to Save: the nearest button by position is Cancel, which would lose the changes.
+            ValueRow(stringResource(R.string.iptv_manual_recording_name), name,
+                modifier = if (change != null) Modifier.focusProperties { down = save } else Modifier, onChange = null, onClick = { editing = "name" })
         }
         Spacer(Modifier.height(6.dp))
         LiveText(
@@ -211,7 +221,7 @@ internal fun ManualRecordingDialog(
         }
         Spacer(Modifier.height(12.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            LiveFocusRow(onClick = {
+            LiveFocusRow(modifier = Modifier.focusRequester(save), onClick = {
                 val days = repeatDays()
                 if (repeat != 0) {
                     if (days.isEmpty()) problem = pickDayError
@@ -221,15 +231,14 @@ internal fun ManualRecordingDialog(
                         onSchedule(name, start, start + lengthMin * 60_000L, days)
                     }
                 } else {
-                    val start = startMs()
-                    val stop = start + lengthMin * 60_000L
+                    val (start, stop) = change?.times(startMs(), lengthMin) ?: startMs().let { it to it + lengthMin * 60_000L }
                     if (stop <= System.currentTimeMillis()) {
                         problem = timePassedError
                     } else onSchedule(name, start, stop, emptySet())
                 }
-            }) { f -> LiveText(stringResource(R.string.iptv_manual_recording_schedule), color = focusedTextColor(f)) }
+            }) { f -> LiveText(stringResource(if (change != null) R.string.action_save else R.string.iptv_manual_recording_schedule), color = focusedTextColor(f)) }
             LiveFocusRow(onClick = onDismiss) { f -> LiveText(stringResource(R.string.action_cancel), color = focusedTextColor(f)) }
-            LiveFocusRow(modifier = Modifier.focusRequester(keywordButton), onClick = { enteringKeyword = true }) { focused ->
+            if (onKeyword != null) LiveFocusRow(modifier = Modifier.focusRequester(keywordButton), onClick = { enteringKeyword = true }) { focused ->
                 LiveText(stringResource(R.string.iptv_keyword_recording_dialog_title), color = focusedTextColor(focused))
             }
         }

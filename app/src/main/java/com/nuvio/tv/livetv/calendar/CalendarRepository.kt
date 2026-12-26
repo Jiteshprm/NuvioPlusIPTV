@@ -1335,7 +1335,7 @@ class CalendarRepository @Inject constructor(
 
     /** True when [hit] is set to record. */
     fun isRecording(hit: CalendarGuideHit): Boolean =
-        scheduler.schedules.value.any { it.channel.key == hit.channelKey && it.startMs == hit.startMs }
+        scheduler.schedules.value.any { it.channel.key == hit.channelKey && it.listedStartMs == hit.startMs }
 
     /** Sets the episode to record on [hit]'s channel (or cancels it). Returns a message to show. */
     fun record(entry: CalendarEntry, hit: CalendarGuideHit): String {

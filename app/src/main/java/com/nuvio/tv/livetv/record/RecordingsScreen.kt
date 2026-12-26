@@ -644,6 +644,10 @@ fun RecordingsScreen(
     val about by viewModel.about.collectAsStateWithLifecycle()
     val episodeNames by viewModel.episodeNames.collectAsStateWithLifecycle()
     var scheduleMenu by remember { mutableStateOf<RecordingSchedule?>(null) }
+    // Changing a scheduled recording; with a rule: all of a repeating one.
+    var changing by remember { mutableStateOf<Pair<RecordingSchedule, RepeatRule?>?>(null) }
+    // The one just changed (its id, or its repeating recording's): the list keeps the highlight on it as it moves.
+    var changedId by remember { mutableStateOf<String?>(null) }
     // Back from the player: read where you got to again (the progress bars).
     var resumeTick by remember { mutableStateOf(0) }
     val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
@@ -1073,6 +1077,8 @@ fun RecordingsScreen(
                             firstModifier = Modifier.focusRequester(first),
                             openOn = scheduledBefore,
                             onHighlight = { RecordingsHighlight.scheduledId = it },
+                            follow = changedId,
+                            onFollowed = { changedId = null },
                             onClick = { scheduleMenu = it }
                         )
                     }
@@ -1286,12 +1292,36 @@ fun RecordingsScreen(
             title = s.title,
             detail = s.channel.name + " · " + dateLabel(recContext, s.startMs) +
                 (playlistOf(s.channel.sourceId)?.let { "\n" + recContext.getString(R.string.iptv_rec_from_playlist, it) } ?: ""),
-            actions = listOf(
-                androidx.compose.ui.res.stringResource(R.string.iptv_rec_cancel_recording) to { scheduleMenu = null; viewModel.scheduler.cancel(s.id) },
-                androidx.compose.ui.res.stringResource(R.string.iptv_od_fix_match) to { scheduleMenu = null; fixMatchFor = s.title to (if (s.episode.isNullOrBlank()) null else true) },
-                androidx.compose.ui.res.stringResource(R.string.action_close) to { scheduleMenu = null }
-            ),
+            actions = buildList {
+                // Over already, and waiting for catch-up: there's nothing left to change.
+                if (s.stopMs > nowMs) {
+                    val rule = repeatRules.firstOrNull { it.id == s.seriesId }
+                    add(recContext.getString(if (rule != null) R.string.iptv_change_recording_only_this else R.string.iptv_change_recording) to { scheduleMenu = null; changing = s to null })
+                    if (rule != null) add(recContext.getString(R.string.iptv_change_recording_all, RepeatRule.daysLabel(recContext, rule.days)) to { scheduleMenu = null; changing = s to rule })
+                }
+                add(recContext.getString(R.string.iptv_rec_cancel_recording) to { scheduleMenu = null; viewModel.scheduler.cancel(s.id) })
+                add(recContext.getString(R.string.iptv_od_fix_match) to { scheduleMenu = null; fixMatchFor = s.title to (if (s.episode.isNullOrBlank()) null else true) })
+                add(recContext.getString(R.string.action_close) to { scheduleMenu = null })
+            },
             onDismiss = { scheduleMenu = null }
+        )
+    }
+    // The same screen as Schedule a Recording, on this recording's own name and times.
+    changing?.let { (s, rule) ->
+        val change = remember(s, rule) { if (rule != null) RecordingChange.of(rule, s) else RecordingChange.of(s) }
+        val save: (String, Long, Long, Set<Int>) -> Unit = { title, start, stop, days ->
+            changing = null
+            if (tab == TAB_SCHEDULED) changedId = rule?.id ?: s.id
+            LiveTvNotice.show(
+                if (rule != null) viewModel.scheduler.changeRepeat(rule.id, title, start, stop, days)
+                else viewModel.scheduler.change(s.id, title, start, stop, days)
+            )
+        }
+        if (modern) com.nuvio.tv.livetv.mui.MuiChangeRecording(
+            channelName = s.channel.name, use24h = use24h, change = change, onSave = save, onClose = { changing = null }
+        ) else ManualRecordingDialog(
+            channel = displayChannels.firstOrNull { it.key == s.channel.key } ?: s.channel.toChannel(), use24h = use24h,
+            onSchedule = save, onKeyword = null, onDismiss = { changing = null }, change = change
         )
     }
     // A series: stop it, or choose how many episodes to keep (its own list, so Stop is never
@@ -2024,6 +2054,9 @@ private fun ScheduledByDay(
     /** The show highlighted at first ([firstModifier] goes on it), when it's still there; else the first one. */
     openOn: String? = null,
     onHighlight: (String) -> Unit = {},
+    /** The recording (or the repeating recording) just changed: the highlight follows it to its new place, then [onFollowed]. */
+    follow: String? = null,
+    onFollowed: () -> Unit = {},
     onClick: (RecordingSchedule) -> Unit
 ) {
     val days = remember(schedules) {
@@ -2044,6 +2077,21 @@ private fun ScheduledByDay(
     )
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val time = remember(use24h) { SimpleDateFormat(if (use24h) "HH:mm" else "h:mm a", Locale.getDefault()) }
+    val followReq = remember { FocusRequester() }
+    val followId = follow?.let { id ->
+        days.firstNotNullOfOrNull { (_, list) -> list.firstOrNull { it.id == id || it.seriesId == id || it.seriesId == "m$id" } }?.id
+    }
+    LaunchedEffect(follow, followId, days) {
+        if (follow == null) return@LaunchedEffect
+        days.withIndex().firstNotNullOfOrNull { (d, day) -> day.second.indexOfFirst { it.id == followId }.takeIf { it >= 0 }?.let { headerIndex[d] + 1 + it } }?.let { at ->
+            if (listState.layoutInfo.visibleItemsInfo.none { it.index == at }) runCatching { listState.scrollToItem((at - 1).coerceAtLeast(0)) }
+            kotlinx.coroutines.delay(60)
+            runCatching { followReq.requestFocus() }
+        }
+        // Saving takes a moment: the list can still change once or twice.
+        kotlinx.coroutines.delay(1_500)
+        onFollowed()
+    }
     fun jumpTo(day: Int) {
         if (day !in days.indices) return
         scope.launch {
@@ -2079,6 +2127,7 @@ private fun ScheduledByDay(
                     modifier = Modifier
                         .then(if (isFirstOfDay) Modifier.focusRequester(dayReqs[d]) else Modifier)
                         .then(if (s.id == firstId) firstModifier else Modifier)
+                        .then(if (s.id == followId) Modifier.focusRequester(followReq) else Modifier)
                         .onFocusChanged { if (it.isFocused) onHighlight(s.id) }
                         .onPreviewKeyEvent { e ->
                             if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Recordings, Scheduled: a recording's options, and the title of the screen that changes it. -->
+    <string name="iptv_change_recording">Change Recording</string>
+    <!-- One that repeats: this airing only, or all of them. %1$s: "Weekdays", "Every day", "Mon, Wed" -->
+    <string name="iptv_change_recording_only_this">Change Only This Recording</string>
+    <string name="iptv_change_recording_all">Change All (%1$s)</string>
+    <string name="iptv_change_recording_started">That recording has already started or was canceled</string>
+</resources>
