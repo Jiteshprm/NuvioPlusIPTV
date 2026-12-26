@@ -1102,6 +1102,19 @@ class LiveTvViewModel @Inject constructor(
         return true
     }
 
+    /**
+     * The channel [recordingId] is recorded from, live and full screen (Live in Recordings). Waits a moment for
+     * the channels when the app has only just opened. False when the channel is no longer in a playlist.
+     */
+    suspend fun watchRecordingLive(recordingId: String): Boolean {
+        val key = recorder.recordings.value.firstOrNull { it.id == recordingId }?.channelKey ?: return false
+        val channel = channelByKey(key) ?: withTimeoutOrNull(10_000) {
+            channelStore.allDisplayChannels.first { it.isNotEmpty() }
+        }?.firstOrNull { it.key == key } ?: return false
+        preview(channel, startFullscreen = true)
+        return true
+    }
+
     /** Leaving a recording played here: keep where you got to (Recordings shows it, Resume uses it), then stop. */
     fun stopRecordingPlayback() {
         val s = _catchup.value

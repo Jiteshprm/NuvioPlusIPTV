@@ -35,4 +35,18 @@ class RecordingsReturnTest {
         assertNull(RecordingsReturn.recordingId)
         assertNull(RecordingsReturn.showKey)
     }
+
+    @Test fun `the channel opened live comes back to its recording, a recording played after it doesn't`() {
+        RecordingLaunch.openLive("r1", Screen.Recordings.route)
+        assertEquals(RecordingLaunch.Request("r1", fromStart = false, live = true), RecordingLaunch.take())
+        assertEquals(Screen.Recordings.route, RecordingLaunch.takeReturn())
+        assertEquals("r1", RecordingLaunch.takeLive())
+        assertNull("Once", RecordingLaunch.takeLive())
+
+        RecordingLaunch.openLive("r1", Screen.Recordings.route)
+        RecordingLaunch.open("r2", fromStart = true, returnRoute = Screen.Recordings.route)
+        assertEquals(RecordingLaunch.Request("r2", fromStart = true), RecordingLaunch.take())
+        assertNull(RecordingLaunch.takeLive())
+        RecordingLaunch.clearReturn()
+    }
 }

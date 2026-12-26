@@ -21,6 +21,7 @@ uses the box instead and leaves this file alone.
 ## Rewind Anytime
 
 ## Recordings
+- In Recordings, a recording that's running has Live between Watch and Stop: it opens its channel live, full screen, while the recording carries on. Back returns to that recording. Watch still plays the recording from its start or where you left off. Try it with two recordings on different providers.
 - Settings, Live TV, Recordings has Active recordings shown under Limit connections per provider (2 unless changed). With three or more recording, try 1, 3 and All: Recordings lists that many at the top, one below the other, and a line counts the rest. Up, Down, Watch and Stop should work on each, and Back from watching one should return to it.
 - In Recordings, Scheduled, OK on a recording now has Change Recording at the top. It opens the same screen as Schedule a Recording, on that recording's own name and times. Try a later start, another length and another name, and check that it records then. One that repeats can be changed on its own or all together. The guide should still show the show as set to record.
 - While a channel is being recorded, the player's More menu has Change recording stop time under Active Recording, between the buttons and Play bar. It opens the same choices as starting a recording; try a later time, an earlier one and Until I stop it, and check that the recording ends then.

@@ -629,6 +629,8 @@ class RecordingsViewModel @Inject constructor(
 @Composable
 fun RecordingsScreen(
     onPlay: (url: String, title: String, poster: String?, recordingId: String, fromStart: Boolean) -> Unit,
+    /** Live on a recording that's running: its channel, live. */
+    onLive: (recordingId: String) -> Unit = {},
     /** The gear by the title: Recordings settings (where they're saved, the network folder…). */
     onOpenSettings: () -> Unit = {},
     /** Leaves the page: Back from a show's folder that a Home row card opened goes back to Home. */
@@ -736,6 +738,12 @@ fun RecordingsScreen(
         RecordingsReturn.picked(openShowKey)
         onPlay(viewModel.playUrl(rec), rec.title, posters[rec.id], rec.id, fromStart)
     }
+    // The channel of a recording that's running, live. Not for a show being saved from catch-up: that isn't on now.
+    fun liveOf(rec: LiveTvRecording): (() -> Unit)? = if (rec.fromCatchup) null else ({
+        playedId = rec.id
+        RecordingsReturn.picked(openShowKey)
+        onLive(rec.id)
+    })
     // The Recorded tab's list (it keeps its place while another page is open).
     val recordedList = androidx.compose.foundation.lazy.rememberLazyListState()
     val recordedRows = remember { HashMap<String, FocusRequester>() }
@@ -933,6 +941,7 @@ fun RecordingsScreen(
                             rec = rec,
                             nowMs = nowMs,
                             onWatch = { playNow(rec) },
+                            onLive = liveOf(rec),
                             onStop = { viewModel.stop(rec) },
                             onMenu = { menuFor = rec },
                             // The last strip takes Up from the list; Up from a strip goes to the tab you're on.
@@ -942,6 +951,7 @@ fun RecordingsScreen(
                             rec = rec,
                             nowMs = nowMs,
                             onWatch = { playNow(rec) },
+                            onLive = liveOf(rec),
                             onStop = { viewModel.stop(rec) },
                             onMenu = { menuFor = rec },
                             watchRequester = nowReq(rec)
@@ -1761,6 +1771,8 @@ private fun RecordingNowCard(
     rec: LiveTvRecording,
     nowMs: Long,
     onWatch: () -> Unit,
+    /** Its channel, live; null: no button. */
+    onLive: (() -> Unit)?,
     onStop: () -> Unit,
     onMenu: () -> Unit,
     /** Watch's highlight handle, to come back to it from the player. */
@@ -1770,8 +1782,9 @@ private fun RecordingNowCard(
     val context = androidx.compose.ui.platform.LocalContext.current
     val shape = RoundedCornerShape(liveCorner())
     var watchFocused by remember { mutableStateOf(false) }
+    var liveFocused by remember { mutableStateOf(false) }
     var stopFocused by remember { mutableStateOf(false) }
-    val (bg, ring) = cardColors(watchFocused || stopFocused)
+    val (bg, ring) = cardColors(watchFocused || liveFocused || stopFocused)
     val time = SimpleDateFormat("h:mm a", Locale.getDefault())
     val from = rec.programStartMs.takeIf { it > 0 } ?: rec.startedAtMs
     val to = rec.shownStopMs
@@ -1789,7 +1802,7 @@ private fun RecordingNowCard(
         RecTag()
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            LiveText(rec.title + (rec.episode?.let { " · $it" } ?: ""), size = 16.sp, weight = FontWeight.Bold, marquee = watchFocused || stopFocused)
+            LiveText(rec.title + (rec.episode?.let { " · $it" } ?: ""), size = 16.sp, weight = FontWeight.Bold, marquee = watchFocused || liveFocused || stopFocused)
             val status = when {
                 rec.durationSec <= 0 -> rec.problem?.let { androidx.compose.ui.res.stringResource(R.string.iptv_rec_starting_problem, it) }
                     ?: androidx.compose.ui.res.stringResource(R.string.iptv_rec_starting)
@@ -1806,6 +1819,10 @@ private fun RecordingNowCard(
         Spacer(Modifier.width(16.dp))
         PillButton(androidx.compose.ui.res.stringResource(R.string.iptv_rec_watch), primary = true, modifier = Modifier.focusRequester(watchRequester), onFocus = { watchFocused = it }, onClick = onWatch, onMenu = onMenu)
         Spacer(Modifier.width(10.dp))
+        if (onLive != null) {
+            PillButton(androidx.compose.ui.res.stringResource(R.string.mpb_live), primary = false, onFocus = { liveFocused = it }, onClick = onLive, onMenu = onMenu)
+            Spacer(Modifier.width(10.dp))
+        }
         PillButton(androidx.compose.ui.res.stringResource(R.string.iptv_rec_stop), primary = false, onFocus = { stopFocused = it }, onClick = onStop, onMenu = onMenu)
     }
 }

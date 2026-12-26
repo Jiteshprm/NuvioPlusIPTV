@@ -7,16 +7,31 @@ import com.nuvio.tv.ui.navigation.Screen
  * in its own player; Back goes back to the screen it was picked on.
  */
 object RecordingLaunch {
-    /** [poster]: the one Recordings showed for it, so the play bar shows the same. */
-    data class Request(val recordingId: String, val fromStart: Boolean, val poster: String? = null)
+    /**
+     * [poster]: the one Recordings showed for it, so the play bar shows the same. [live]: not the recording
+     * itself but its channel, live.
+     */
+    data class Request(val recordingId: String, val fromStart: Boolean, val poster: String? = null, val live: Boolean = false)
 
     @Volatile private var request: Request? = null
     @Volatile private var returnTo: String? = null
+    @Volatile private var liveId: String? = null
 
     fun open(recordingId: String, fromStart: Boolean, returnRoute: String, poster: String? = null) {
         request = Request(recordingId, fromStart, poster)
         returnTo = returnRoute
+        liveId = null
     }
+
+    /** The channel of a recording that's running, live; Back comes back to it the same way. */
+    fun openLive(recordingId: String, returnRoute: String) {
+        request = Request(recordingId, fromStart = false, live = true)
+        returnTo = returnRoute
+        liveId = recordingId
+    }
+
+    /** The recording whose channel was opened live, once; null when a recording itself was played. */
+    fun takeLive(): String? = liveId.also { liveId = null }
 
     fun take(): Request? = request.also { request = null }
 

@@ -152,17 +152,19 @@ internal fun recordingProgress(rec: LiveTvRecording, nowMs: Long): Float {
     }
 }
 
-/** "Recording now": a red dot, what it is and until when, with Watch and Stop. */
+/** "Recording now": a red dot, what it is and until when, with Watch (the recording), Live (its channel) and Stop. */
 @Composable
 internal fun MuiRecordingNow(
     rec: LiveTvRecording,
     nowMs: Long,
     onWatch: () -> Unit,
+    /** Its channel, live; null: no button. */
+    onLive: (() -> Unit)?,
     onStop: () -> Unit,
     onMenu: () -> Unit,
     /** Watch's highlight handle, so Up from the list below lands here (not on the tabs above). */
     watchRequester: FocusRequester? = null,
-    /** Up from Watch / Stop: the tab you're on. */
+    /** Up from Watch / Live / Stop: the tab you're on. */
     upTo: FocusRequester? = null,
 ) {
     val context = LocalContext.current
@@ -187,6 +189,7 @@ internal fun MuiRecordingNow(
         )
         MuiProgress(recordingProgress(rec, nowMs), Modifier.width(140.dp), color = Mui.Live)
         MuiPill(stringResource(R.string.iptv_rec_watch), selected = true, modifier = upMod, requester = watchRequester, height = 32.dp, onLong = onMenu, onClick = onWatch)
+        if (onLive != null) MuiPill(stringResource(R.string.mpb_live), selected = false, modifier = upMod, height = 32.dp, onLong = onMenu, onClick = onLive)
         MuiPill(stringResource(R.string.iptv_rec_stop), selected = false, modifier = upMod, height = 32.dp, onLong = onMenu, onClick = onStop)
     }
 }

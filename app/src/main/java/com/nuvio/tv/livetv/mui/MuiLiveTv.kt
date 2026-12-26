@@ -384,10 +384,11 @@ internal fun MuiLiveTvScreen(
         com.nuvio.tv.livetv.sports.SportsLaunch.clearReturn()
         val recordingId = vm.catchup.value?.recordingId
         val recordingReturn = com.nuvio.tv.livetv.record.RecordingLaunch.takeReturn()
+        val liveId = com.nuvio.tv.livetv.record.RecordingLaunch.takeLive()
         if (recordingReturn != null) {
             // Still full screen, as for Sports above: clearing it first showed the channel list for a moment.
             leaving = true
-            com.nuvio.tv.livetv.record.RecordingsReturn.closed(recordingId, recordingReturn)
+            com.nuvio.tv.livetv.record.RecordingsReturn.closed(recordingId ?: liveId, recordingReturn)
             vm.stopRecordingPlayback()
             onReturnTo(recordingReturn)
             return
@@ -426,9 +427,9 @@ internal fun MuiLiveTvScreen(
             LiveTvFullscreen.pending = false
             com.nuvio.tv.livetv.record.RecordingLaunch.take()?.let { r ->
                 listWasShown = false
-                openArchiveFullScreen()
-                if (!vm.playRecording(r.recordingId, r.fromStart, r.poster)) {
-                    LiveTvNotice.show(appCtx.getString(R.string.iptv_guide_recording_cant_play))
+                if (r.live) full = true else openArchiveFullScreen()
+                if (!(if (r.live) vm.watchRecordingLive(r.recordingId) else vm.playRecording(r.recordingId, r.fromStart, r.poster))) {
+                    LiveTvNotice.show(appCtx.getString(if (r.live) R.string.iptv_sports_channel_gone else R.string.iptv_guide_recording_cant_play))
                     val back = com.nuvio.tv.livetv.record.RecordingLaunch.takeReturn()
                     if (back != null) {
                         leaving = true

@@ -29,6 +29,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -256,6 +257,31 @@ class RecordingStartTest {
         fail("IO work did not complete")
     }
 
+    @Test fun `Live in Recordings opens the recording's channel full screen, once the channels are there`() = runTest {
+        val h = Harness()
+        val other = h.channel.copy(key = "b", name = "Other")
+        every { h.recorder.recordings } returns MutableStateFlow(listOf(h.recording.copy(channelKey = "b")))
+        try {
+            val opened = async { h.viewModel.watchRecordingLive(h.recording.id) }
+            runCurrent()
+            verify(exactly = 0) { h.playback.play(any(), startFullscreen = any()) }
+            h.allChannels.value = listOf(h.channel, other)
+            assertTrue(opened.await())
+            verify(exactly = 1) { h.playback.play(other, startFullscreen = true) }
+        } finally { h.store.clear() }
+    }
+
+    @Test fun `Live says no when the channel or the recording has gone`() = runTest {
+        val h = Harness()
+        every { h.recorder.recordings } returns MutableStateFlow(listOf(h.recording.copy(channelKey = "gone")))
+        h.allChannels.value = listOf(h.channel)
+        try {
+            assertFalse(h.viewModel.watchRecordingLive(h.recording.id))
+            assertFalse(h.viewModel.watchRecordingLive("another"))
+            verify(exactly = 0) { h.playback.play(any(), startFullscreen = any()) }
+        } finally { h.store.clear() }
+    }
+
     private class Harness {
         val store = ViewModelStore()
         val channel = LiveChannel("a", "p", "Playlist", "Channel", null, null, null, "g", "Group", 1, "https://example.invalid/live.ts")
@@ -267,6 +293,7 @@ class RecordingStartTest {
         val repository = mockk<LiveTvRepository>(relaxed = true)
         val settings = MutableStateFlow(LiveTvSettings())
         val programs = MutableStateFlow<Map<String, List<EpgProgram>>>(emptyMap())
+        val allChannels = MutableStateFlow<List<LiveChannel>>(emptyList())
         val viewModel: LiveTvViewModel
 
         init {
@@ -287,7 +314,11 @@ class RecordingStartTest {
             every { repository.epgListsLoading } returns MutableStateFlow(false)
             every { repository.guideGeneration } returns MutableStateFlow(0)
             every { repository.autoMatches } returns MutableStateFlow(emptyMap())
-            val channels = mockk<LiveTvChannelStore> { every { displayChannels } returns MutableStateFlow(emptyList()) }
+            val channels = mockk<LiveTvChannelStore> {
+                every { displayChannels } returns MutableStateFlow(emptyList())
+                every { displayedChannel(any()) } returns null
+                every { allDisplayChannels } returns allChannels
+            }
             val layout = mockk<LayoutPreferenceDataStore> {
                 every { modernSidebarEnabled } returns MutableStateFlow(false)
                 every { modernSidebarBlurEnabled } returns MutableStateFlow(false)

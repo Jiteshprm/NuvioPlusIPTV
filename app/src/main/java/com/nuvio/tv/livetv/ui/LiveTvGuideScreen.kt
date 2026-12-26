@@ -907,10 +907,11 @@ private fun LiveTvGuideScreenBody(
         LiveTvFullscreen.pending = false
         // A recording picked in Recordings or the Calendar.
         com.nuvio.tv.livetv.record.RecordingLaunch.take()?.let { r ->
-            if (!viewModel.playRecording(r.recordingId, r.fromStart, r.poster)) {
+            if (!(if (r.live) viewModel.watchRecordingLive(r.recordingId) else viewModel.playRecording(r.recordingId, r.fromStart, r.poster))) {
                 com.nuvio.tv.livetv.record.LiveTvNotice.show(
                     noticeContext.getString(
-                        if (viewModel.recordingStillStarting(r.recordingId)) com.nuvio.tv.R.string.iptv_guide_recording_still_starting
+                        if (r.live) com.nuvio.tv.R.string.iptv_sports_channel_gone
+                        else if (viewModel.recordingStillStarting(r.recordingId)) com.nuvio.tv.R.string.iptv_guide_recording_still_starting
                         else com.nuvio.tv.R.string.iptv_guide_recording_cant_play
                     )
                 )
