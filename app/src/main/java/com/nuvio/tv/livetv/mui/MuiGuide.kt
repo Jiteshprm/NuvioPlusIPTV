@@ -5,6 +5,7 @@ package com.nuvio.tv.livetv.mui
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.sp
 import com.nuvio.tv.R
+import com.nuvio.tv.livetv.ui.showWhole
 import com.nuvio.tv.livetv.model.ChannelGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -267,6 +268,7 @@ internal fun MuiGuide(
     // Quality badges (Settings › Quality badges): what the channel last played at, else what its name announces.
     val qualityMap = if (settings.showQualityBadges) userNow.channelQuality else emptyMap()
     val favoriteKeys = remember(favoriteList) { favoriteList.toHashSet() }
+    val separators = com.nuvio.tv.livetv.ui.rememberFavoriteSeparators(vm, groupId, channels)
     // Browse by channel name: true while the highlight is on a channel's name (Up / Down move between names).
     var onName by remember { mutableStateOf(false) }
     val nav = remember(day) { GuideNav(focusTime) }
@@ -307,10 +309,12 @@ internal fun MuiGuide(
         // Whole-row scrolling lets LazyColumn prefetch the next row in the direction of
         // travel. Keep indexed jumps for long moves and partially scrolled layouts.
         val delta = target - listState.firstVisibleItemIndex
-        if (kotlin.math.abs(delta) in 1..GUIDE_STEP_ROWS && listState.firstVisibleItemScrollOffset == 0) {
+        if (kotlin.math.abs(delta) in 1..GUIDE_STEP_ROWS && listState.firstVisibleItemScrollOffset == 0 && separators.isEmpty()) {
             listState.scrollBy(delta * visible.first().size.toFloat())
         } else {
             listState.scrollToItem(target)
+            // Rows with a separator above them are taller.
+            if (separators.isNotEmpty()) listState.showWhole(to)
         }
     }
 
@@ -1058,6 +1062,7 @@ internal fun MuiGuide(
             GuideRowScroll {
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                 items(channels, key = { it.key }) { ch ->
+                    com.nuvio.tv.livetv.ui.SeparatorsAbove(separators, ch.key)
                     val list = (overrideOf(ch) ?: programs[ch.key]).orEmpty()
                     val rowSel by remember(ch.key) {
                         androidx.compose.runtime.derivedStateOf(androidx.compose.runtime.structuralEqualityPolicy()) {
@@ -1206,6 +1211,7 @@ internal fun MuiGuide(
                         }
                         }
                     }
+                    if (separators.isNotEmpty() && ch.key == channels.last().key) com.nuvio.tv.livetv.ui.SeparatorsAbove(separators, com.nuvio.tv.livetv.model.FavoriteSeparators.END)
                 }
             }
             }

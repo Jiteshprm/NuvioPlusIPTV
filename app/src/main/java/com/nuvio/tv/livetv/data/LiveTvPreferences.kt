@@ -13,6 +13,8 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.nuvio.tv.R
 import com.nuvio.tv.core.util.withAppLocale
+import com.nuvio.tv.livetv.model.FavoriteSeparator
+import com.nuvio.tv.livetv.model.FavoriteSeparators
 import com.nuvio.tv.livetv.model.ChannelGroup
 import com.nuvio.tv.livetv.model.ChannelPlacement
 import com.nuvio.tv.livetv.model.ChannelSort
@@ -347,6 +349,7 @@ class LiveTvPreferences @Inject internal constructor(
         /** Playlists (their ids) a profile doesn't show; the playlists themselves stay shared. */
         val hiddenPlaylists = stringSetPreferencesKey("hidden_playlists")
         val favorites = stringPreferencesKey("favorites")
+        val favoriteSeparators = stringPreferencesKey("favorite_separators")
         val recent = stringPreferencesKey("recent")
         /** Recently watched channel -> the group it was opened from, as JSON. */
         val recentGroups = stringPreferencesKey("recent_groups")
@@ -388,7 +391,7 @@ class LiveTvPreferences @Inject internal constructor(
     internal val activeProfileReady get() = profileManager.activeProfileReady
 
     private val personalStringKeys: List<Preferences.Key<String>> = listOf(
-        Keys.favorites, Keys.recent, Keys.recentGroups, Keys.lastChannel, Keys.previousChannel, Keys.lastGroup,
+        Keys.favorites, Keys.favoriteSeparators, Keys.recent, Keys.recentGroups, Keys.lastChannel, Keys.previousChannel, Keys.lastGroup,
         Keys.groupOrder, Keys.customGroups, Keys.channelOrder, Keys.channelCopies, Keys.reminders,
         Keys.vodGroupOrder, Keys.vodSorts, Keys.vodPlaylist, Keys.vodTidy, Keys.sportsMine, Keys.homeRows
     )
@@ -537,7 +540,7 @@ class LiveTvPreferences @Inject internal constructor(
 
     /** What "Copy Settings" carries from one profile to another (history and reminders stay). */
     private val copiedStringKeys: List<Preferences.Key<String>> = listOf(
-        Keys.favorites, Keys.groupOrder, Keys.customGroups, Keys.channelOrder, Keys.channelCopies,
+        Keys.favorites, Keys.favoriteSeparators, Keys.groupOrder, Keys.customGroups, Keys.channelOrder, Keys.channelCopies,
         Keys.vodGroupOrder, Keys.vodSorts, Keys.vodPlaylist, Keys.vodTidy, Keys.sportsMine, Keys.homeRows
     )
     private val copiedCalendarKeys: List<Preferences.Key<String>> = listOf(
@@ -1079,6 +1082,7 @@ class LiveTvPreferences @Inject internal constructor(
             hiddenGroups = p[Keys.hiddenGroups] ?: emptySet(),
             hiddenPlaylists = p[Keys.hiddenPlaylists] ?: emptySet(),
             favorites = decodeStringList(p[Keys.favorites]),
+            favoriteSeparators = FavoriteSeparators.decode(p[Keys.favoriteSeparators]),
             recent = decodeStringList(p[Keys.recent]),
             recentGroups = decodeStringMap(p[Keys.recentGroups]),
             lastChannelKey = p[Keys.lastChannel],
@@ -1977,7 +1981,10 @@ class LiveTvPreferences @Inject internal constructor(
                     "favorites", "recent" -> {
                         val list = decodeStringList(raw)
                         val kept = keep(list, ::deadChannel)
-                        if (kept.size != list.size) p[strKey] = encodeStringList(kept)
+                        if (kept.size != list.size) {
+                            p[strKey] = encodeStringList(kept)
+                            if (base == "favorites") separatorsFollow(p, stringPreferencesKey("favorite_separators" + name.removePrefix(base)), list, kept)
+                        }
                     }
                     "group_order" -> {
                         val list = decodeStringList(raw)
@@ -2042,6 +2049,13 @@ class LiveTvPreferences @Inject internal constructor(
             val cur = decodeStringList(p[my(Keys.favorites)])
             // Keep any favorites that weren't in the list (e.g. hidden ones) at the end.
             p[my(Keys.favorites)] = encodeStringList(keys.filter { it in cur } + cur.filter { it !in keys })
+            val listed = keys.toHashSet()
+            val shown = cur.filter { it in listed }
+            val separators = FavoriteSeparators.decode(p[my(Keys.favoriteSeparators)])
+            if (separators.isNotEmpty()) {
+                val placed = FavoriteSeparators.above(separators, cur, shown).flatMap { (key, list) -> list.map { it.copy(before = key) } }
+                p[my(Keys.favoriteSeparators)] = FavoriteSeparators.encode(FavoriteSeparators.follow(placed, shown, keys.filter { it in cur }))
+            }
         }
     }
 
@@ -2167,7 +2181,9 @@ class LiveTvPreferences @Inject internal constructor(
     suspend fun toggleFavorite(key: String) {
         store.edit { p ->
             val cur = decodeStringList(p[my(Keys.favorites)])
-            p[my(Keys.favorites)] = encodeStringList(if (key in cur) cur - key else cur + key)
+            val new = if (key in cur) cur - key else cur + key
+            p[my(Keys.favorites)] = encodeStringList(new)
+            separatorsFollow(p, my(Keys.favoriteSeparators), cur, new)
         }
     }
 
@@ -2181,7 +2197,23 @@ class LiveTvPreferences @Inject internal constructor(
             val inSet = inList.toHashSet()
             val kept = cur.filter { it !in inSet || it in chosen }
             val keptSet = kept.toHashSet()
-            p[my(Keys.favorites)] = encodeStringList(kept + inList.filter { it in chosen && it !in keptSet }.distinct())
+            val new = kept + inList.filter { it in chosen && it !in keptSet }.distinct()
+            p[my(Keys.favorites)] = encodeStringList(new)
+            separatorsFollow(p, my(Keys.favoriteSeparators), cur, new)
+        }
+    }
+
+    /** After a change in Favorites from [old] to [new]: its separators stay with their channels. */
+    private fun separatorsFollow(p: MutablePreferences, key: Preferences.Key<String>, old: List<String>, new: List<String>) {
+        val separators = FavoriteSeparators.decode(p[key])
+        if (separators.isNotEmpty()) p[key] = FavoriteSeparators.encode(FavoriteSeparators.follow(separators, old, new))
+    }
+
+    /** Changes the separators in Favorites; [change] also gets the favorites. Null leaves them as they are. */
+    suspend fun updateFavoriteSeparators(change: (List<FavoriteSeparator>, List<String>) -> List<FavoriteSeparator>?) {
+        store.edit { p ->
+            val new = change(FavoriteSeparators.decode(p[my(Keys.favoriteSeparators)]), decodeStringList(p[my(Keys.favorites)])) ?: return@edit
+            p[my(Keys.favoriteSeparators)] = FavoriteSeparators.encode(new)
         }
     }
 
@@ -2189,7 +2221,8 @@ class LiveTvPreferences @Inject internal constructor(
     suspend fun moveFavorite(key: String, delta: Int): Int {
         var result = -1
         store.edit { p ->
-            val cur = decodeStringList(p[my(Keys.favorites)]).toMutableList()
+            val before = decodeStringList(p[my(Keys.favorites)])
+            val cur = before.toMutableList()
             val idx = cur.indexOf(key)
             if (idx < 0) return@edit
             val target = (idx + delta).coerceIn(0, cur.lastIndex)
@@ -2197,6 +2230,7 @@ class LiveTvPreferences @Inject internal constructor(
             cur.removeAt(idx)
             cur.add(target, key)
             p[my(Keys.favorites)] = encodeStringList(cur)
+            separatorsFollow(p, my(Keys.favoriteSeparators), before, cur)
             result = 1
         }
         return result
@@ -2216,7 +2250,7 @@ class LiveTvPreferences @Inject internal constructor(
     }
 
     suspend fun clearFavorites() {
-        store.edit { it[my(Keys.favorites)] = encodeStringList(emptyList()) }
+        store.edit { it[my(Keys.favorites)] = encodeStringList(emptyList()); it.remove(my(Keys.favoriteSeparators)) }
     }
 
     // ---------- Channels renamed in the playlist ----------
@@ -2293,6 +2327,8 @@ class LiveTvPreferences @Inject internal constructor(
                     in keyLists -> decodeStringList(raw).takeIf { l -> l.any { movedKey(it) } }
                         ?.let { l -> encodeStringList(l.map(::m).distinct()) }
                     in keySingles -> raw.takeIf { movedKey(it) }?.let { m(it) }
+                    "favorite_separators" -> FavoriteSeparators.decode(raw).takeIf { l -> l.any { movedKey(it.before) } }
+                        ?.let { l -> FavoriteSeparators.encode(l.map { it.copy(before = m(it.before)) }) }
                     "custom_groups" -> decodeCustomGroups(raw).takeIf { l -> l.any { g -> g.channelKeys.any { movedKey(it) } } }
                         ?.let { l -> encodeCustomGroups(l.map { g -> g.copy(channelKeys = g.channelKeys.map(::m).distinct()) }) }
                     in keyListMaps -> decodeListMap(raw).takeIf { mp -> mp.values.any { l -> l.any { movedKey(it) } } }

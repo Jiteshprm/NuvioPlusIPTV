@@ -11,6 +11,8 @@ import com.nuvio.tv.livetv.data.archiveCovers
 import com.nuvio.tv.livetv.data.LiveTvPreferences
 import com.nuvio.tv.livetv.data.LiveTvRepository
 import com.nuvio.tv.livetv.data.LiveTvStatus
+import com.nuvio.tv.livetv.model.FavoriteSeparator
+import com.nuvio.tv.livetv.model.FavoriteSeparators
 import com.nuvio.tv.livetv.model.ChannelGroup
 import com.nuvio.tv.livetv.model.ChannelPlacement
 import com.nuvio.tv.livetv.model.ChannelSort
@@ -1534,10 +1536,36 @@ class LiveTvViewModel @Inject constructor(
     fun toggleFavorite(channel: LiveChannel) = viewModelScope.launch { prefs.toggleFavorite(channel.key) }
     fun moveFavorite(channel: LiveChannel, delta: Int) = viewModelScope.launch {
         keepShownOrder(ChannelGroup.FAVORITES)
+        if (passSeparator(channelsInGroup(ChannelGroup.FAVORITES), channel, delta)) return@launch
         when (prefs.moveFavorite(channel.key, delta)) {
             -1 -> com.nuvio.tv.livetv.record.LiveTvNotice.show(string(R.string.iptv_guide_not_in_favorites))
             0 -> com.nuvio.tv.livetv.record.LiveTvNotice.show(string(if (delta < 0) R.string.iptv_guide_already_top_favorites else R.string.iptv_guide_already_bottom_favorites))
         }
+    }
+
+    /** The separators in Favorites are shown: it's in your own order, not sorted by Name or Number. */
+    private fun separatorsShown() = settings.value.channelSort == ChannelSort.PLAYLIST || ChannelGroup.FAVORITES in userState.value.ownOrderLists
+
+    /** Moving [channel] in Favorites past the separator next to it. False when there is none: it changes places with a channel. */
+    fun passSeparator(shown: List<LiveChannel>, channel: LiveChannel, delta: Int): Boolean {
+        val user = userState.value
+        val keys = shown.map { it.key }
+        if (!separatorsShown() || FavoriteSeparators.pass(user.favoriteSeparators, user.favorites, keys, channel.key, delta) == null) return false
+        viewModelScope.launch { prefs.updateFavoriteSeparators { list, favorites -> FavoriteSeparators.pass(list, favorites, keys, channel.key, delta) } }
+        return true
+    }
+
+    /** Adds [separator] to Favorites, or saves its new text and icon. Favorites keeps the order it's shown in from then on. */
+    fun saveSeparator(separator: FavoriteSeparator) = viewModelScope.launch {
+        keepShownOrder(ChannelGroup.FAVORITES)
+        prefs.updateFavoriteSeparators { list, _ ->
+            if (list.none { it.id == separator.id }) list + separator
+            else list.map { if (it.id == separator.id) it.copy(text = separator.text, icon = separator.icon) else it }
+        }
+    }
+
+    fun removeSeparator(id: String) = viewModelScope.launch {
+        prefs.updateFavoriteSeparators { list, _ -> list.filterNot { it.id == id } }
     }
 
     /** A group's channels as the guide shows them (for Pick favorites from the group menu). */
@@ -2749,7 +2777,12 @@ class LiveTvViewModel @Inject constructor(
     /** "Sort by name (A–Z)" on Favorites / your own group: saves that order as the list's own. */
     fun sortListByName(groupId: String) = viewModelScope.launch {
         if (!isOwnList(groupId)) return@launch
-        val keys = ChannelNameSort.sort(channelsInGroup(groupId)).map { it.key }
+        val channels = channelsInGroup(groupId)
+        val user = userState.value
+        // With separators in Favorites, each one's channels are sorted on their own.
+        val separators = if (groupId != ChannelGroup.FAVORITES || !separatorsShown()) emptyMap()
+            else FavoriteSeparators.above(user.favoriteSeparators, user.favorites, channels.map { it.key })
+        val keys = FavoriteSeparators.sortSections(channels, { it.key }, separators) { ChannelNameSort.sort(it) }.map { it.key }
         if (groupId == ChannelGroup.FAVORITES) prefs.setFavoritesOrder(keys) else prefs.setCustomGroupOrder(groupId, keys)
         prefs.markOwnOrder(groupId)
     }

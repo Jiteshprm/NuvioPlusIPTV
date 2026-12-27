@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Headings between the channels in Favorites. -->
+    <string name="fav_separator_add">"Add separator above"</string>
+    <string name="fav_separator_add_hint">"A heading with a picture, only to read"</string>
+    <string name="fav_separator_change">"Change separator: %1$s"</string>
+    <string name="fav_separator_remove">"Remove separator: %1$s"</string>
+    <string name="fav_separator_text">"Separator text"</string>
+    <string name="fav_separator_text_hint">"Such as News, Sports or Movies"</string>
+    <string name="fav_separator_icon">"Separator picture"</string>
+    <string name="fav_separator_icon_none">"No picture"</string>
+    <string name="fav_separator_icon_star">"Favorite"</string>
+    <string name="fav_separator_icon_tv">"TV"</string>
+    <string name="fav_separator_icon_news">"News"</string>
+    <string name="fav_separator_icon_sports">"Sports"</string>
+    <string name="fav_separator_icon_movies">"Movies"</string>
+    <string name="fav_separator_icon_series">"Series"</string>
+    <string name="fav_separator_icon_music">"Music"</string>
+    <string name="fav_separator_icon_kids">"Kids"</string>
+    <string name="fav_separator_icon_documentary">"Documentary"</string>
+    <string name="fav_separator_icon_world">"World"</string>
+    <string name="fav_separator_icon_comedy">"Comedy"</string>
+    <string name="fav_separator_icon_food">"Food"</string>
+    <string name="fav_separator_icon_home">"Home"</string>
+    <string name="fav_separator_icon_shopping">"Shopping"</string>
+    <string name="fav_separator_icon_cars">"Cars"</string>
+    <string name="fav_separator_icon_travel">"Travel"</string>
+    <string name="fav_separator_icon_radio">"Radio"</string>
+    <string name="fav_separator_icon_flag">"Country"</string>
+    <string name="fav_separator_icon_heart">"Heart"</string>
+</resources>

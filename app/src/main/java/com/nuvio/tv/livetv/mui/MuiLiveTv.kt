@@ -1382,6 +1382,7 @@ private fun MuiBrowse(
                         size = 17, color = Mui.Dim, maxLines = 6, modifier = Modifier.padding(24.dp),
                     )
                 }
+                val separators = com.nuvio.tv.livetv.ui.rememberFavoriteSeparators(vm, ui.selectedGroupId, ui.channels)
                 MuiCenterScroll {
                 LazyColumn(
                     Modifier.fillMaxSize().muiRememberFocus(channelReq), state = channelState,
@@ -1389,6 +1390,7 @@ private fun MuiBrowse(
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     itemsIndexed(ui.channels, key = { _, c -> c.key }) { i, ch ->
+                        com.nuvio.tv.livetv.ui.SeparatorsAbove(separators, ch.key, start = 14.dp)
                         val isFirstOrTarget = if (focusRow != null) ch.key == focusRow else ch.key == ui.channels.first().key
                         // Before it has ever played, the quality its own name or category announces (no network).
                         val guessedQuality = if (guessQuality) remember(ch.key, ch.name, ch.group) { com.nuvio.tv.livetv.model.QualityGuess.of(ch.name, ch.group) } else null
@@ -1407,6 +1409,7 @@ private fun MuiBrowse(
                             onOk = { onChannelOk(ch) }, onLong = { onChannelMenu(ch) },
                             onFocus = { focusedIdx = i; onChannelFocus(ch.key); if (wrapKey != null && wrapKey != ch.key) wrapKey = null },
                         )
+                        if (i == ui.channels.lastIndex) com.nuvio.tv.livetv.ui.SeparatorsAbove(separators, com.nuvio.tv.livetv.model.FavoriteSeparators.END, start = 14.dp)
                     }
                 }
                 }

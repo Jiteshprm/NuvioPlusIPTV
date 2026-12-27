@@ -3,6 +3,7 @@
 package com.nuvio.tv.livetv.mui
 
 import androidx.compose.ui.res.stringResource
+import com.nuvio.tv.livetv.ui.of
 import com.nuvio.tv.R
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SortByAlpha
+import androidx.compose.material.icons.filled.Title
 import androidx.compose.material.icons.filled.VerticalAlignBottom
 import androidx.compose.material.icons.filled.VerticalAlignTop
 import androidx.compose.material.icons.filled.Fullscreen
@@ -346,7 +348,7 @@ internal fun MuiTextPrompt(
 
 // ------------------------------------------------------------------ channel options
 
-private enum class ChannelSheet { MENU, RENAME, NUMBER, LOGO, EPG, ARCHIVE, INFO, SCHEDULE, COPY, COPY_SEVERAL, VISIBILITY, FIX_MATCH }
+private enum class ChannelSheet { MENU, RENAME, NUMBER, LOGO, EPG, ARCHIVE, INFO, SCHEDULE, COPY, COPY_SEVERAL, VISIBILITY, FIX_MATCH, SEPARATOR }
 
 /**
  * Channel options (long press OK on a channel, or the Options button): favorite, record, rename,
@@ -374,6 +376,9 @@ internal fun MuiChannelOptions(
     onChooseStream: () -> Unit = {},
 ) {
     var sheet by remember { mutableStateOf(ChannelSheet.MENU) }
+    val separators = com.nuvio.tv.livetv.ui.rememberFavoriteSeparators(vm, groupId, channels)
+    /** The separator being added or changed. */
+    var separator by remember { mutableStateOf<com.nuvio.tv.livetv.model.FavoriteSeparator?>(null) }
     /** The show Fix match is open for. */
     var fixShow by remember { mutableStateOf<com.nuvio.tv.livetv.model.EpgProgram?>(null) }
     val cantReplay = stringResource(R.string.mui_guide_replay_unavailable)
@@ -405,6 +410,8 @@ internal fun MuiChannelOptions(
             var movedFrom by remember { mutableStateOf(-1) }
             LaunchedEffect(movedFrom) { if (movedFrom >= 0) { delay(700); movedFrom = -1 } }
             fun move(delta: Int) {
+                // In Favorites it goes past a separator first.
+                if (groupId == com.nuvio.tv.livetv.model.ChannelGroup.FAVORITES && vm.passSeparator(channels, channel, delta)) return
                 val keys = channels.map { it.key }.toMutableList()
                 val to = index + delta
                 if (to !in keys.indices || movedFrom == index) return
@@ -518,6 +525,15 @@ internal fun MuiChannelOptions(
                     if (canMove) add(MuiItem(stringResource(R.string.mui_move_channel_down), hint = if (index < channels.size - 1) stringResource(R.string.mui7_position_of, index + 1, channels.size) else stringResource(R.string.mui7_already_last), icon = Icons.Filled.ArrowDownward) { move(1) })
                     if (canMove) add(MuiItem(stringResource(R.string.mui_move_to_top), hint = if (index == 0) stringResource(R.string.mui7_already_first) else null, icon = Icons.Filled.VerticalAlignTop) { if (index > 0) moveToEnd(true) })
                     if (canMove) add(MuiItem(stringResource(R.string.mui_move_to_bottom), hint = if (index == channels.size - 1) stringResource(R.string.mui7_already_last) else null, icon = Icons.Filled.VerticalAlignBottom) { if (index < channels.size - 1) moveToEnd(false) })
+                    if (groupId == com.nuvio.tv.livetv.model.ChannelGroup.FAVORITES && index >= 0) {
+                        add(MuiItem(stringResource(R.string.fav_separator_add), hint = stringResource(R.string.fav_separator_add_hint), icon = Icons.Filled.Title) {
+                            separator = com.nuvio.tv.livetv.ui.newSeparator(channel.key); sheet = ChannelSheet.SEPARATOR
+                        })
+                        separators.of(channel, channels).forEach { s ->
+                            add(MuiItem(stringResource(R.string.fav_separator_change, s.text), icon = Icons.Filled.Edit) { separator = s; sheet = ChannelSheet.SEPARATOR })
+                            add(MuiItem(stringResource(R.string.fav_separator_remove, s.text), icon = Icons.Filled.RemoveCircleOutline) { vm.removeSeparator(s.id); onClose() })
+                        }
+                    }
                     if (groupId == com.nuvio.tv.livetv.model.ChannelGroup.FAVORITES || groupId.startsWith(com.nuvio.tv.livetv.model.ChannelGroup.CUSTOM_PREFIX)) {
                         add(MuiItem(stringResource(R.string.iptv_guide_sort_a_z), icon = Icons.Filled.SortByAlpha) { vm.sortListByName(groupId); onClose() })
                     }
@@ -565,6 +581,7 @@ internal fun MuiChannelOptions(
         ChannelSheet.VISIBILITY -> MuiChannelVisibility(vm, onBack = { sheet = ChannelSheet.MENU }, onDone = onClose)
         ChannelSheet.LOGO -> MuiLogoPicker(vm, channel, onBack = { sheet = ChannelSheet.MENU }, onDone = onClose)
         ChannelSheet.EPG -> MuiEpgPicker(vm, channel, channels, onBack = { sheet = ChannelSheet.MENU })
+        ChannelSheet.SEPARATOR -> separator?.let { com.nuvio.tv.livetv.ui.FavoriteSeparatorEditor(vm, it, onBack = { sheet = ChannelSheet.MENU }, onDone = onClose) }
         ChannelSheet.FIX_MATCH -> fixShow?.let { show ->
             com.nuvio.tv.livetv.ui.GuideFixMatch(vm, show, channel, onDone = onClose)
         }

@@ -562,6 +562,8 @@ private fun LiveTvGuideScreenBody(
     var highlightKey by remember { mutableStateOf<String?>(null) }
     val groupsListState = rememberLazyListState()
     var menuTarget by remember { mutableStateOf<MenuTarget?>(null) }
+    // The separator in Favorites being added or changed.
+    var separatorFor by remember { mutableStateOf<com.nuvio.tv.livetv.model.FavoriteSeparator?>(null) }
     /** Fix match open for this show (hold OK on it → Fix match). */
     var fixMatchFor by remember { mutableStateOf<Pair<EpgProgram, LiveChannel>?>(null) }
     var guideGearOpen by remember { mutableStateOf(false) }
@@ -1137,7 +1139,7 @@ private fun LiveTvGuideScreenBody(
             val last = first + (fullyVisible - 1).coerceAtLeast(0)
             when {
                 target < first -> listState.scrollToItem(target)
-                target > last -> listState.scrollToItem((target - fullyVisible + 1).coerceAtLeast(0))
+                target > last -> { listState.scrollToItem((target - fullyVisible + 1).coerceAtLeast(0)); listState.showWhole(target) }
             }
         }
     }
@@ -2058,6 +2060,8 @@ private fun LiveTvGuideScreenBody(
                                     val left = if (pitch > 0f && gridHeightPx > 0) gridHeightPx % pitch else 0f
                                     if (left < 1f || pitch - left < 1f) 0.dp else left.toDp()
                                 }
+                                // While reordering or ticking channels the list is only channels.
+                                val separators = rememberFavoriteSeparators(viewModel, ui.selectedGroupId.takeIf { channels === ui.channels }, channels)
                                 LazyColumn(
                                     state = listState,
                                     modifier = Modifier.fillMaxSize().onSizeChanged {
@@ -2068,6 +2072,7 @@ private fun LiveTvGuideScreenBody(
                                     userScrollEnabled = false
                                 ) {
                                     itemsIndexed(channels, key = { _, c -> c.key }) { index, ch ->
+                                        SeparatorsAbove(separators, ch.key)
                                         // Moving the cursor should invalidate the old and new rows only.
                                         val selectedRow by remember(index) {
                                             derivedStateOf(androidx.compose.runtime.structuralEqualityPolicy()) { index == row }
@@ -2111,6 +2116,7 @@ private fun LiveTvGuideScreenBody(
                                                 ?: scheduledStarts[com.nuvio.tv.livetv.model.ChannelPlacement.baseKeyOf(ch.key)]).orEmpty(),
                                             programAreaWidth = programAreaWidth
                                         ) }
+                                        if (index == channels.lastIndex) SeparatorsAbove(separators, com.nuvio.tv.livetv.model.FavoriteSeparators.END)
                                     }
                                 }
                                 // "Now" line across the program area (can be hidden in settings).
@@ -2517,7 +2523,9 @@ private fun LiveTvGuideScreenBody(
                 onPick = { stationPicker = null; playChannel(it, station) },
             )
         }
+        separatorFor?.let { s -> FavoriteSeparatorEditor(viewModel, s, onBack = { separatorFor = null }, onDone = { separatorFor = null }) }
         menuTarget?.let { target ->
+            val menuSeparators = rememberFavoriteSeparators(viewModel, ui.selectedGroupId, ui.channels).of(target.channel, ui.channels)
             // Resolved here for the click handlers below (stringResource can't run inside them).
             val removedRecentText = androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.iptv_guide_removed_recent)
             val renameChannelText = androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.livetv_backups_rename_channel)
@@ -2571,6 +2579,9 @@ private fun LiveTvGuideScreenBody(
                     row = (row + d).coerceIn(0, (channels.size - 1).coerceAtLeast(0))
                 },
                 onRemoveFromGroup = { gid -> viewModel.removeFromGroup(gid, target.channel); menuTarget = null },
+                separators = menuSeparators,
+                onSeparator = { s -> menuTarget = null; separatorFor = s ?: newSeparator(target.channel.key) },
+                onRemoveSeparator = { s -> viewModel.removeSeparator(s.id); menuTarget = null },
                 onRename = {
                     menuTarget = null
                     textPrompt = TextPrompt(
@@ -4448,6 +4459,11 @@ private fun ChannelContextMenu(
     englishEvent: Boolean,
     isFavorite: Boolean,
     inFavoritesGroup: Boolean,
+    /** Favorites: the separators above this channel (and below it, for the last one). */
+    separators: List<com.nuvio.tv.livetv.model.FavoriteSeparator> = emptyList(),
+    /** Change one, or (null) add one above this channel. */
+    onSeparator: (com.nuvio.tv.livetv.model.FavoriteSeparator?) -> Unit = {},
+    onRemoveSeparator: (com.nuvio.tv.livetv.model.FavoriteSeparator) -> Unit = {},
     inRecentGroup: Boolean = false,
     onRemoveRecent: () -> Unit = {},
     now: Long,
@@ -4558,6 +4574,11 @@ private fun ChannelContextMenu(
             if (isFavorite && inFavoritesGroup) {
                 item { MenuItem(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.iptv_guide_move_up_favorites), onClick = { onMoveFavorite(-1) }) }
                 item { MenuItem(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.iptv_guide_move_down_favorites), onClick = { onMoveFavorite(1) }) }
+                item { MenuItem(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.fav_separator_add), onClick = { onSeparator(null) }) }
+                separators.forEach { s ->
+                    item { MenuItem(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.fav_separator_change, s.text), onClick = { onSeparator(s) }) }
+                    item { MenuItem(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.fav_separator_remove, s.text), onClick = { onRemoveSeparator(s) }) }
+                }
             }
             if (customGroupId != null) {
                 item { MenuItem(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.iptv_guide_move_up_group), onClick = { onMoveInGroup(customGroupId, -1) }) }

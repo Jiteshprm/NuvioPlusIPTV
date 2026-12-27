@@ -9,6 +9,7 @@ uses the box instead and leaves this file alone.
 -->
 
 ## Live TV
+- New: separators in Favorites, headings with a picture and a text that say which channels come next. In Favorites, hold OK on a channel and choose Add separator above. It shows above that channel in the Channels tab, the guide and full screen's channel list; the highlight goes past it, and the number of favorites doesn't change. Move a channel up or down past one, change and remove one, and take the first channel under it out of Favorites: the separator should stay above the next.
 - New: Settings, Live TV, Playback, "Channel List Stays For", 15 seconds as before unless changed. In full screen, press Left and then nothing: the channel list, a channel's shows and their details should stay that long, or until you close them. A button press starts the wait again.
 - Menu on a group opens that group's options (it opened the last channel's), in the Guide and the Channels tab, also on a playlist heading. After moving the group and closing its options the highlight is still on it; after hiding it, on the group that took its place.
 - Record a channel on each of two providers for a few minutes, then switch back and forth between them: each opens a few seconds behind live, not at the start of its recording. Also in Multiview, and with Live after rewinding. Playing the recording from Recordings still starts at its beginning.

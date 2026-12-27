@@ -894,6 +894,8 @@ data class LiveUserState(
     val hiddenChannels: Set<String> = emptySet(),
     val hiddenGroups: Set<String> = emptySet(),
     val favorites: List<String> = emptyList(),
+    /** Headings between them. */
+    val favoriteSeparators: List<FavoriteSeparator> = emptyList(),
     val recent: List<String> = emptyList(),
     /** Recently watched channel key -> the group it was last opened from (your own group, Favorites…). */
     val recentGroups: Map<String, String> = emptyMap(),

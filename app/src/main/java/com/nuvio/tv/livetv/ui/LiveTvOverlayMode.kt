@@ -156,6 +156,7 @@ private fun OverlayModeContent(
     }
         ?: ui.rowKey(playback.channelKey)
     val channels = ui.channels
+    val separators = rememberFavoriteSeparators(viewModel, ui.selectedGroupId, channels)
     val groups = remember(ui.groups) { ui.groups.filter { it.id != ChannelGroup.SEARCH } }
 
     var level by remember { mutableStateOf(OverlayLevel.CHANNELS) }
@@ -575,11 +576,11 @@ private fun OverlayModeContent(
                     OverlayLevel.GROUPS -> {
                         GroupsPanel(groups, groupRows, groupIndex, headingAt, settings.showGroupCounts, playlistNames, collapsed)
                         ModernChannelsPanel(playlistTitle, groupTitle, channels, chIndex, focused = false, playingRow, programs, now,
-                            user.favorites, recordingKeys, settings.showChannelNumbers, settings.showChannelLogos, use24h)
+                            user.favorites, recordingKeys, settings.showChannelNumbers, settings.showChannelLogos, use24h, separators)
                     }
                     OverlayLevel.CHANNELS, OverlayLevel.ACTIONS -> {
                         ModernChannelsPanel(playlistTitle, groupTitle, channels, chIndex, focused = level == OverlayLevel.CHANNELS, playingRow, programs, now,
-                            user.favorites, recordingKeys, settings.showChannelNumbers, settings.showChannelLogos, use24h)
+                            user.favorites, recordingKeys, settings.showChannelNumbers, settings.showChannelLogos, use24h, separators)
                         if (level == OverlayLevel.ACTIONS || settings.overlayShowDetails) actionChannel?.let { ch ->
                             val listed = programs[ch.key].orEmpty()
                             ModernDetailsCard(
@@ -612,11 +613,11 @@ private fun OverlayModeContent(
                     OverlayLevel.GROUPS -> {
                         GroupsPanel(groups, groupRows, groupIndex, headingAt, settings.showGroupCounts, playlistNames, collapsed)
                         ChannelsPanel(ui.groups.firstOrNull { it.id == ui.selectedGroupId }?.title ?: androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.iptv_settings_channels),
-                            channels, chIndex, focused = false, playingRow, programs, now, user.favorites, settings.showChannelNumbers, settings.showChannelLogos)
+                            channels, chIndex, focused = false, playingRow, programs, now, user.favorites, settings.showChannelNumbers, settings.showChannelLogos, separators)
                     }
                     OverlayLevel.CHANNELS, OverlayLevel.ACTIONS -> {
                         ChannelsPanel(ui.groups.firstOrNull { it.id == ui.selectedGroupId }?.title ?: androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.iptv_settings_channels),
-                            channels, chIndex, focused = true, playingRow, programs, now, user.favorites, settings.showChannelNumbers, settings.showChannelLogos)
+                            channels, chIndex, focused = true, playingRow, programs, now, user.favorites, settings.showChannelNumbers, settings.showChannelLogos, separators)
                         if (settings.overlayShowDetails) settledChannel?.let { SchedulePreview(it, programs[it.key].orEmpty(), now, use24h) }
                     }
                     OverlayLevel.SCHEDULE, OverlayLevel.DATES, OverlayLevel.SHOW -> scheduleChannel?.let { ch ->
@@ -921,8 +922,11 @@ internal fun keepVisible(state: LazyListState, index: Int, instant: Boolean = fa
             index == first && first == 0 -> Unit
             index == last && last == lastItem -> Unit
             index > last + rows || index < first - rows -> state.scrollToItem((index - 3).coerceAtLeast(0))
-            index >= last -> (index - rows + 2).coerceIn(0, maxOf(0, lastItem - rows + 1)).let {
-                if (quick) state.scrollToItem(it) else state.animateScrollToItem(it)
+            index >= last -> {
+                (index - rows + 2).coerceIn(0, maxOf(0, lastItem - rows + 1)).let {
+                    if (quick) state.scrollToItem(it) else state.animateScrollToItem(it)
+                }
+                state.showWhole(index)
             }
             else -> (index - 1).coerceAtLeast(0).let {
                 if (quick) state.scrollToItem(it) else state.animateScrollToItem(it)
@@ -954,7 +958,8 @@ private fun ChannelsPanel(
     now: Long,
     favorites: List<String>,
     showNumbers: Boolean,
-    showLogos: Boolean
+    showLogos: Boolean,
+    separators: Map<String, List<com.nuvio.tv.livetv.model.FavoriteSeparator>> = emptyMap(),
 ) {
     val state = rememberLazyListState(initialFirstVisibleItemIndex = (index - 3).coerceAtLeast(0))
     keepVisible(state, index)
@@ -970,6 +975,7 @@ private fun ChannelsPanel(
         PanelHeader { LiveText(title, size = osp(17f), weight = FontWeight.SemiBold) }
         LazyColumn(state = state, modifier = Modifier.fillMaxSize()) {
             itemsIndexed(channels, key = { _, c -> c.key }) { i, ch ->
+                SeparatorsAbove(separators, ch.key, height = orow(44f), icon = odp(22f), slot = 32.dp, text = osp(15f), start = 16.dp)
                 val p = programs[ch.key]?.firstOrNull { now >= it.startMs && now < it.stopMs }
                 val isFocused = i == index
                 val colors = liveCellColors(focused = isFocused && focused, idle = if (isFocused) Color.White.copy(alpha = 0.08f) else Color.Transparent)
@@ -1028,6 +1034,7 @@ private fun ChannelsPanel(
                         Icon(Icons.Default.PlayArrow, contentDescription = androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.sources_playing), tint = accent, modifier = Modifier.size(odp(20f)))
                     }
                 }
+                if (i == channels.lastIndex) SeparatorsAbove(separators, com.nuvio.tv.livetv.model.FavoriteSeparators.END, height = orow(44f), icon = odp(22f), slot = 32.dp, text = osp(15f), start = 16.dp)
             }
         }
     }
@@ -1333,6 +1340,7 @@ private fun ModernChannelsPanel(
     showNumbers: Boolean,
     showLogos: Boolean,
     use24h: Boolean,
+    separators: Map<String, List<com.nuvio.tv.livetv.model.FavoriteSeparator>> = emptyMap(),
 ) {
     val mui = com.nuvio.tv.livetv.mui.Mui
     val state = rememberLazyListState(initialFirstVisibleItemIndex = (index - 3).coerceAtLeast(0))
@@ -1356,6 +1364,7 @@ private fun ModernChannelsPanel(
         }
         LazyColumn(state = state, modifier = Modifier.weight(1f).fillMaxWidth()) {
             itemsIndexed(channels, key = { _, c -> c.key }) { i, ch ->
+                SeparatorsAbove(separators, ch.key, height = orow(44f), icon = odp(22f), slot = 36.dp, text = osp(15f))
                 val p = programs[ch.key]?.firstOrNull { now >= it.startMs && now < it.stopMs }
                 val isFocused = i == index
                 val playing = ch.key == playingKey
@@ -1409,6 +1418,7 @@ private fun ModernChannelsPanel(
                         }
                     }
                 }
+                if (i == channels.lastIndex) SeparatorsAbove(separators, com.nuvio.tv.livetv.model.FavoriteSeparators.END, height = orow(44f), icon = odp(22f), slot = 36.dp, text = osp(15f))
             }
         }
         Spacer(Modifier.height(8.dp))
