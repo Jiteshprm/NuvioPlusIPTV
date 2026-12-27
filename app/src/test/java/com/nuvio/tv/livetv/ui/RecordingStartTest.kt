@@ -492,6 +492,64 @@ class RecordingStartTest {
         } finally { h.store.clear(); connections.resetForTests() }
     }
 
+    // ---- Recording has priority
+
+    @Test fun `recording another channel takes the last connection, only when recording has priority`() = runTest {
+        for (priority in listOf(true, false)) {
+            val h = watching(1)
+            connections.recordingFirst = priority
+            com.nuvio.tv.livetv.record.RecordingPriority.stopPlayer = { h.playback.stop() }
+            val other = h.channel.copy(key = "b", name = "Other")
+            try {
+                h.viewModel.startRecording(other, null, h.messages::add)
+                until { h.messages.size == 2 }
+                verify(exactly = if (priority) 1 else 0) { h.playback.stop() }
+                verify(exactly = 1) { h.recorder.start(channel = other, url = any(), title = any(), episode = any(), description = any(), programStartMs = any(), programStopMs = any(),
+                    stopAtMs = any(), startDelayMs = if (priority) 1_500L else 0L, preparedStorage = h.storage) }
+            } finally { com.nuvio.tv.livetv.record.RecordingPriority.stopPlayer = null; h.store.clear(); connections.resetForTests() }
+        }
+    }
+
+    @Test fun `interrupted, it goes over to the recording, or back to what was on`() = runTest {
+        val h = watching(1)
+        val state = MutableStateFlow(LivePlaybackState(channelKey = "a"))
+        every { h.playback.state } returns state
+        val other = h.channel.copy(key = "b", name = "Other")
+        try {
+            val was = h.viewModel.onInterrupted()!!
+            was.bringBack()
+            verify(exactly = 0) { h.playback.play(any(), startFullscreen = any()) }
+            state.value = LivePlaybackState()
+            was.watch(other)
+            verify(exactly = 1) { h.playback.play(other, startFullscreen = false) }
+            was.bringBack()
+            verify(exactly = 1) { h.playback.play(h.channel, startFullscreen = false) }
+            // Something else was opened meanwhile, or Live TV was left: nothing starts.
+            state.value = LivePlaybackState(channelKey = "c")
+            was.watch(other)
+            state.value = LivePlaybackState()
+            every { h.playback.onScreen } returns false
+            was.watch(other)
+            verify(exactly = 1) { h.playback.play(other, startFullscreen = false) }
+        } finally { h.store.clear(); connections.resetForTests() }
+    }
+
+    @Test fun `interrupted by a download in full screen, it shows how far that is and plays it`() = runTest {
+        val h = watching(1)
+        every { h.playback.state } returns MutableStateFlow(LivePlaybackState())
+        LiveTvFullscreen.active.value = true
+        try {
+            val was = h.viewModel.onInterrupted()!!
+            val running = saving(com.nuvio.tv.livetv.record.RecordingStatus.RECORDING)
+            h.recordings.value = listOf(running)
+            was.follow(com.nuvio.tv.livetv.record.CatchupDownload("Drama", "Channel", "a", past.startMs, "Playlist"))
+            runCurrent()
+            assertEquals(com.nuvio.tv.livetv.record.CatchupDownload.State.Running(running), h.viewModel.catchupDownload.value?.state)
+            h.recordings.value = listOf(saving(com.nuvio.tv.livetv.record.RecordingStatus.DONE)); runCurrent()
+            assertEquals(com.nuvio.tv.livetv.record.CatchupDownload.State.Saved("rec9", null), h.viewModel.catchupDownload.value?.state)
+        } finally { LiveTvFullscreen.active.value = false; h.store.clear(); connections.resetForTests() }
+    }
+
     private class Harness {
         val store = ViewModelStore()
         val channel = LiveChannel("a", "p", "Playlist", "Channel", null, null, null, "g", "Group", 1, "https://example.invalid/live.ts")
@@ -540,6 +598,7 @@ class RecordingStartTest {
             every { scheduler.series } returns MutableStateFlow(emptyList())
             every { playback.state } returns MutableStateFlow(LivePlaybackState(channelKey = channel.key))
             every { playback.sleepAtMs } returns MutableStateFlow(null)
+            every { playback.onScreen } returns true
             every { playback.playingChannel } returns channel
             every { playback.liveUrlFor(channel) } returns channel.url
             val recordingContext = mockk<android.content.Context>(relaxed = true)

@@ -828,6 +828,8 @@ data class LiveTvSettings(
      * provider's limit is reached. Off by default: off, nothing is refused (as before).
      */
     val limitProviderConnections: Boolean = false,
+    /** With [limitProviderConnections] on: a recording takes the last connection from what's playing. Off: it fails. */
+    val recordingPriority: Boolean = false,
     /** How many of the recordings running now Recordings shows at its top (0: all of them); a line counts the rest. */
     val activeRecordingsShown: Int = 2,
     /** Turn closed captions on automatically when a channel has them. */

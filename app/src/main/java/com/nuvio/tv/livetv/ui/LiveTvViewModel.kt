@@ -565,6 +565,42 @@ class LiveTvViewModel @Inject constructor(
         }
     }
 
+    /** A recording takes the connection of what's playing here (Recording has priority). */
+    override fun onInterrupted(): com.nuvio.tv.livetv.record.RecordingPriority.Interrupted? {
+        if (playback.playingChannel == null) return null
+        val back = whatIsPlaying(LiveTvFullscreen.active.value)
+        _catchup.value = null
+        // Something else was opened meanwhile, or Live TV was left: nothing starts by itself.
+        fun stillStopped() = playback.state.value.channelKey == null && playback.onScreen && viewModelScope.coroutineContext.job.isActive
+        return object : com.nuvio.tv.livetv.record.RecordingPriority.Interrupted {
+            override fun bringBack() { if (stillStopped()) back() }
+            override fun watch(channel: LiveChannel) {
+                if (stillStopped()) preview(channel, startFullscreen = LiveTvFullscreen.active.value)
+            }
+            override fun follow(download: com.nuvio.tv.livetv.record.CatchupDownload) {
+                if (!stillStopped()) return
+                if (LiveTvFullscreen.active.value) { beforeDownload = back; followDownload(download) }
+                // On the small picture there's no room for it: what was on comes back when it's done.
+                else viewModelScope.launch {
+                    recorder.recordings.first { list -> list.none { it.fromCatchup && it.isRecording && it.channelKey == download.channelKey && it.programStartMs == download.startMs } }
+                    delay(CONNECTION_CLOSE_MS)
+                    bringBack()
+                }
+            }
+        }
+    }
+
+    /** Plays what's on now again (a replay from where it is), for when something else had to have its connection. */
+    private fun whatIsPlaying(full: Boolean): () -> Unit {
+        val replay = _catchup.value?.takeIf { it.recordingId == null }
+        val replayAt = catchupPositionMs() ?: 0L
+        val live = playback.playingChannel
+        return {
+            if (replay != null) playCatchup(replay.channel, replay.program, replayAt)
+            else if (live != null) preview(live, startFullscreen = full)
+        }
+    }
+
     init {
         // Gone to another group: Recently Watched shows its real order next time.
         viewModelScope.launch {
@@ -2382,25 +2418,27 @@ class LiveTvViewModel @Inject constructor(
             com.nuvio.tv.livetv.record.LiveTvNotice.show(connections.message(recorder.appContext, denied))
             return false
         }
-        val replay = _catchup.value?.takeIf { it.recordingId == null }
-        val replayAt = catchupPositionMs() ?: 0L
-        val live = playback.playingChannel
-        beforeDownload = {
-            if (replay != null) playCatchup(replay.channel, replay.program, replayAt)
-            else if (live != null) preview(live, startFullscreen = true)
-        }
+        beforeDownload = whatIsPlaying(full = true)
         val download = com.nuvio.tv.livetv.record.CatchupDownload(
             title = times?.title ?: titleMarks(program.title).title, channelName = channel.name, channelKey = ChannelPlacement.baseKeyOf(channel.key),
             startMs = listed.startMs, providerName = denied.providerName, before = recorder.recordings.value.mapTo(HashSet()) { it.id },
         )
-        _catchupDownload.value = download
         _catchup.value = null
         playback.stop()
-        catchupDownloadJob?.cancel()
-        catchupDownloadJob = viewModelScope.launch {
+        followDownload(download) {
             // Accounts with one connection can refuse a new one while the old is still closing.
             delay(CONNECTION_CLOSE_MS)
             scheduler.add(channel, program, times = times)
+        }
+        return true
+    }
+
+    /** Shows [download] in full screen until it's saved or fails. [start]: what sets it going, if it isn't yet. */
+    private fun followDownload(download: com.nuvio.tv.livetv.record.CatchupDownload, start: suspend () -> Unit = {}) {
+        _catchupDownload.value = download
+        catchupDownloadJob?.cancel()
+        catchupDownloadJob = viewModelScope.launch {
+            start()
             kotlinx.coroutines.flow.combine(scheduler.schedules, recorder.recordings) { s, r -> download.stateIn(s, r, System.currentTimeMillis()) }
                 .distinctUntilChanged().collectLatest { state ->
                     // In neither list for a moment as it starts; a failed try is set again for later just after.
@@ -2408,7 +2446,6 @@ class LiveTvViewModel @Inject constructor(
                     _catchupDownload.value = download.copy(state = state ?: com.nuvio.tv.livetv.record.CatchupDownload.State.Failed(null, null))
                 }
         }
-        return true
     }
 
     /** The download carries on by itself (Recordings shows it); nothing plays when it's done. */
@@ -2610,18 +2647,22 @@ class LiveTvViewModel @Inject constructor(
                     ) { recorder.activeFor(channel.key) != null } else null
                     val handOver = watching && shared == null && playback.playingChannel?.key == channel.key
                     if (handOver) { playback.handOverForRecording(); handedOver = true }
+                    // Watching something else on this provider's last connection: that gives way, if recording has priority.
+                    val room = if (watching) null else com.nuvio.tv.livetv.record.RecordingPriority.makeRoom(channel)
                     val rec = try { withContext(Dispatchers.IO) {
                         recorder.start(
                             channel = channel, url = url, title = title,
                             episode = full?.episode, description = full?.description,
                             programStartMs = show?.startMs ?: 0L, programStopMs = show?.stopMs ?: 0L,
-                            stopAtMs = stopAt, startDelayMs = if (handOver) 1_500L else 0L,
+                            stopAtMs = stopAt, startDelayMs = if (handOver) 1_500L else room?.delayMs ?: 0L,
                             preparedStorage = storage, live = shared,
                         )
                     } } catch (failure: Throwable) {
                         shared?.handBack()
+                        room?.giveBack()
                         throw failure
                     }
+                    room?.recording(recorder.appContext, recorder, rec)
                     if (request.isActive && handedOver && playback.playingChannel?.key == channel.key && playback.state.value.catchupTitle == null) {
                         if (rec.isRecording) playback.playFromRecording(recorder.playlistFile(rec))
                         else playback.resumeAfterRecordingFailure()

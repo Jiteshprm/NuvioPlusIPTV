@@ -52,6 +52,8 @@ class LiveTvPlayerHooks @Inject constructor(
     interface Owner {
         fun onLiveFailure(channelKey: String, canTry: (LiveChannel) -> Boolean): Boolean
         fun onCatchupStalled(): Boolean
+        /** A recording is about to stop what's playing here: how to play it again, or go on to the recording. */
+        fun onInterrupted(): com.nuvio.tv.livetv.record.RecordingPriority.Interrupted?
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -143,6 +145,8 @@ class LiveTvPlayerHooks @Inject constructor(
         watchLiveWebhooks()
         watchFullscreenActivity()
         playback.onLiveFailure = { key, canTry -> newestOwner()?.onLiveFailure(key, canTry) ?: false }
+        com.nuvio.tv.livetv.record.RecordingPriority.interrupt = { newestOwner()?.onInterrupted() }
+        com.nuvio.tv.livetv.record.RecordingPriority.stopPlayer = { playback.handOverForRecording(); playback.stop() }
         playback.dispatcharrSources = { dispatcharrIds.value }
         playback.onCatchupStalled = { newestOwner()?.onCatchupStalled() ?: false }
         // The audio track picked on each channel, remembered and used every time it plays.

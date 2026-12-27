@@ -290,6 +290,7 @@ class LiveTvPreferences @Inject internal constructor(
         val timeshiftMinutes = intPreferencesKey("timeshift_minutes")
         val rewindAlways = booleanPreferencesKey("rewind_always")
         val limitProviderConnections = booleanPreferencesKey("limit_provider_connections")
+        val recordingPriority = booleanPreferencesKey("recording_priority")
         val activeRecordingsShown = intPreferencesKey("active_recordings_shown")
         val recordingsDescending = booleanPreferencesKey("recordings_descending")
         val recordShareConnection = booleanPreferencesKey("record_share_connection")
@@ -982,6 +983,7 @@ class LiveTvPreferences @Inject internal constructor(
             timeshiftMinutes = p[Keys.timeshiftMinutes] ?: d.timeshiftMinutes,
             rewindAlways = p[Keys.rewindAlways] ?: d.rewindAlways,
             limitProviderConnections = p[Keys.limitProviderConnections] ?: d.limitProviderConnections,
+            recordingPriority = p[Keys.recordingPriority] ?: d.recordingPriority,
             activeRecordingsShown = p[Keys.activeRecordingsShown]?.coerceAtLeast(0) ?: d.activeRecordingsShown,
             recordingsDescending = p[Keys.recordingsDescending] ?: d.recordingsDescending,
             recordShareConnection = p[Keys.recordShareConnection] ?: d.recordShareConnection,
@@ -1446,6 +1448,7 @@ class LiveTvPreferences @Inject internal constructor(
         p[Keys.timeshiftMinutes] = s.timeshiftMinutes
         p[Keys.rewindAlways] = s.rewindAlways
         p[Keys.limitProviderConnections] = s.limitProviderConnections
+        p[Keys.recordingPriority] = s.recordingPriority
         p[Keys.activeRecordingsShown] = s.activeRecordingsShown
         p[Keys.recordingsDescending] = s.recordingsDescending
         p[Keys.recordShareConnection] = s.recordShareConnection

@@ -78,6 +78,12 @@ class ConnectionSettingsPreferencesTest {
         assertTrue(preferences.currentSettings().recordShareConnection)
     }
 
+    @Test fun `recording priority starts off, and is kept once turned on`() = runTest {
+        assertFalse(preferences.currentSettings().recordingPriority)
+        preferences.updateSettings { it.copy(recordingPriority = true) }
+        assertTrue(preferences.currentSettings().recordingPriority)
+    }
+
     @Test fun `the recordings order is ascending until changed, and is kept`() = runTest {
         assertFalse(preferences.currentSettings().recordingsDescending)
         preferences.updateSettings { it.copy(recordingsDescending = true) }

@@ -617,10 +617,12 @@ class LiveTvRecordingScheduler @Inject constructor(
             if (recorder.activeFor(channel.key) == null) {
                 scope.launch {
                     val full = s.withGuideDetails()
+                    val room = RecordingPriority.makeRoom(channel)
                     runCatching {
                         recorder.start(channel, channel.url, title, full.episode, full.description,
                             program.startMs, program.stopMs, program.stopMs + padPost,
-                            onFinished = { seriesId?.let { keepOnlyNewest(it) } }, seriesId = seriesId)
+                            onFinished = { seriesId?.let { keepOnlyNewest(it) } }, seriesId = seriesId, startDelayMs = room?.delayMs ?: 0L)
+                            .also { room?.recording(context, recorder, it) }
                     }.onFailure { LiveTvNotice.show(context.getString(R.string.iptv_rec_couldnt_start_recording, title, it.message ?: context.getString(R.string.iptv_rec_start_failure_storage))) }
                 }
             }
@@ -1122,8 +1124,10 @@ class LiveTvRecordingScheduler @Inject constructor(
                 }
                 val channel = freshChannel(s.channel)
                 if (!matchKeyword) markSeen(s)
+                val room = RecordingPriority.makeRoom(channel) { recorder.activeFor(channel.key) != null }
                 val recording = recorder.start(channel, channel.url, s.title, s.episode, s.description, s.listedStartMs, s.stopMs, s.stopMs + s.post,
-                    onFinished = { rec -> s.seriesId?.let { keepOnlyNewest(it) } }, seriesId = s.seriesId)
+                    onFinished = { rec -> s.seriesId?.let { keepOnlyNewest(it) } }, seriesId = s.seriesId, startDelayMs = room?.delayMs ?: 0L)
+                room?.recording(context, recorder, recording)
                 if (matchKeyword && recording.isRecording && recording.channelKey == channel.key && recording.programStartMs != s.listedStartMs) {
                     // The recorder kept the channel's earlier airing, which may still have padding
                     // left. Retry this airing when that recording ends, while it can still be recorded.
@@ -1202,6 +1206,8 @@ class LiveTvRecordingScheduler @Inject constructor(
                 if (!remove(s, requirePresent = matchKeyword)) return@withLock null
                 if (!matchKeyword) markSeen(s)
                 if (_repeats.value.any { it.id == s.seriesId }) scope.launch { expandRepeats() }
+                val before = recorder.recordings.value.mapTo(HashSet()) { it.id }
+                val room = RecordingPriority.makeRoom(channel)
                 recorder.start(
                 channel, url, s.title, s.episode, s.description, s.listedStartMs, s.stopMs,
                 stopAtMs = now + (s.stopMs - s.startMs) * 3 + 30 * 60_000L,
@@ -1257,7 +1263,11 @@ class LiveTvRecordingScheduler @Inject constructor(
                 },
                 expectedSec = if (stalkerArchive != null) (s.stopMs - s.startMs) / 1000.0 else (s.stopMs + s.post - (s.startMs - s.pre)) / 1000.0,
                 stalkerStream = stalkerArchive,
-            )
+                startDelayMs = room?.delayMs ?: 0L,
+            ).also { rec ->
+                room?.saving(CatchupDownload(s.title, channel.name, s.channel.key, s.listedStartMs, playlist?.name ?: channel.sourceName, before,
+                    if (rec.isRecording) CatchupDownload.State.Running(rec) else CatchupDownload.State.Waiting))
+            }
             }
             if (started == null) {
                 // Another download from this provider first: check again in a minute (not a try used up).

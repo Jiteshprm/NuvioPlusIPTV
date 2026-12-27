@@ -53,13 +53,16 @@ object ProviderConnections {
     @Volatile var enforce: Boolean = false
         set(value) { if (field != value) { field = value; _version.value++ } }
 
+    /** Settings: a recording may take the last connection from what's playing (only while [enforce] is on). */
+    @Volatile var recordingFirst: Boolean = false
+
     /** Keeps the playlists and their limits up to date (once per process; later calls do nothing). */
     fun follow(prefs: LiveTvPreferences, scope: CoroutineScope) {
         if (!following.compareAndSet(false, true)) return
         scope.launch {
             combine(prefs.playlists, prefs.playlistAccounts) { p, a -> p to a }.collect { (p, a) -> configure(p, a) }
         }
-        scope.launch { prefs.settings.collect { enforce = it.limitProviderConnections } }
+        scope.launch { prefs.settings.collect { enforce = it.limitProviderConnections; recordingFirst = it.recordingPriority } }
     }
 
     /** Works out which playlists share an account, and each account's limit. */
@@ -119,6 +122,16 @@ object ProviderConnections {
     }
 
     /**
+     * True when a recording has priority and the only thing keeping one on [sourceId] from starting is what's
+     * playing: with the player's connection let go, there's one free.
+     */
+    @Synchronized
+    fun playerInTheWay(sourceId: String?): Boolean {
+        val next = recordingToken("next")
+        return recordingFirst && check(next, sourceId) != null && check(next, sourceId, without = PLAYER) == null
+    }
+
+    /**
      * Holds a connection for [token] on [sourceId], or says why not (and holds nothing new: what
      * [token] held before is kept). A null [sourceId] (a local file, nothing from a provider)
      * just lets go.
@@ -164,6 +177,7 @@ object ProviderConnections {
         limits = emptyMap()
         names = emptyMap()
         enforce = false
+        recordingFirst = false
         _version.value++
     }
 

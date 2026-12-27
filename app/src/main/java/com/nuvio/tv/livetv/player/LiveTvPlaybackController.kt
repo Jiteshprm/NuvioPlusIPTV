@@ -1236,6 +1236,8 @@ class LiveTvPlaybackController @Inject constructor(
     /** Profile and channel offered by the Guide for the next trip to Modern Home. */
     internal var guidePreview: Pair<Int, String>? = null
     private var attachCount = 0
+    /** A screen is showing this player; without one, anything started would only be heard. */
+    val onScreen: Boolean get() = attachCount > 0
     private var releaseJob: Job? = null
     private var reconnectJob: Job? = null
     var autoReconnect: Boolean = true

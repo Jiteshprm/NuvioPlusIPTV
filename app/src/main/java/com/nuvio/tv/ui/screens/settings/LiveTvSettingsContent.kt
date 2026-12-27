@@ -1878,6 +1878,14 @@ internal fun LiveTvSettingsContent(
                         { update { it.copy(limitProviderConnections = !it.limitProviderConnections) } },
                         expandSubtitleOnFocus = true
                     )
+                    SettingsToggleRow(
+                        context.getString(R.string.iptv_settings_recording_priority),
+                        context.getString(R.string.iptv_settings_recording_priority_desc),
+                        s.recordingPriority && s.limitProviderConnections,
+                        { update { it.copy(recordingPriority = !it.recordingPriority) } },
+                        enabled = s.limitProviderConnections,
+                        expandSubtitleOnFocus = true
+                    )
                     SettingsActionRow(
                         title = context.getString(R.string.iptv_settings_active_recordings_shown),
                         subtitle = context.getString(R.string.iptv_settings_active_recordings_shown_desc),
