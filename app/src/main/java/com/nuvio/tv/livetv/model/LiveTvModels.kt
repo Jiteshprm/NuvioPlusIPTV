@@ -559,6 +559,8 @@ data class LiveTvSettings(
     val openGroup: OpenGroup = OpenGroup.LAST,
     val openFullscreenOnSelect: Boolean = false,
     val infoBannerSeconds: Int = 5,
+    /** Overlay mode: seconds without a key press before the channel list closes by itself (0: it stays until you close it). */
+    val overlaySeconds: Int = 15,
     val playlistRefreshHours: Int = 24,
     val epgRefreshHours: Int = 12,
     val epgPastHours: Int = 24,

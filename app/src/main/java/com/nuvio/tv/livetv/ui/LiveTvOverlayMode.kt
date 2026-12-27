@@ -232,9 +232,10 @@ private fun OverlayModeContent(
     // opened from those buttons (Left / Back go back to them).
     var actionIndex by remember { mutableIntStateOf(0) }
     var scheduleFromActions by remember { mutableStateOf(false) }
-    // Closes itself after a while without a key press.
-    if (autoClose && stationPicker == null) LaunchedEffect(activity) {
-        delay(15_000)
+    // Closes itself after a while without a key press (Settings: Channel List Stays For; 0 is never).
+    if (autoClose && stationPicker == null) LaunchedEffect(activity, settings.overlaySeconds) {
+        if (settings.overlaySeconds <= 0) return@LaunchedEffect
+        delay(settings.overlaySeconds * 1000L)
         if (futurePrompt == null && pastPrompt == null && recordMenu == null && infoMenu == null && viewModel.timesRequest.value == null) onClose()
     }
     // The times screen closed: the remote is back here, and the wait to close starts again.

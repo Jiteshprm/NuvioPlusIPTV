@@ -90,6 +90,14 @@ class ConnectionSettingsPreferencesTest {
         assertTrue(preferences.currentSettings().recordScheduledLive)
     }
 
+    @Test fun `the channel list stays 15 seconds until changed, and is kept, also when it never closes`() = runTest {
+        assertEquals(15, preferences.currentSettings().overlaySeconds)
+        for (seconds in listOf(120, 0)) {
+            preferences.updateSettings { it.copy(overlaySeconds = seconds) }
+            assertEquals(seconds, preferences.currentSettings().overlaySeconds)
+        }
+    }
+
     @Test fun `the recordings order is ascending until changed, and is kept`() = runTest {
         assertFalse(preferences.currentSettings().recordingsDescending)
         preferences.updateSettings { it.copy(recordingsDescending = true) }

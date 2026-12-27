@@ -141,6 +141,7 @@ class LiveTvPreferences @Inject internal constructor(
         val openGroup = stringPreferencesKey("open_group")
         val fullscreenOnSelect = booleanPreferencesKey("fullscreen_on_select")
         val bannerSeconds = intPreferencesKey("banner_seconds")
+        val overlaySeconds = intPreferencesKey("overlay_seconds")
         val playlistRefresh = intPreferencesKey("playlist_refresh_hours")
         val epgRefresh = intPreferencesKey("epg_refresh_hours")
         val epgPast = intPreferencesKey("epg_past_hours")
@@ -846,6 +847,7 @@ class LiveTvPreferences @Inject internal constructor(
                 ?: if (p[Keys.rememberGroup] ?: d.rememberLastGroup) OpenGroup.LAST else OpenGroup.DEFAULT,
             openFullscreenOnSelect = p[Keys.fullscreenOnSelect] ?: d.openFullscreenOnSelect,
             infoBannerSeconds = p[Keys.bannerSeconds] ?: d.infoBannerSeconds,
+            overlaySeconds = p[Keys.overlaySeconds]?.coerceAtLeast(0) ?: d.overlaySeconds,
             playlistRefreshHours = p[Keys.playlistRefresh] ?: d.playlistRefreshHours,
             epgRefreshHours = p[Keys.epgRefresh] ?: d.epgRefreshHours,
             epgPastHours = p[Keys.epgPast] ?: d.epgPastHours,
@@ -1321,6 +1323,7 @@ class LiveTvPreferences @Inject internal constructor(
         p[Keys.openGroup] = s.openGroup.name
         p[Keys.fullscreenOnSelect] = s.openFullscreenOnSelect
         p[Keys.bannerSeconds] = s.infoBannerSeconds
+        p[Keys.overlaySeconds] = s.overlaySeconds
         p[Keys.playlistRefresh] = s.playlistRefreshHours
         p[Keys.epgRefresh] = s.epgRefreshHours
         p[Keys.epgPast] = s.epgPastHours

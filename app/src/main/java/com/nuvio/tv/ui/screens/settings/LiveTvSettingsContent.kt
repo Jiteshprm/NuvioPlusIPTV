@@ -258,6 +258,7 @@ private sealed interface LiveDialog {
     data object ZapModeChoice : LiveDialog
     data object OpenGroupChoice : LiveDialog
     data object BannerTime : LiveDialog
+    data object OverlayTime : LiveDialog
     data object PlaylistRefresh : LiveDialog
     data object EpgRefresh : LiveDialog
     data object Dns : LiveDialog
@@ -304,6 +305,15 @@ private fun dnsDescription(context: Context, value: com.nuvio.tv.livetv.data.Dns
 }
 private val REFRESH_HOURS = listOf(3, 6, 12, 24, 48, 72, 168)
 private val BANNER_SECONDS = listOf(3, 5, 8, 10, 15)
+private val OVERLAY_SECONDS = listOf(15, 30, 60, 120, 0)
+
+private fun overlaySecondsLabel(context: android.content.Context, seconds: Int): String = context.getString(when (seconds) {
+    0 -> R.string.iptv_settings_overlay_stays_open
+    30 -> R.string.iptv_settings_overlay_30_seconds
+    60 -> R.string.iptv_settings_overlay_1_minute
+    120 -> R.string.iptv_settings_overlay_2_minutes
+    else -> R.string.iptv_settings_overlay_15_seconds
+})
 private val FUTURE_DAYS = listOf(1, 2, 3, 5, 7, 10, 14)
 private val PAST_HOURS = listOf(6, 12, 24, 48, 72, 168, 336)
 
@@ -1283,6 +1293,12 @@ internal fun LiveTvSettingsContent(
                         subtitle = context.getString(R.string.iptv_settings_how_long_the_show_info_stays_on_screen),
                         value = context.getString(R.string.iptv_settings_1_s_seconds, s.infoBannerSeconds),
                         onClick = { dialog = LiveDialog.BannerTime }
+                    )
+                    SettingsActionRow(
+                        title = context.getString(R.string.iptv_settings_overlay_stays_for),
+                        subtitle = context.getString(R.string.iptv_settings_overlay_stays_for_desc),
+                        value = overlaySecondsLabel(context, s.overlaySeconds),
+                        onClick = { dialog = LiveDialog.OverlayTime }
                     )
                 }
             }
@@ -2819,6 +2835,13 @@ internal fun LiveTvSettingsContent(
             options = BANNER_SECONDS.map { SettingsPickerOption(it, context.resources.getQuantityString(R.plurals.iptv_settings_seconds, it, it)) },
             selectedValue = s.infoBannerSeconds,
             onOptionSelected = { v -> update { it.copy(infoBannerSeconds = v) }; close() },
+            onDismiss = close
+        )
+        LiveDialog.OverlayTime -> SettingsSingleChoiceDialog(
+            title = context.getString(R.string.iptv_settings_overlay_stays_for),
+            options = OVERLAY_SECONDS.map { SettingsPickerOption(it, overlaySecondsLabel(context, it)) },
+            selectedValue = s.overlaySeconds,
+            onOptionSelected = { v -> update { it.copy(overlaySeconds = v) }; close() },
             onDismiss = close
         )
         LiveDialog.PlaylistRefresh -> SettingsSingleChoiceDialog(

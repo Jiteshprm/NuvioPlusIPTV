@@ -324,6 +324,13 @@
     <string name="iptv_settings_info_bar_stays_for">"Info Bar Stays For"</string>
     <string name="iptv_settings_how_long_the_show_info_stays_on_screen">"How long the show info stays on screen after changing channel or pressing OK"</string>
     <string name="iptv_settings_1_s_seconds">"%1$s seconds"</string>
+    <string name="iptv_settings_overlay_stays_for">"Channel List Stays For"</string>
+    <string name="iptv_settings_overlay_stays_for_desc">"Overlay mode: how long the channel list, a channel's shows and their details stay over the video after your last button press"</string>
+    <string name="iptv_settings_overlay_15_seconds">"15 seconds"</string>
+    <string name="iptv_settings_overlay_30_seconds">"30 seconds"</string>
+    <string name="iptv_settings_overlay_1_minute">"1 minute"</string>
+    <string name="iptv_settings_overlay_2_minutes">"2 minutes"</string>
+    <string name="iptv_settings_overlay_stays_open">"Until I close it"</string>
     <string name="iptv_settings_picture_sound_clock">"Picture, Sound &amp; Clock"</string>
     <string name="iptv_settings_the_clock_frame_rate_pausing_and_catch_up">"The clock, frame rate, pausing and catch-up"</string>
     <string name="iptv_settings_on_screen_clock">"On-Screen Clock"</string>
