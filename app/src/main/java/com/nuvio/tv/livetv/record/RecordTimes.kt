@@ -19,6 +19,8 @@ data class TimesRequest(
     val kind: Kind,
     val startMs: Long,
     val stopMs: Long,
+    /** Asked for in that channel's own list of shows: there's no need to say which channel it is. */
+    val channelKnown: Boolean = false,
     /** Called when playing it (or a download that took the player over) has begun: menus over the video close. */
     val onStarted: () -> Unit = {},
 ) {

@@ -117,6 +117,7 @@ internal fun MuiChangeRecording(
     change: RecordingChange,
     onSave: (String, Long, Long, Set<Int>) -> Unit,
     onClose: () -> Unit,
+    showChannel: Boolean = true,
 ) = androidx.compose.ui.window.Dialog(
     onDismissRequest = onClose,
     properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
@@ -125,7 +126,7 @@ internal fun MuiChangeRecording(
     remember { MuiFocusMemory.last = null; MuiFocusMemory.handoff = null }
     // A new window starts from the screen's own density.
     androidx.compose.runtime.CompositionLocalProvider(LocalMuiScaled provides false) {
-        MuiScheduleRecording(channelName, use24h, onSave, onKeyword = null, onClose = onClose, change = change)
+        MuiScheduleRecording(channelName, use24h, onSave, onKeyword = null, onClose = onClose, change = change, showChannel = showChannel)
     }
 }
 
@@ -137,6 +138,7 @@ internal fun MuiScheduleRecording(
     onKeyword: (suspend (String) -> com.nuvio.tv.livetv.record.KeywordRecordingResult)?,
     onClose: () -> Unit,
     change: RecordingChange? = null,
+    showChannel: Boolean = true,
 ) {
     val now = remember { System.currentTimeMillis() }
     val startCal = remember {
@@ -242,12 +244,13 @@ internal fun MuiScheduleRecording(
     LaunchedEffect(Unit) { muiTakeFocus(first) }
     MuiDialogFrame(title = stringResource(if (change?.isNew == false) R.string.iptv_change_recording else R.string.iptv_manual_recording_title), subtitle = stringResource(R.string.iptv_manual_recording_hint), onClose = onClose, width = 620.dp) {
         Column3(Modifier) {
-            StepRow(stringResource(R.string.iptv_manual_recording_channel), channelName, requester = first) { }
+            if (showChannel) StepRow(stringResource(R.string.iptv_manual_recording_channel), channelName, requester = first) { }
             val custom = REPEAT_NAMES[repeat] == R.string.iptv_manual_recording_repeat_custom
             if (change?.canRepeat != false) StepRow(
                 stringResource(R.string.iptv_manual_recording_repeat),
                 if (custom && customDays.isNotEmpty()) RepeatRule.daysLabel(androidx.compose.ui.platform.LocalContext.current, customDays)
-                else if (custom) stringResource(R.string.iptv_manual_recording_pick_days) else stringResource(REPEAT_NAMES[repeat])
+                else if (custom) stringResource(R.string.iptv_manual_recording_pick_days) else stringResource(REPEAT_NAMES[repeat]),
+                requester = first.takeIf { !showChannel },
             ) { d ->
                 repeat = (repeat + d + REPEAT_NAMES.size) % REPEAT_NAMES.size; problem = null
             }
@@ -355,7 +358,7 @@ internal fun MuiPickTimes(
             val now = request.kind == TimesRequest.Kind.NOW
             val play = request.kind == TimesRequest.Kind.PLAY_BETWEEN
             Column3(Modifier) {
-                StepRow(stringResource(R.string.iptv_manual_recording_channel), request.channel.name) { }
+                if (!request.channelKnown) StepRow(stringResource(R.string.iptv_manual_recording_channel), request.channel.name) { }
                 if (!now) StepRow(stringResource(R.string.iptv_manual_recording_day), state.day) { state.range = state.range.stepDay(it) }
                 if (!now) StepRow(stringResource(R.string.iptv_manual_recording_start_time), state.start) { state.range = state.range.stepStart(it) }
                 else StepRow(stringResource(R.string.iptv_manual_recording_start_time), stringResource(R.string.iptv_times_now)) { }

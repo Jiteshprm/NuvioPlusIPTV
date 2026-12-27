@@ -70,6 +70,7 @@ internal fun ManualRecordingDialog(
     onKeyword: (suspend (String) -> KeywordRecordingResult)?,
     onDismiss: () -> Unit,
     change: RecordingChange? = null,
+    showChannel: Boolean = true,
 ) {
     val now = remember { System.currentTimeMillis() }
     // Start: the next quarter hour, today.
@@ -168,7 +169,7 @@ internal fun ManualRecordingDialog(
         LiveText(stringResource(R.string.iptv_manual_recording_hint), color = NuvioTheme.colors.TextSecondary, size = 13.sp)
         Spacer(Modifier.height(12.dp))
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            ValueRow(
+            if (showChannel) ValueRow(
                 stringResource(R.string.iptv_manual_recording_channel),
                 if (channel.number > 0) stringResource(R.string.iptv_manual_recording_channel_label, channel.number, channel.name) else channel.name,
                 onChange = null, onClick = {}
@@ -578,7 +579,7 @@ internal fun PickTimesDialog(
         LiveText(stringResource(R.string.iptv_times_hint), color = NuvioTheme.colors.TextSecondary, size = 13.sp)
         Spacer(Modifier.height(12.dp))
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            ValueRow(stringResource(R.string.iptv_manual_recording_channel), request.channel.name, onChange = null, onClick = {})
+            if (!request.channelKnown) ValueRow(stringResource(R.string.iptv_manual_recording_channel), request.channel.name, onChange = null, onClick = {})
             if (!now) ValueRow(stringResource(R.string.iptv_manual_recording_day), state.day,
                 onChange = { state.range = state.range.stepDay(it) }, onClick = { state.range = state.range.stepDay(1) })
             if (!now) ValueRow(stringResource(R.string.iptv_manual_recording_start_time), state.start,

@@ -408,25 +408,19 @@ private fun OverlayModeContent(
     // ---- Modern: the details card's buttons, for the highlighted channel and what's on it now.
     val actionChannel = if (level == OverlayLevel.ACTIONS) focusedChannel else settledChannel
     val actionNow = actionChannel?.let { c -> programs[c.key]?.firstOrNull { now >= it.startMs && now < it.stopMs } }
+    /** The other copies of [c] that can be watched instead, itself included (none: there's only the one). */
+    fun feedsOf(c: LiveChannel): List<LiveChannel> =
+        ui.alternatives(c.key).takeIf { it.size > 1 } ?: runCatching { viewModel.backupsFor(c) }.getOrDefault(emptyList())
     val actionFeeds = remember(modern, actionChannel?.key, ui.stations) {
         val c = actionChannel
-        if (!modern || c == null) emptyList()
-        else ui.alternatives(c.key).takeIf { it.size > 1 } ?: runCatching { viewModel.backupsFor(c) }.getOrDefault(emptyList())
+        if (!modern || c == null) emptyList() else feedsOf(c)
     }
-    val canRestart = remember(modern, actionChannel?.key, actionNow?.startMs) { modern && actionChannel != null && runCatching { viewModel.canWatchFromStart(actionChannel) }.getOrDefault(false) }
     val labelWatch = androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.mui_watch_now)
-    val labelRecord = androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.mpb_record)
-    val labelStart = androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.mui_from_the_start)
     val labelBackups = androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.mpb_backups)
-    val labelFind = androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.mpb_find_in_nuvio)
     val actions: List<Pair<String, () -> Unit>> = if (!modern || actionChannel == null) emptyList() else buildList<Pair<String, () -> Unit>> {
         val c = actionChannel
-        val onNow = actionNow
         add(labelWatch to { pickChannel(c) })
-        if (onNow != null) add(labelRecord to { recordMenu = c to onNow })
-        if (canRestart) add(labelStart to { if (viewModel.watchFromStart(c)) onClose() })
         if (actionFeeds.size > 1) add(labelBackups to { pickerFeeds = actionFeeds; stationPicker = c })
-        if (onNow != null && !com.nuvio.tv.livetv.data.LiveTvRepository.isPlaceholderTitle(onNow.title)) add(labelFind to { onFindInNuvio(onNow, c) })
     }
     if (actionIndex > actions.lastIndex) actionIndex = actions.lastIndex.coerceAtLeast(0)
 
@@ -438,36 +432,36 @@ private fun OverlayModeContent(
     val labelPlayRecording = androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.iptv_calendar_play_recording)
     val labelPlayBetween = androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.iptv_times_play_between)
     val labelRecordBetween = androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.iptv_times_record_between)
-    fun showActions(ch: LiveChannel, p: EpgProgram): List<ShowAction> = buildList {
+    fun showActions(ch: LiveChannel, p: EpgProgram, feeds: List<LiveChannel> = emptyList()): List<ShowAction> = buildList {
         val play = androidx.compose.material.icons.Icons.Filled.PlayArrow
         val record = androidx.compose.material.icons.Icons.Filled.FiberManualRecord
         val past = p.stopMs <= now
-        val onNow = now >= p.startMs && !past
-        val base = com.nuvio.tv.livetv.model.ChannelPlacement.baseKeyOf(ch.key)
-        val kept = CatchupUrlBuilder.isAvailable(ch, p, now)
-        if (past && !kept) return@buildList
-        if (past) add(ShowAction(labelPlay, play, "▶") { if (viewModel.playCatchup(ch, p)) onClose() })
-        if (onNow) {
+        if (past && !CatchupUrlBuilder.isAvailable(ch, p, now)) return@buildList
+        if (!past && p.startMs <= now) {
+            // On now: what the channel's own card offers.
             add(ShowAction(labelWatch, play, "▶") { viewModel.preview(ch); onClose() })
-            if (kept) add(ShowAction(labelStart, androidx.compose.material.icons.Icons.Filled.History, "▶") { if (viewModel.playCatchup(ch, p)) onClose() })
+            if (feeds.size > 1) add(ShowAction(labelBackups, androidx.compose.material.icons.Icons.Filled.FilterNone, "▶") { pickerFeeds = feeds; stationPicker = ch })
+            return@buildList
         }
+        if (past) add(ShowAction(labelPlay, play, "▶") { if (viewModel.playCatchup(ch, p)) onClose() })
         val saved = if (past) viewModel.recordingOf(ch, p) else null
-        val running = if (onNow) recordingsList.firstOrNull { it.channelKey == base && it.isRecording && !it.fromCatchup && !it.fromOtherTv } else saved?.takeIf { it.isRecording }
         when {
-            running != null -> add(ShowAction(labelStopRecording, androidx.compose.material.icons.Icons.Filled.Stop, "■", red = true) { viewModel.stopRecording(running.id) })
+            saved?.isRecording == true -> add(ShowAction(labelStopRecording, androidx.compose.material.icons.Icons.Filled.Stop, "■", red = true) { viewModel.stopRecording(saved.id) })
             saved != null -> add(ShowAction(labelPlayRecording, play, "▶") { if (viewModel.playRecording(saved.id, fromStart = false)) onClose() })
             else -> {
+                val base = com.nuvio.tv.livetv.model.ChannelPlacement.baseKeyOf(ch.key)
                 val set = schedulesList.any { it.channel.key == base && it.listedStartMs == p.startMs }
-                add(ShowAction(if (set) labelCancelRecording else labelRecordShow, record, "●", red = true) { viewModel.askToRecord(ch, p, onStarted = onClose) })
+                add(ShowAction(if (set) labelCancelRecording else labelRecordShow, record, "●", red = true) { viewModel.askToRecord(ch, p, channelKnown = true, onStarted = onClose) })
             }
         }
-        if (viewModel.canPickCatchup(ch, p)) {
+        if (past && viewModel.canPickCatchup(ch, p)) {
             add(ShowAction(labelPlayBetween, play, "▶") { viewModel.askBetween(ch, p, play = true, onStarted = onClose) })
             add(ShowAction(labelRecordBetween, record, "●", red = true) { viewModel.askBetween(ch, p, play = false, onStarted = onClose) })
         }
     }
     val cardShow = focusedShow?.program
-    val cardActions = scheduleChannel?.let { c -> cardShow?.let { p -> if (modern) showActions(c, p) else null } }.orEmpty()
+    val showFeeds = remember(modern, scheduleChannel?.key, ui.stations) { scheduleChannel?.takeIf { modern }?.let { feedsOf(it) }.orEmpty() }
+    val cardActions = scheduleChannel?.let { c -> cardShow?.let { p -> if (modern) showActions(c, p, showFeeds) else null } }.orEmpty()
     var showIndex by remember { mutableIntStateOf(0) }
     if (showIndex > cardActions.lastIndex) showIndex = cardActions.lastIndex.coerceAtLeast(0)
     // The show ended or went from the guide while the remote was on its buttons.
@@ -785,15 +779,11 @@ private fun OverlayModeContent(
     recordMenu?.let { (ch, p) ->
         val first = remember { FocusRequester() }
         val infoItem = remember { FocusRequester() }
-        val onNow = now >= p.startMs && now < p.stopMs
-        val recordingNow = recordingsList.any { it.channelKey == ch.key && it.isRecording }
-        val recordLabel = when {
-            onNow && recordingNow -> com.nuvio.tv.R.string.livetv_backups_stop_recording
-            schedulesList.any { it.channel.key == ch.key && it.listedStartMs == p.startMs } -> com.nuvio.tv.R.string.livetv_backups_cancel_recording
-            p.stopMs <= now -> if (CatchupUrlBuilder.isAvailable(ch, p, now)) com.nuvio.tv.R.string.iptv_guide_save_to_recordings else null
-            else -> com.nuvio.tv.R.string.livetv_backups_record
-        }
-        val seriesLabel = if (p.stopMs <= now) null else {
+        // The same as on the show's card, then the rest.
+        val feeds = remember(ch.key, ui.stations) { feedsOf(ch) }
+        val choices = showActions(ch, p, feeds)
+        // Only for one still to come.
+        val seriesLabel = if (p.startMs <= now) null else {
             val n = com.nuvio.tv.livetv.data.LiveTvRepository.normalize(titleMarks(p.title).title)
             if (seriesList.any { !it.matchKeyword && it.channel.key == ch.key && it.norm == n }) com.nuvio.tv.R.string.livetv_backups_stop_recording_series
             else com.nuvio.tv.R.string.livetv_backups_record_series
@@ -806,16 +796,10 @@ private fun OverlayModeContent(
             )
             Spacer(Modifier.height(14.dp))
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (recordLabel != null) MenuItem(androidx.compose.ui.res.stringResource(recordLabel), Modifier.focusRequester(first)) {
-                    recordMenu = null
-                    activity++
-                    if (onNow && recordingNow) viewModel.toggleRecording(ch) else viewModel.askToRecord(ch, p, onStarted = onClose)
+                choices.forEachIndexed { i, a ->
+                    MenuItem(a.label, if (i == 0) Modifier.focusRequester(first) else Modifier) { recordMenu = null; activity++; a.run() }
                 }
-                if (viewModel.canPickCatchup(ch, p)) {
-                    MenuItem(labelPlayBetween) { recordMenu = null; activity++; viewModel.askBetween(ch, p, play = true, onStarted = onClose) }
-                    MenuItem(labelRecordBetween) { recordMenu = null; activity++; viewModel.askBetween(ch, p, play = false, onStarted = onClose) }
-                }
-                if (seriesLabel != null) MenuItem(androidx.compose.ui.res.stringResource(seriesLabel), if (recordLabel == null) Modifier.focusRequester(first) else Modifier) {
+                if (seriesLabel != null) MenuItem(androidx.compose.ui.res.stringResource(seriesLabel)) {
                     com.nuvio.tv.livetv.record.LiveTvNotice.show(viewModel.toggleSeries(ch, p))
                     recordMenu = null
                     activity++
@@ -825,20 +809,12 @@ private fun OverlayModeContent(
                     recordMenu = null
                     activity++
                 }
-                val streams = ui.alternatives(ch.key).size
-                if (streams > 1 && onNow) MenuItem(
-                    androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.iptv_choose_stream) + " · " +
-                        androidx.compose.ui.res.pluralStringResource(com.nuvio.tv.R.plurals.iptv_grouped_stream_count, streams, streams)
-                ) {
-                    recordMenu = null
-                    stationPicker = ch
-                }
                 MenuItem(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.iptv_guide_program_info), Modifier.focusRequester(infoItem)) {
                     recordMenu = null
                     infoMenu = ch to p
                     activity++
                 }
-                MenuItem(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.action_close), if (recordLabel == null && seriesLabel == null) Modifier.focusRequester(first) else Modifier) {
+                MenuItem(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.action_close), if (choices.isEmpty()) Modifier.focusRequester(first) else Modifier) {
                     recordMenu = null
                     activity++
                 }
@@ -1530,21 +1506,12 @@ private fun ModernDetailsCard(
         // name; without, only the highlighted one keeps it and the others shrink to their icon.
         if (buttons.isNotEmpty()) {
             val labelWatch = androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.mui_watch_now)
-            val labelRecord = androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.mpb_record)
-            val labelStart = androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.mui_from_the_start)
-            val labelBackups = androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.mpb_backups)
             FitButtonsRow { compact ->
                 buttons.forEachIndexed { i, label ->
                     val on = i == focusedButton
                     val iconOnly = compact && !on
                     val shape = RoundedCornerShape(50)
-                    val icon = when (label) {
-                        labelWatch -> androidx.compose.material.icons.Icons.Filled.PlayArrow
-                        labelRecord -> androidx.compose.material.icons.Icons.Filled.FiberManualRecord
-                        labelStart -> androidx.compose.material.icons.Icons.Filled.History
-                        labelBackups -> androidx.compose.material.icons.Icons.Filled.FilterNone
-                        else -> androidx.compose.material.icons.Icons.Filled.Search
-                    }
+                    val icon = if (label == labelWatch) androidx.compose.material.icons.Icons.Filled.PlayArrow else androidx.compose.material.icons.Icons.Filled.FilterNone
                     Row(
                         Modifier.clip(shape)
                             .background(if (on) NuvioTheme.colors.FocusBackground else mui.Card)
@@ -1555,7 +1522,7 @@ private fun ModernDetailsCard(
                     ) {
                         Icon(
                             icon, contentDescription = if (iconOnly) label else null, modifier = Modifier.size(16.dp),
-                            tint = if (label == labelRecord) Color(0xFFFF5A5F) else if (on) NuvioTheme.colors.TextPrimary else mui.Text,
+                            tint = if (on) NuvioTheme.colors.TextPrimary else mui.Text,
                         )
                         if (!iconOnly) LiveText(
                             label, size = osp(13f), weight = FontWeight.SemiBold,
