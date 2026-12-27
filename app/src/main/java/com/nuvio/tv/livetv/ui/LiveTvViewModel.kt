@@ -2295,11 +2295,10 @@ class LiveTvViewModel @Inject constructor(
 
     /**
      * Record on a show in the guide: asks for its start and end first, as listings are often a few minutes off.
-     * One that's already set is canceled, and one being recorded is stopped, without asking. [channelKnown]: picked
-     * in the channel's own list, so the screen doesn't name the channel. [onStarted]: a
+     * One that's already set is canceled, and one being recorded is stopped, without asking. [onStarted]: a
      * download took the player over, so menus over the video close.
      */
-    fun askToRecord(channel: LiveChannel, program: EpgProgram, channelKnown: Boolean = false, onStarted: () -> Unit = {}) {
+    fun askToRecord(channel: LiveChannel, program: EpgProgram, onStarted: () -> Unit = {}) {
         val now = System.currentTimeMillis()
         val kind = when {
             scheduler.isScheduled(channel.key, program) -> null
@@ -2312,7 +2311,7 @@ class LiveTvViewModel @Inject constructor(
             else -> com.nuvio.tv.livetv.record.TimesRequest.Kind.SAVE
         }
         when {
-            kind != null -> _timesRequest.value = com.nuvio.tv.livetv.record.TimesRequest(channel, program, kind, program.startMs, program.stopMs, channelKnown, onStarted)
+            kind != null -> _timesRequest.value = com.nuvio.tv.livetv.record.TimesRequest(channel, program, kind, program.startMs, program.stopMs, onStarted)
             program.stopMs <= now -> if (recordPast(channel, program)) onStarted()
             else -> toggleScheduled(channel, program)
         }
@@ -2336,7 +2335,7 @@ class LiveTvViewModel @Inject constructor(
     /** "Play between…" / "Record between…": a stretch of [channel]'s catch-up, starting from [program]'s times. */
     fun askBetween(channel: LiveChannel, program: EpgProgram, play: Boolean, onStarted: () -> Unit) {
         val kind = if (play) com.nuvio.tv.livetv.record.TimesRequest.Kind.PLAY_BETWEEN else com.nuvio.tv.livetv.record.TimesRequest.Kind.RECORD_BETWEEN
-        _timesRequest.value = com.nuvio.tv.livetv.record.TimesRequest(channel, program, kind, program.startMs, minOf(program.stopMs, System.currentTimeMillis()), channelKnown = true, onStarted = onStarted)
+        _timesRequest.value = com.nuvio.tv.livetv.record.TimesRequest(channel, program, kind, program.startMs, minOf(program.stopMs, System.currentTimeMillis()), onStarted)
     }
 
     /** Schedule on the screen for a show still to come. */

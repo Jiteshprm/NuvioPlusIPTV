@@ -451,7 +451,7 @@ private fun OverlayModeContent(
             else -> {
                 val base = com.nuvio.tv.livetv.model.ChannelPlacement.baseKeyOf(ch.key)
                 val set = schedulesList.any { it.channel.key == base && it.listedStartMs == p.startMs }
-                add(ShowAction(if (set) labelCancelRecording else labelRecordShow, record, "●", red = true) { viewModel.askToRecord(ch, p, channelKnown = true, onStarted = onClose) })
+                add(ShowAction(if (set) labelCancelRecording else labelRecordShow, record, "●", red = true) { viewModel.askToRecord(ch, p, onStarted = onClose) })
             }
         }
         if (past && viewModel.canPickCatchup(ch, p)) {

@@ -29,8 +29,8 @@ internal fun RecordTimesHost(viewModel: LiveTvViewModel) {
             val save: (String, Long, Long, Set<Int>) -> Unit = { title, start, stop, days ->
                 viewModel.scheduleAt(r, PickedTimes(title, start, stop), days)
             }
-            if (ModernLook.on) com.nuvio.tv.livetv.mui.MuiChangeRecording(r.channel.name, use24h, change, save, viewModel::closeTimes, showChannel = !r.channelKnown)
-            else ManualRecordingDialog(r.channel, use24h, onSchedule = save, onKeyword = null, onDismiss = viewModel::closeTimes, change = change, showChannel = !r.channelKnown)
+            if (ModernLook.on) com.nuvio.tv.livetv.mui.MuiChangeRecording(r.channel.name, use24h, change, save, viewModel::closeTimes)
+            else ManualRecordingDialog(r.channel, use24h, onSchedule = save, onKeyword = null, onDismiss = viewModel::closeTimes, change = change)
         } else if (ModernLook.on) com.nuvio.tv.livetv.mui.MuiPickTimes(r, use24h, viewModel::startTimes, viewModel::closeTimes)
         else PickTimesDialog(r, use24h, viewModel::startTimes, viewModel::closeTimes)
     }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -21,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -70,7 +72,6 @@ internal fun ManualRecordingDialog(
     onKeyword: (suspend (String) -> KeywordRecordingResult)?,
     onDismiss: () -> Unit,
     change: RecordingChange? = null,
-    showChannel: Boolean = true,
 ) {
     val now = remember { System.currentTimeMillis() }
     // Start: the next quarter hour, today.
@@ -169,11 +170,7 @@ internal fun ManualRecordingDialog(
         LiveText(stringResource(R.string.iptv_manual_recording_hint), color = NuvioTheme.colors.TextSecondary, size = 13.sp)
         Spacer(Modifier.height(12.dp))
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (showChannel) ValueRow(
-                stringResource(R.string.iptv_manual_recording_channel),
-                if (channel.number > 0) stringResource(R.string.iptv_manual_recording_channel_label, channel.number, channel.name) else channel.name,
-                onChange = null, onClick = {}
-            )
+            ChannelRow(if (channel.number > 0) stringResource(R.string.iptv_manual_recording_channel_label, channel.number, channel.name) else channel.name)
             if (change?.canRepeat != false) ValueRow(
                 stringResource(R.string.iptv_manual_recording_repeat), repeatLabel(),
                 modifier = if (repeat != 0) Modifier.focusRequester(first) else Modifier,
@@ -442,6 +439,15 @@ private fun parseTime(raw: String): Int? {
 }
 
 /** One setting: its name on the left, the value on the right; ◀ ▶ change it. */
+/** Which channel it's for: only to read, so the highlight doesn't stop on it. */
+@Composable
+private fun ChannelRow(name: String) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        LiveText(stringResource(R.string.iptv_manual_recording_channel), color = NuvioTheme.colors.TextSecondary, size = 15.sp, modifier = Modifier.width(120.dp))
+        LiveText(name, color = NuvioTheme.colors.TextPrimary, size = 16.sp, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+    }
+}
+
 @Composable
 private fun ValueRow(
     label: String,
@@ -579,7 +585,7 @@ internal fun PickTimesDialog(
         LiveText(stringResource(R.string.iptv_times_hint), color = NuvioTheme.colors.TextSecondary, size = 13.sp)
         Spacer(Modifier.height(12.dp))
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (!request.channelKnown) ValueRow(stringResource(R.string.iptv_manual_recording_channel), request.channel.name, onChange = null, onClick = {})
+            ChannelRow(request.channel.name)
             if (!now) ValueRow(stringResource(R.string.iptv_manual_recording_day), state.day,
                 onChange = { state.range = state.range.stepDay(it) }, onClick = { state.range = state.range.stepDay(1) })
             if (!now) ValueRow(stringResource(R.string.iptv_manual_recording_start_time), state.start,
