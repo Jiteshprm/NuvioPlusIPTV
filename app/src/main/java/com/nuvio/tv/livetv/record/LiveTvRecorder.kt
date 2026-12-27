@@ -1260,7 +1260,10 @@ class LiveTvRecorder @Inject constructor(
         if (vm.encrypted || am?.encrypted == true) return context.getString(R.string.iptv_rec_problem_encrypted) to null
         var masterWritten = false
         var masterHasAudio = false
+        // A catch-up show in long or untidy pieces is cut into short ones as it comes in; that writes its own playlist.
+        var recut: com.nuvio.tv.livetv.player.HlsRecutter? = null
         fun writePlaylists(ended: Boolean) {
+            if (recut != null) return
             if (audio == null) { video.write(playlist, ended); return }
             // The picture plays on its own: a channel whose sound track is late or broken still
             // gets a playable recording (before, nothing was written until both had a piece, and
@@ -1310,7 +1313,7 @@ class LiveTvRecorder @Inject constructor(
             if (t - sizeAt >= 60_000L) { sizeAt = t; sizeKnown = dirSize(dir) }
             return sizeKnown
         }
-        while (scope.isActive && rec.id !in stopRequested && System.currentTimeMillis() < currentStop(rec.id)) {
+        try { while (scope.isActive && rec.id !in stopRequested && System.currentTimeMillis() < currentStop(rec.id)) {
             if (nothingYet()) return HLS_SENT_NOTHING to null
             // A live channel starts with a short lead-in before now; a catch-up show from its start.
             // A catch-up show's list has every piece at once: each piece gets a few tries, and the
@@ -1318,17 +1321,23 @@ class LiveTvRecorder @Inject constructor(
             val tries = if (finite) 3 else 1
             var shownAt = System.currentTimeMillis()
             val shown: (() -> Unit)? = if (!finite) null else ({
+                if (audio == null) {
+                    if (video.saved.size == 1) recut = com.nuvio.tv.livetv.player.HlsRecutter.forShow(vm, video.saved.first(), dir)?.also {
+                        com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Recording \"${rec.title}\": the provider's pieces are ${video.saved.first().dur.toInt()} s long; cutting them into short ones")
+                    }
+                    recut?.add(video, dir)
+                }
                 val t = System.currentTimeMillis()
                 if (t - shownAt > 5_000) {
                     shownAt = t
                     writePlaylists(ended = false)
-                    onProgress(video.totalSec, sizeSoFar())
+                    onProgress(recut?.totalSec ?: video.totalSec, sizeSoFar())
                 }
             })
             video.saveNew(vm, tries, shown) { m -> if (finite) 0 else hls.startIndex(m.pieces, LIVE_LEAD_MS) }
             if (audio != null && am != null) audio.saveNew(am!!, tries, shown) { a -> if (finite) 0 else hls.matchingStart(a.pieces, video) }
             writePlaylists(ended = false)
-            onProgress(video.totalSec, sizeSoFar())
+            onProgress(recut?.totalSec ?: video.totalSec, sizeSoFar())
             if (video.totalSec > lastProgressSec) { lastProgressSec = video.totalSec; lastProgressAt = System.currentTimeMillis() }
             else if (resolveStream != null && !finite && System.currentTimeMillis() - lastProgressAt > 20_000L) refreshPortalPlaylist()
             // A finished playlist (a catch-up show): everything's saved.
@@ -1350,6 +1359,9 @@ class LiveTvRecorder @Inject constructor(
                 delay(3_000)
                 if (resolveStream != null) refreshPortalPlaylist()
             }
+        } } finally {
+            // Also when it was stopped or broke off: what's in the last piece is kept.
+            recut?.let { if (dir.exists()) { it.finish(); onProgress(it.totalSec, dirSize(dir)) } }
         }
         if (nothingYet()) return HLS_SENT_NOTHING to null
         // The folder can be gone by now (the recording deleted while it was stopping).

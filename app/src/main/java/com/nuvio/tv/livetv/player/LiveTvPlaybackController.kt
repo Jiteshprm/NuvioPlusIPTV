@@ -768,7 +768,12 @@ class LiveTvPlaybackController @Inject constructor(
         play(channel, overrideUrl = android.net.Uri.fromFile(playlist).toString(), catchupTitle = title, sourceLater = true)
         val p = _player ?: return
         recordingReloads = 0
-        recordingWatchFrom = -1L
+        recordingWatch.reset()
+        recordingWatch.longestPieceSec = 0.0
+        scope.launch {
+            val longest = kotlinx.coroutines.withContext(Dispatchers.IO) { HlsPieces.longestSec(playlist) }
+            if (savedRecordingId == recordingId) recordingWatch.longestPieceSec = longest
+        }
         savedRecordingId = recordingId
         savedRecordingPlaylist = playlist
         replayLocal = true
@@ -798,9 +803,7 @@ class LiveTvPlaybackController @Inject constructor(
 
     /** Reloads of the recording playing ([playSavedRecording]) since it last played smoothly. */
     private var recordingReloads = 0
-    /** Where the recording was at the last stall check, and since when it hasn't moved (-1: not watching). */
-    private var recordingWatchFrom = -1L
-    private var recordingStillSince = 0L
+    private val recordingWatch = RecordingStallWatch()
     private var recordingSmoothSince = 0L
 
     /**
@@ -813,7 +816,7 @@ class LiveTvPlaybackController @Inject constructor(
         val id = savedRecordingId ?: return
         reconnectJob?.cancel()
         _state.value = _state.value.copy(error = null, isBuffering = true)
-        recordingWatchFrom = -1L
+        recordingWatch.reset()
         recordingSmoothSince = 0L
         p.stop()
         p.setMediaSource(localRecordingSource(android.net.Uri.fromFile(playlist), 0L))
@@ -833,7 +836,7 @@ class LiveTvPlaybackController @Inject constructor(
         val at = p.currentPosition.coerceAtLeast(0L)
         if (recordingReloads >= MAX_RECORDING_RELOADS) {
             com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Recording: $why; still not playing after $recordingReloads reloads")
-            recordingWatchFrom = -1L
+            recordingWatch.reset()
             p.stop()
             _state.value = _state.value.copy(error = context.getString(com.nuvio.tv.R.string.iptv_player_recording_stopped), isBuffering = false)
             return
@@ -853,11 +856,10 @@ class LiveTvPlaybackController @Inject constructor(
         if (!p.playWhenReady || pausedForBackground || _state.value.error != null ||
             p.playbackState == Player.STATE_IDLE || p.playbackState == Player.STATE_ENDED ||
             reconnectJob?.isActive == true
-        ) { recordingWatchFrom = -1L; recordingSmoothSince = 0L; return }
+        ) { recordingWatch.reset(); recordingSmoothSince = 0L; return }
         val pos = p.currentPosition
-        if (recordingWatchFrom < 0 || pos != recordingWatchFrom) {
-            recordingWatchFrom = pos
-            recordingStillSince = now
+        val frozen = recordingWatch.frozen(pos, now)
+        if (recordingWatch.moved(now)) {
             if (p.isPlaying) {
                 if (recordingSmoothSince == 0L) recordingSmoothSince = now
                 // A minute of smooth playing: any later trouble gets the full number of tries again.
@@ -866,8 +868,8 @@ class LiveTvPlaybackController @Inject constructor(
             return
         }
         recordingSmoothSince = 0L
-        if (now - recordingStillSince < RECORDING_STALL_MS) return
-        recordingWatchFrom = -1L
+        if (!frozen) return
+        recordingWatch.reset()
         recoverSavedRecording("froze at ${pos / 1000} s")
     }
 
@@ -3753,8 +3755,6 @@ class LiveTvPlaybackController @Inject constructor(
         private const val MAX_RECORDING_RELOADS = 3
         /** A channel watched from its running recording plays this far behind the newest piece. */
         private const val RECORDING_LIVE_OFFSET_MS = 15_000L
-        /** A recording from Recordings with no progress for this long while it should play = frozen. */
-        private const val RECORDING_STALL_MS = 10_000L
         /** No progress for this long while it should be playing = stalled. */
         private const val STALL_MS = 15_000L
         /** How far a replay's own clock may be from the time asked for before it counts as a different show. */

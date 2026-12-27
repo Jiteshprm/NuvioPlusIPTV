@@ -216,6 +216,14 @@ internal object HlsPieces {
             .sumOf { it.removePrefix("#EXTINF:").substringBefore(',').toDoubleOrNull() ?: 0.0 }
     }.getOrDefault(0.0)
 
+    /** The longest piece in a local playlist (for a master: in any of its playlists), in seconds. */
+    fun longestSec(playlist: File): Double = runCatching {
+        mediaPlaylists(playlist).maxOf { f ->
+            f.readLines().filter { it.startsWith("#EXTINF:") }
+                .maxOfOrNull { it.removePrefix("#EXTINF:").substringBefore(',').toDoubleOrNull() ?: 0.0 } ?: 0.0
+        }
+    }.getOrDefault(0.0)
+
     /** The playlists in a local master that hold pieces (just [playlist] if it isn't a master). */
     fun mediaPlaylists(playlist: File): List<File> = runCatching {
         val text = playlist.readText()
@@ -272,6 +280,9 @@ internal object HlsPieces {
             private set
 
         val totalSec: Double get() = retainedSec
+        /** Pieces that couldn't be downloaded and were left out. */
+        var missed = 0
+            private set
 
         /** Checked while a piece downloads: true stops it part way (a long piece can take minutes). */
         var stopNow: () -> Boolean = { false }
@@ -348,7 +359,7 @@ internal object HlsPieces {
                     if (got != null || stopNow()) break
                     Thread.sleep(1_000L * t)
                 }
-                if (got == null) continue
+                if (got == null) { missed++; continue }
                 val dur = p.dur * got
                 savedPieces += Saved(dur, name, saved.isNotEmpty() && (gap || (p.disc && i > from)), recordCommercialCues && p.commercial)
                 retainedSec += dur

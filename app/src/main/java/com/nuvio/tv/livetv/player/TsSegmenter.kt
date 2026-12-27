@@ -24,6 +24,13 @@ class TsSegmenter(
     private val keepSec: Double? = null,
     /** The forward live decoder and archive share their first identifiable program. */
     private val sharedLive: Boolean = false,
+    /** What the pieces' names start with. */
+    private val namePrefix: String = "seg",
+    /**
+     * Pieces are measured by the stream's own clock only, for a show that comes in much faster than it plays:
+     * across the clock starting over, and with a break wherever it jumps.
+     */
+    private val mediaClock: Boolean = false,
     /** A piece was saved (its length in seconds); the playlist is already updated. */
     private val onSegment: (Double) -> Unit = {}
 ) {
@@ -121,9 +128,7 @@ class TsSegmenter(
             val flags = p[5].toInt() and 0xFF
             randomAccess = (flags and 0x40) != 0
             if ((flags and 0x10) != 0 && (p[4].toInt() and 0xFF) >= 7) {
-                pcr = ((p[6].toLong() and 0xFF) shl 25) or ((p[7].toLong() and 0xFF) shl 17) or
-                    ((p[8].toLong() and 0xFF) shl 9) or ((p[9].toLong() and 0xFF) shl 1) or
-                    ((p[10].toLong() and 0x80) shr 7)
+                pcr = clockAt(p, 6)
             }
         }
         // Tables: keep the latest copy of each.
@@ -138,6 +143,10 @@ class TsSegmenter(
         // identify a track there; don't count that discarded lead-in in the shared archive.
         if (pcr >= 0 && (!sharedLive || (pat != null && pmts.isNotEmpty())) && (pcrPid < 0 || pid == pcrPid)) {
             if (pcrPid < 0) pcrPid = pid
+            if (mediaClock && out != null && lastPcr >= 0 && clockStep(lastPcr, pcr) > CLOCK_JUMP) {
+                closePiece()
+                nextIsDiscontinuity = true
+            }
             // Tables can open the first piece before its clock arrives. Start measuring it
             // from that first PCR too, rather than timing a buffered download by wall clock.
             if (out != null && pieceStartPcr < 0) pieceStartPcr = pcr
@@ -164,6 +173,7 @@ class TsSegmenter(
     }
 
     private fun currentLengthSec(): Double {
+        if (mediaClock) return if (pieceStartPcr >= 0) clockStep(pieceStartPcr, lastPcr) / 90_000.0 else 0.0
         if (pieceStartPcr >= 0 && lastPcr >= pieceStartPcr) {
             val d = (lastPcr - pieceStartPcr) / 90_000.0
             if (d < 120) return d
@@ -172,7 +182,7 @@ class TsSegmenter(
     }
 
     private fun openPiece() {
-        val f = File(dir, "seg$seq.ts")
+        val f = File(dir, "$namePrefix$seq.ts")
         outFile = f
         out = BufferedOutputStream(FileOutputStream(f), 64 * 1024).also { o ->
             pat?.let { o.write(it) }
@@ -280,8 +290,18 @@ class TsSegmenter(
         }
     }
 
-    private companion object {
-        const val PACKET = 188
-        const val SYNC: Byte = 0x47
+    internal companion object {
+        private const val PACKET = 188
+        private const val SYNC: Byte = 0x47
+        private const val CLOCK_JUMP = 10 * 90_000L
+
+        /** The stream clock (PCR, 90 kHz) at [at] in [b]. */
+        fun clockAt(b: ByteArray, at: Int): Long =
+            ((b[at].toLong() and 0xFF) shl 25) or ((b[at + 1].toLong() and 0xFF) shl 17) or
+                ((b[at + 2].toLong() and 0xFF) shl 9) or ((b[at + 3].toLong() and 0xFF) shl 1) or
+                ((b[at + 4].toLong() and 0x80) shr 7)
+
+        /** Clock ticks from [from] to [to]; the clock starts over about every 26 hours. */
+        fun clockStep(from: Long, to: Long): Long = (to - from) and ((1L shl 33) - 1)
     }
 }
