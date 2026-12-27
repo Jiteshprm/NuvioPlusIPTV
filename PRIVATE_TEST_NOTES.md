@@ -21,6 +21,7 @@ uses the box instead and leaves this file alone.
 ## Rewind Anytime
 
 ## Recordings
+- In Recordings, delete one from its card: the highlight leaves Delete and goes to the next recording in the list, where OK plays it. Try the last in the list, an episode of a show, and Delete All on a show.
 - When a catch-up download finishes and its recording plays, Back goes to Recordings, with that recording highlighted, not to Live TV.
 - In full screen, the channel's details card has only Watch now and, when there are any, Backups. In its list of shows, one on now has the same two, on its card and on holding OK. A past one has Play, Record, Play between and Record between (only on channels with catch-up), and one still to come has Record. The times screens opened from there no longer list the channel.
 - Record a past show from a provider that sends catch-up in minute-long pieces, then skip around in it from Recordings: it should pick up again within a few seconds each time, and the folder should end up with one .ts file. In one saved before this, skipping can take up to a minute, with the loading ring, but it shouldn't stop with an error.

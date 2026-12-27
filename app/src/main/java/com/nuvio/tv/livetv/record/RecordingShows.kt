@@ -548,3 +548,17 @@ private fun EpisodeRow(
         }
     }
 }
+
+/**
+ * Where the highlight goes when the recordings [gone] are deleted from the list [entries]: the next episode of the
+ * same show while it has any, else the next title. After the last one, the one before it. Null when nothing's left.
+ */
+internal fun nextAfterDeleting(entries: List<RecordedEntry>, gone: Set<String>, descending: Boolean): RecordingsHighlight.Recorded? {
+    fun <T> nextOf(list: List<T>, isGone: (T) -> Boolean): T? {
+        val at = list.indexOfFirst(isGone)
+        return list.drop(at + 1).firstOrNull { !isGone(it) } ?: list.take(at.coerceAtLeast(0)).lastOrNull { !isGone(it) }
+    }
+    val entry = entries.firstOrNull { e -> e.recordings.any { it.id in gone } } ?: return null
+    if (entry is RecordedShow) nextOf(entry.listed(descending)) { it.id in gone }?.let { return RecordingsHighlight.Recorded(it.id, episode = true) }
+    return nextOf(entries) { e -> e.recordings.all { it.id in gone } }?.let { RecordingsHighlight.Recorded(it.recordings.first().id, episode = false) }
+}

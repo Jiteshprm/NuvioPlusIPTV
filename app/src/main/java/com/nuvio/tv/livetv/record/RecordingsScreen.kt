@@ -731,7 +731,9 @@ fun RecordingsScreen(
     val ruleBefore = remember { RecordingsHighlight.ruleId }
     var returnTo by remember { mutableStateOf(cameBackTo ?: playedId ?: before?.id) }
     // A show's own row was highlighted, not one of its episodes.
-    val returnToRow = before?.episode == false
+    var returnToRow by remember { mutableStateOf(before?.episode == false) }
+    // Just deleted, and what the highlight goes to once they're gone (null: nothing's left).
+    var deleted by remember { mutableStateOf<Pair<Set<String>, RecordingsHighlight.Recorded?>?>(null) }
     LaunchedEffect(Unit) { RecordingsReturn.clear() }
     val playRecording: (LiveTvRecording, Boolean) -> Unit = { rec, fromStart ->
         playedId = rec.id
@@ -837,6 +839,28 @@ fun RecordingsScreen(
                 seriesRules.filterNot { it.matchKeyword }.map { RecordingsViewModel.TitleAsk(it.title, it.channel.name, series = true) } +
                 repeatRules.map { RecordingsViewModel.TitleAsk(it.title, it.channel.name) }
         )
+    }
+    /**
+     * Deletes [recs]. The highlight goes to the next recording at once, so a second OK plays that one: it stayed
+     * on Delete, which was the next recording's by then.
+     */
+    fun deleteAndMoveOn(recs: List<LiveTvRecording>) {
+        val ids = recs.mapTo(HashSet()) { it.id }
+        if (openShowKey == null && tab == TAB_RECORDED && entries.any { e -> e.recordings.any { it.id in ids } }) {
+            val next = nextAfterDeleting(entries, ids, look.recordingsDescending)
+            deleted = ids to next
+            // Off the Delete button now, and to the next one; again once they're really gone, as the list moves up.
+            entries.firstOrNull { e -> e.recordings.any { it.id == next?.id } }?.let { runCatching { recordedRows[it.key]?.requestFocus() } }
+            if (next != null) { returnToRow = !next.episode; returnTo = next.id }
+        }
+        recs.forEach { viewModel.delete(it) }
+    }
+    LaunchedEffect(deleted, recordings) {
+        val (gone, next) = deleted ?: return@LaunchedEffect
+        if (recordings.any { it.id in gone }) return@LaunchedEffect
+        deleted = null
+        if (next != null) { returnToRow = !next.episode; returnTo = next.id }
+        else { kotlinx.coroutines.delay(120); runCatching { tabReqs[tab].requestFocus() } }
     }
     fun posterOf(rec: LiveTvRecording): String? = posters[rec.id] ?: titlePosters[posterKey(rec.title)]
     // Backdrops and descriptions for the Modern Series rules tab's cards (board 49).
@@ -1593,7 +1617,7 @@ fun RecordingsScreen(
             detail = recContext.getString(R.string.iptv_rec_delete_all_detail, show.episodes.size),
             actions = listOf(
                 recContext.getString(R.string.action_cancel) to { confirmDeleteShow = null },
-                recContext.getString(R.string.iptv_rec_delete_all) to { confirmDeleteShow = null; show.episodes.forEach { viewModel.delete(it) } }
+                recContext.getString(R.string.iptv_rec_delete_all) to { confirmDeleteShow = null; deleteAndMoveOn(show.episodes) }
             ),
             onDismiss = { confirmDeleteShow = null }
         )
@@ -1625,7 +1649,7 @@ fun RecordingsScreen(
             detail = recContext.getString(if (rec.isRecording) R.string.iptv_rec_delete_detail_recording else R.string.iptv_rec_delete_detail),
             actions = listOf(
                 recContext.getString(R.string.action_cancel) to { confirmDelete = null },
-                recContext.getString(R.string.action_delete) to { confirmDelete = null; viewModel.delete(rec) }
+                recContext.getString(R.string.action_delete) to { confirmDelete = null; deleteAndMoveOn(listOf(rec)) }
             ),
             onDismiss = { confirmDelete = null }
         )
