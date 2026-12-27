@@ -441,6 +441,9 @@ fun LiveTvPlayerScreen(
     // Catch-up seeking: Left/Right move a target time; the seek happens once you stop pressing.
     var scrubTargetMs by remember { mutableStateOf<Long?>(null) }
     var scrubToken by remember { mutableIntStateOf(0) }
+    // The next OK only says "here", so it doesn't bring up the bar over the skipping.
+    val skipConfirm = remember { SkipConfirm() }
+    LaunchedEffect(bannerVisible) { if (!bannerVisible) skipConfirm.forget() }
     val recordingId = catchupSession?.recordingId
     val finishedRecording = if ((settings.showCommercialSkip || settings.autoSkipCommercials) && recordingId != null) {
         recordings.firstOrNull { it.id == recordingId && it.status == RecordingStatus.DONE }
@@ -543,6 +546,7 @@ fun LiveTvPlayerScreen(
         val from = scrubTargetMs ?: positionMs
         scrubTargetMs = (from + if (forward) step else -step).coerceIn(0L, length)
         scrubToken++
+        skipConfirm.skipped()
         showBanner()
     }
 
@@ -1199,6 +1203,12 @@ fun LiveTvPlayerScreen(
                             openGear()
                         } else when {
                             playback.error != null && (playback.reconnectAttempt > 8 || playingRecording) -> viewModel.playback.retry()
+                            // Skipping in a recording or a past show: the first OK settles on the spot (at once,
+                            // if the jump was still waiting) and Left / Right carry on skipping; the next one opens the bar.
+                            archive && skipConfirm.takeOk() -> scrubTargetMs?.let { target ->
+                                viewModel.seekCatchupTo(target); positionMs = target; scrubTargetMs = null
+                                scrubToken++
+                            }
                             RemoteHostDefaults.liveOkAction(settings, recentChannelsAvailable()) == RemoteAction.OPEN_RECENT_CHANNELS ->
                                 openRecentChannels()
                             // OK: the full panel (timeline, buttons, options), on Play/Pause.

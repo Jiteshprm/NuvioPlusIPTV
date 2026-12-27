@@ -21,6 +21,7 @@ too. Typing in the box uses the box instead and leaves this file alone.
 ## Rewind Anytime
 
 ## Recordings
+- In a recording or a past show, skip with Left / Right and press OK: it settles on that spot and the bar stays closed, so Left / Right go on skipping, as often as you like. A second OK opens the bar. Try it with a recording that's still running too.
 - In Recordings, delete one from its card: the highlight leaves Delete and goes to the next recording in the list, where OK plays it. Try the last in the list, an episode of a show, and Delete All on a show.
 - When a catch-up download finishes and its recording plays, Back goes to Recordings, with that recording highlighted, not to Live TV.
 - In full screen, the channel's details card has only Watch now and, when there are any, Backups. In its list of shows, one on now has the same two, on its card and on holding OK. A past one has Play, Record, Play between and Record between (only on channels with catch-up), and one still to come has Record. The times screens name the channel on their first line, only to read: it has no arrows and the highlight doesn't stop on it.
