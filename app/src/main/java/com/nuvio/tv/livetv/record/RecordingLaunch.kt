@@ -30,6 +30,13 @@ object RecordingLaunch {
         liveId = recordingId
     }
 
+    /** A recording that began playing in Live TV itself: Back goes to Recordings, as if it was picked there. */
+    fun playedHere() {
+        RecordingsReturn.picked(openShow = null)
+        returnTo = Screen.Recordings.route
+        liveId = null
+    }
+
     /** The recording whose channel was opened live, once; null when a recording itself was played. */
     fun takeLive(): String? = liveId.also { liveId = null }
 

@@ -2495,6 +2495,8 @@ class LiveTvViewModel @Inject constructor(
         catchupDownloadJob?.cancel()
         if (playRecording(saved.recordingId, fromStart = true)) {
             saved.problem?.let { com.nuvio.tv.livetv.record.LiveTvNotice.show(it) }
+            // It's a recording like any other now: Back goes to Recordings, with this one highlighted.
+            com.nuvio.tv.livetv.record.RecordingLaunch.playedHere()
             beforeDownload = {}
             _catchupDownload.value = null
         } else {

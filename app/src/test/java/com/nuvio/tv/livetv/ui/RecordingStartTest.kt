@@ -330,6 +330,7 @@ class RecordingStartTest {
             assertEquals(com.nuvio.tv.livetv.record.CatchupDownload.State.Saved("rec9", null), h.viewModel.catchupDownload.value?.state)
             h.viewModel.playCatchupDownload()
             verify(exactly = 1) { h.playback.playSavedRecording(any(), file, "Drama", "rec9", 0L) }
+            assertEquals("Back goes to Recordings", com.nuvio.tv.ui.navigation.Screen.Recordings.route, com.nuvio.tv.livetv.record.RecordingLaunch.takeReturn())
             assertNull(h.viewModel.catchupDownload.value)
         } finally { file.delete(); h.store.clear(); connections.resetForTests() }
     }
