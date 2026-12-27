@@ -22,6 +22,9 @@
     <string name="iptv_settings_recording_priority">"Recording has priority"</string>
     <string name="iptv_settings_recording_priority_desc">"For when a recording starts and what you\'re playing has the provider\'s last connection. On: playing stops, the recording starts, and this TV switches to the channel being recorded. A show saved from catch-up shows how far it is instead, and plays when it\'s saved. Off: playing has priority, and the recording fails if there\'s no free connection. Needs Limit connections per provider."</string>
     <string name="iptv_recording_priority_switching">"Recording %1$s. Switching to %2$s, which needs this provider\'s connection."</string>
+    <!-- Recordings tab: for channels with catch-up. -->
+    <string name="iptv_settings_record_scheduled_live">"Record scheduled shows live"</string>
+    <string name="iptv_settings_record_scheduled_live_desc">"For channels with catch-up. On: a show set to record starts recording at its own time, as on any other channel, and uses one of the provider\'s connections while it airs. Off: it\'s saved from catch-up instead, about 10 minutes after it ends. Shows already on or over are still saved from catch-up. Applies to recordings you set or change from now on."</string>
     <!-- Recordings tab: how many of the recordings running now are listed at the top of Recordings. -->
     <string name="iptv_settings_active_recordings_shown">"Active recordings shown"</string>
     <string name="iptv_settings_active_recordings_shown_desc">"How many of the recordings running now are listed at the top of Recordings, one below the other. If more are running, a line says how many."</string>

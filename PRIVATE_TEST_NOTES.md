@@ -21,6 +21,7 @@ uses the box instead and leaves this file alone.
 ## Rewind Anytime
 
 ## Recordings
+- New, off by default: Settings, Live TV, Recordings, "Record scheduled shows live". On, set a show to come to record on a channel with catch-up: it should start at its own time, not 10 minutes after it ends. One set before that changes over when you change it. Shows on now or over are still saved from catch-up.
 - In a recording or a past show, skip with Left / Right and press OK: it settles on that spot and the bar stays closed, so Left / Right go on skipping, as often as you like. A second OK opens the bar. Try it with a recording that's still running too.
 - In Recordings, delete one from its card: the highlight leaves Delete and goes to the next recording in the list, where OK plays it. Try the last in the list, an episode of a show, and Delete All on a show.
 - When a catch-up download finishes and its recording plays, Back goes to Recordings, with that recording highlighted, not to Live TV.

@@ -830,6 +830,8 @@ data class LiveTvSettings(
     val limitProviderConnections: Boolean = false,
     /** With [limitProviderConnections] on: a recording takes the last connection from what's playing. Off: it fails. */
     val recordingPriority: Boolean = false,
+    /** Shows still to come are recorded as they air, also where they could be saved from catch-up. Off: from catch-up, after they end. */
+    val recordScheduledLive: Boolean = false,
     /** How many of the recordings running now Recordings shows at its top (0: all of them); a line counts the rest. */
     val activeRecordingsShown: Int = 2,
     /** Turn closed captions on automatically when a channel has them. */

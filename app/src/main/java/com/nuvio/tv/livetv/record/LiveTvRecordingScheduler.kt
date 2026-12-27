@@ -341,6 +341,8 @@ class LiveTvRecordingScheduler @Inject constructor(
     /** Extra time before and after recordings (Settings → Live TV → Recordings), kept up to date. */
     @Volatile private var padPreMs = PRE_MS
     @Volatile private var padPostMs = POST_MS
+    /** Shows still to come are recorded as they air, also on channels with catch-up (a Recordings setting). */
+    @Volatile private var recordLive = false
 
     /** Loads the schedules and sets their alarms (called when the app starts, or by an alarm). */
     @OptIn(FlowPreview::class)
@@ -351,6 +353,7 @@ class LiveTvRecordingScheduler @Inject constructor(
             prefs.settings.collect { st ->
                 padPreMs = st.recordPreMinutes.coerceAtLeast(0) * 60_000L
                 padPostMs = st.recordPostMinutes.coerceAtLeast(0) * 60_000L
+                recordLive = st.recordScheduledLive
             }
         }
         scope.launch {
@@ -433,7 +436,9 @@ class LiveTvRecordingScheduler @Inject constructor(
                     next.filter { it.seriesId == rule.id }.forEach { arm(it) }
                     return@withLock manualRecordingMessage(title, startMs, days) to true
                 }
-                val changed = current.changedTo(title, startMs, stopMs)
+                val changed = current.changedTo(title, startMs, stopMs).let {
+                    if (recordLive && it.startMs > System.currentTimeMillis()) it.copy(useCatchup = false) else it
+                }
                 if (_schedules.value.any { it.id != id && it.channel.key == changed.channel.key && it.listedStartMs == changed.listedStartMs })
                     return@withLock context.getString(R.string.iptv_rec_already_set, changed.title) to false
                 val next = _schedules.value.map { if (it.id == id) changed else it }.sortedBy { it.startMs }
@@ -590,7 +595,7 @@ class LiveTvRecordingScheduler @Inject constructor(
         startImmediately: Boolean = true
     ): Pair<RecordingSchedule?, String> {
         val now = System.currentTimeMillis()
-        val useCatchup = channel.catchup != null && (channel.catchup.days > 0) &&
+        val useCatchup = !(recordLive && program.startMs > now) && channel.catchup != null && (channel.catchup.days > 0) &&
             (channel.stalkerRef == null || (!program.providerProgramId.isNullOrBlank() &&
                 program.providerSourceIdentity == channel.stalkerRef.sourceIdentity))
         val title = cleanTitle(program.title)

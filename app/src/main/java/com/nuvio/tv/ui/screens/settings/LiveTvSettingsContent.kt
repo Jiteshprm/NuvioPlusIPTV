@@ -1886,6 +1886,13 @@ internal fun LiveTvSettingsContent(
                         enabled = s.limitProviderConnections,
                         expandSubtitleOnFocus = true
                     )
+                    SettingsToggleRow(
+                        context.getString(R.string.iptv_settings_record_scheduled_live),
+                        context.getString(R.string.iptv_settings_record_scheduled_live_desc),
+                        s.recordScheduledLive,
+                        { update { it.copy(recordScheduledLive = !it.recordScheduledLive) } },
+                        expandSubtitleOnFocus = true
+                    )
                     SettingsActionRow(
                         title = context.getString(R.string.iptv_settings_active_recordings_shown),
                         subtitle = context.getString(R.string.iptv_settings_active_recordings_shown_desc),

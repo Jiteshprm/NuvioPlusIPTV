@@ -84,6 +84,12 @@ class ConnectionSettingsPreferencesTest {
         assertTrue(preferences.currentSettings().recordingPriority)
     }
 
+    @Test fun `recording scheduled shows live starts off, and is kept once turned on`() = runTest {
+        assertFalse(preferences.currentSettings().recordScheduledLive)
+        preferences.updateSettings { it.copy(recordScheduledLive = true) }
+        assertTrue(preferences.currentSettings().recordScheduledLive)
+    }
+
     @Test fun `the recordings order is ascending until changed, and is kept`() = runTest {
         assertFalse(preferences.currentSettings().recordingsDescending)
         preferences.updateSettings { it.copy(recordingsDescending = true) }
