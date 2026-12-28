@@ -3553,6 +3553,8 @@ class LiveTvPlaybackController @Inject constructor(
                 )
             }
         }
+        // The rewind buffer hands over what it reads itself.
+        val webCopy = if (timeshift.session == null || url.startsWith("http", true)) com.nuvio.tv.livetv.web.WebStream.next() else null
         return com.nuvio.tv.livetv.multiview.LiveTvMediaSourceBuilder(
             drm = currentChannel?.drm,
             mediaId = tuneMediaId,
@@ -3560,6 +3562,8 @@ class LiveTvPlaybackController @Inject constructor(
                 val http = shareable?.wrap(factory) ?: factory
                 if (trackDirect) (directResponse ?: DirectTsHandoff(scope).also { directResponse = it }).wrap(http) else http
             } else null,
+            // The web view copies the stream from what the player reads.
+            httpDecorator = webCopy,
             forcedMime = forcedMime,
             bufferSize = bufferSize,
             stalkerPolicy = stalkerMediaPolicy,

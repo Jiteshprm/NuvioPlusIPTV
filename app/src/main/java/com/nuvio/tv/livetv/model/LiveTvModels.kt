@@ -834,6 +834,11 @@ data class LiveTvSettings(
     val recordingPriority: Boolean = false,
     /** Shows still to come are recorded as they air, also where they could be saved from catch-up. Off: from catch-up, after they end. */
     val recordScheduledLive: Boolean = false,
+    /** The web view: a page on the network with what's on the TV, its remote and the channels ([com.nuvio.tv.livetv.web]). */
+    val webView: Boolean = false,
+    /** The address of this device it's open on ("0.0.0.0": all of them), and its port. */
+    val webViewHost: String = "0.0.0.0",
+    val webViewPort: Int = 8080,
     /** How many of the recordings running now Recordings shows at its top (0: all of them); a line counts the rest. */
     val activeRecordingsShown: Int = 2,
     /** Turn closed captions on automatically when a channel has them. */

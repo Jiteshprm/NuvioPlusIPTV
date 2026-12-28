@@ -1498,7 +1498,7 @@ open class MainActivity : ComponentActivity(), com.nuvio.tv.remote.RemoteInputOw
                             finishAffinity()
                             finishAndRemoveTask()
                             // Full exit can close the UI, but the DVR shares this process.
-                            if (confirmExitEnabled && LiveTvRecordingService.canTerminateOnExit()) {
+                            if (confirmExitEnabled && LiveTvRecordingService.canTerminateOnExit() && !com.nuvio.tv.livetv.web.WebViewHost.wanted) {
                                 android.os.Process.killProcess(android.os.Process.myPid())
                             }
                         } else {
@@ -1756,6 +1756,7 @@ open class MainActivity : ComponentActivity(), com.nuvio.tv.remote.RemoteInputOw
         if (freshOpen) com.nuvio.tv.livetv.ui.LiveTvAppOpens.count++
         // Keep the existing guide preload schedule relative to Home readiness.
         lifecycleScope.launch { runCatching { com.nuvio.tv.livetv.startup.LiveTvPreload.start(this@MainActivity) } }
+        runCatching { com.nuvio.tv.livetv.web.WebViewHost.start(this) }
         // Live TV fork: Home drawn (see AppSettled): Sports' first scores round and the Calendar's
         // first look-ups wait for it, so they don't land while Home is still loading.
         runCatching { fullyDrawnReporter.addOnReportDrawnListener { com.nuvio.tv.livetv.startup.AppSettled.markDrawn() } }

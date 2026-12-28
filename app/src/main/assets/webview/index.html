@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Live TV</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1 id="title">Live TV</h1>
+  <span id="playing-name"></span>
+  <span class="grow"></span>
+  <span id="link" role="status">Connecting…</span>
+</header>
+
+<main>
+  <section id="screen" class="card" aria-label="Screen">
+    <div id="stage">
+      <img id="shot" alt="What is on the TV" hidden>
+      <video id="video" playsinline controls hidden></video>
+      <div id="stage-note">No picture yet</div>
+    </div>
+    <div id="stage-bar">
+      <button id="stream" class="main">Stream</button>
+      <button id="refresh">Refresh picture</button>
+      <span id="stage-status" role="status"></span>
+    </div>
+  </section>
+
+  <section id="remote" class="card" aria-label="Remote control">
+    <div class="keys three">
+      <button data-key="power" title="Power">⏻</button>
+      <button data-key="home" title="Home">Home</button>
+      <button data-key="menu" title="Menu">Menu</button>
+    </div>
+    <div id="pad">
+      <button data-key="up" aria-label="Up" class="up">▲</button>
+      <button data-key="left" aria-label="Left" class="left">◀</button>
+      <button data-key="ok" class="ok">OK</button>
+      <button data-key="right" aria-label="Right" class="right">▶</button>
+      <button data-key="down" aria-label="Down" class="down">▼</button>
+    </div>
+    <div class="keys three">
+      <button data-key="back">Back</button>
+      <button data-key="info">Info</button>
+      <button data-key="guide">Guide</button>
+    </div>
+    <div class="keys three">
+      <button data-key="volup" title="Volume up">Vol +</button>
+      <button data-key="mute" title="Mute">Mute</button>
+      <button data-key="chup" title="Channel up">CH +</button>
+      <button data-key="voldown" title="Volume down">Vol −</button>
+      <button data-key="last" title="Previous channel">Last</button>
+      <button data-key="chdown" title="Channel down">CH −</button>
+    </div>
+    <div class="keys five">
+      <button data-key="rew" title="Rewind">⏪︎</button>
+      <button data-key="playpause" title="Play / Pause">⏯︎</button>
+      <button data-key="ff" title="Fast forward">⏩︎</button>
+      <button data-key="stop" title="Stop">⏹︎</button>
+      <button data-key="record" title="Record" class="rec">●</button>
+    </div>
+    <div class="keys three num">
+      <button data-key="1">1</button><button data-key="2">2</button><button data-key="3">3</button>
+      <button data-key="4">4</button><button data-key="5">5</button><button data-key="6">6</button>
+      <button data-key="7">7</button><button data-key="8">8</button><button data-key="9">9</button>
+      <button data-key="captions" title="Subtitles">CC</button><button data-key="0">0</button><button data-key="audio" title="Audio track">Audio</button>
+    </div>
+    <div class="keys four">
+      <button data-key="red" aria-label="Red" class="c-red"></button>
+      <button data-key="green" aria-label="Green" class="c-green"></button>
+      <button data-key="yellow" aria-label="Yellow" class="c-yellow"></button>
+      <button data-key="blue" aria-label="Blue" class="c-blue"></button>
+    </div>
+    <p class="hint">Hold a button to hold the key. On a keyboard: arrows, Enter, Backspace for Back, digits.</p>
+  </section>
+
+  <section id="panel" aria-label="Live TV">
+    <div class="card col" id="groups-col">
+      <div class="col-head"><span>Groups</span></div>
+      <div class="list" id="groups"></div>
+    </div>
+    <div class="card col" id="channels-col">
+      <div class="col-head">
+        <span id="group-name">Channels</span><span id="group-count" class="dim"></span>
+        <input id="search" type="search" placeholder="Search channels" aria-label="Search channels">
+      </div>
+      <div class="list" id="channels"></div>
+    </div>
+    <div class="card col" id="info-col">
+      <div id="info"></div>
+    </div>
+  </section>
+</main>
+<div id="toast" role="status"></div>
+<script src="mpegts.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

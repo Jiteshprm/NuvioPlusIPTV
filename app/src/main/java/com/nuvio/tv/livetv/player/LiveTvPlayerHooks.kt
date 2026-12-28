@@ -54,7 +54,12 @@ class LiveTvPlayerHooks @Inject constructor(
         fun onCatchupStalled(): Boolean
         /** A recording is about to stop what's playing here: how to play it again, or go on to the recording. */
         fun onInterrupted(): com.nuvio.tv.livetv.record.RecordingPriority.Interrupted?
+        /** Another channel picked in the web view, with this screen on the TV. False: it can't change channel. */
+        fun onWebZap(channel: LiveChannel): Boolean = false
     }
+
+    /** Main thread. */
+    internal fun zapFromWeb(channel: LiveChannel): Boolean = newestOwner()?.onWebZap(channel) == true
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val owners = ArrayList<Owner>()

@@ -295,6 +295,9 @@ class LiveTvPreferences @Inject internal constructor(
         val limitProviderConnections = booleanPreferencesKey("limit_provider_connections")
         val recordingPriority = booleanPreferencesKey("recording_priority")
         val recordScheduledLive = booleanPreferencesKey("record_scheduled_live")
+        val webView = booleanPreferencesKey("web_view")
+        val webViewHost = stringPreferencesKey("web_view_host")
+        val webViewPort = intPreferencesKey("web_view_port")
         val activeRecordingsShown = intPreferencesKey("active_recordings_shown")
         val recordingsDescending = booleanPreferencesKey("recordings_descending")
         val recordShareConnection = booleanPreferencesKey("record_share_connection")
@@ -991,6 +994,9 @@ class LiveTvPreferences @Inject internal constructor(
             limitProviderConnections = p[Keys.limitProviderConnections] ?: d.limitProviderConnections,
             recordingPriority = p[Keys.recordingPriority] ?: d.recordingPriority,
             recordScheduledLive = p[Keys.recordScheduledLive] ?: d.recordScheduledLive,
+            webView = p[Keys.webView] ?: d.webView,
+            webViewHost = p[Keys.webViewHost] ?: d.webViewHost,
+            webViewPort = p[Keys.webViewPort]?.takeIf { it in 1024..65535 } ?: d.webViewPort,
             activeRecordingsShown = p[Keys.activeRecordingsShown]?.coerceAtLeast(0) ?: d.activeRecordingsShown,
             recordingsDescending = p[Keys.recordingsDescending] ?: d.recordingsDescending,
             recordShareConnection = p[Keys.recordShareConnection] ?: d.recordShareConnection,
@@ -1459,6 +1465,9 @@ class LiveTvPreferences @Inject internal constructor(
         p[Keys.limitProviderConnections] = s.limitProviderConnections
         p[Keys.recordingPriority] = s.recordingPriority
         p[Keys.recordScheduledLive] = s.recordScheduledLive
+        p[Keys.webView] = s.webView
+        p[Keys.webViewHost] = s.webViewHost
+        p[Keys.webViewPort] = s.webViewPort
         p[Keys.activeRecordingsShown] = s.activeRecordingsShown
         p[Keys.recordingsDescending] = s.recordingsDescending
         p[Keys.recordShareConnection] = s.recordShareConnection
@@ -3039,7 +3048,8 @@ class LiveTvPreferences @Inject internal constructor(
          */
         private val SYNC_EXCLUDED_BASE = setOf(
             "last_channel", "previous_channel", "last_group", "recent", "on_demand_imports", "channel_quality", "developer_tools", "recording_storage", "detect_recording_commercials", "recording_optimization",
-            "audio_passthrough", "buffer_size", "adaptive_live_buffer", "match_frame_rate", "frame_rate_mode", "aspect_mode", "remote_buttons_v1"
+            "audio_passthrough", "buffer_size", "adaptive_live_buffer", "match_frame_rate", "frame_rate_mode", "aspect_mode", "remote_buttons_v1",
+            "web_view", "web_view_host", "web_view_port"
         )
         private val PROFILE_SUFFIX = Regex("""_p\d+$""")
         /** A playlist id (they are random UUIDs). */

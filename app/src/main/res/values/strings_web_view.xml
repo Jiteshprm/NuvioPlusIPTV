@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings, Live TV, WebView: a page on the home network to watch and control this TV from a browser. -->
+    <string name="web_view_title">"WebView"</string>
+    <string name="web_view_tab_subtitle">"Watch and control this TV from a web browser"</string>
+    <string name="web_view_on">"WebView"</string>
+    <string name="web_view_on_desc">"Opens a page for the browsers on your network, with a picture or the live stream of what\'s playing here, a remote control and the Live TV channels. The stream is copied from this TV\'s playback, so it doesn\'t use another connection of the provider."</string>
+    <string name="web_view_interface">"Interface"</string>
+    <string name="web_view_interface_desc">"Which of this device\'s network addresses the page is open on"</string>
+    <string name="web_view_interface_all">"All (%1$s)"</string>
+    <string name="web_view_port">"Port"</string>
+    <string name="web_view_port_desc">"From 1024 to 65535"</string>
+    <string name="web_view_port_wrong">"The port has to be a number from 1024 to 65535"</string>
+    <string name="web_view_off">"Off"</string>
+    <string name="web_view_open_at">"Open at %1$s"</string>
+    <string name="web_view_failed">"Couldn\'t open %1$s:%2$d (%3$s). Trying again by itself."</string>
+    <string name="web_view_note">"There is no password: anyone on your network who opens the page can see what\'s playing and use the remote. Don\'t open this port to the internet on your router."</string>
+    <string name="web_view_notification">"WebView is on"</string>
+    <string name="web_view_player_credit">"Plays the live stream on the WebView page. Licensed under the Apache License, Version 2.0."</string>
+</resources>

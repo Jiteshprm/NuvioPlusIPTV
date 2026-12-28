@@ -1,0 +1,139 @@
+package com.nuvio.tv.livetv.web
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
+import android.os.Build
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.HttpDataSource
+import com.nuvio.tv.livetv.thumbs.NativeThumbs
+import com.nuvio.tv.livetv.thumbs.SeekThumbDecoders
+import java.io.File
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * What the player reads, copied for the web view as it comes in (see [TsRelay]). Off, or for anything that isn't a
+ * transport stream, it costs a check per read. Nothing here may get in the player's way: a failure is dropped.
+ */
+internal object WebStream {
+    val relay = TsRelay()
+
+    /** The web view is on. */
+    @Volatile var on = false
+        set(value) { field = value; if (!value) relay.reset() }
+
+    private val ids = AtomicLong()
+    /** The piece being read, so two loaders of one stream don't mix. */
+    @Volatile private var reading: Piece? = null
+
+    /** The player is about to open another stream: the one before is no longer what's on. */
+    @UnstableApi
+    fun next(): (HttpDataSource.Factory) -> HttpDataSource.Factory {
+        val id = ids.incrementAndGet()
+        if (on) relay.reset()
+        return { factory -> wrap(factory, id) }
+    }
+
+    /** One stream read by something other than the player's own loader (the rewind buffer). */
+    fun input(): Input = Input(ids.incrementAndGet())
+
+    class Input internal constructor(private val id: Long) {
+        private var piece: Piece? = null
+        fun read(buffer: ByteArray, length: Int) {
+            if (!on) return
+            (piece ?: Piece(id).also { piece = it }).read(buffer, 0, length)
+        }
+        /** Its connection ended; the next bytes are from another one. */
+        fun ended() { piece?.close(); piece = null }
+    }
+
+    @UnstableApi
+    private fun wrap(factory: HttpDataSource.Factory, id: Long): HttpDataSource.Factory = object : HttpDataSource.Factory {
+        override fun setDefaultRequestProperties(defaultRequestProperties: Map<String, String>): HttpDataSource.Factory {
+            factory.setDefaultRequestProperties(defaultRequestProperties)
+            return this
+        }
+
+        override fun createDataSource(): HttpDataSource {
+            val network = factory.createDataSource()
+            return object : HttpDataSource by network {
+                private var piece: Piece? = null
+
+                override fun open(dataSpec: DataSpec): Long {
+                    piece?.close()
+                    piece = null
+                    return network.open(dataSpec)
+                }
+
+                override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                    val n = network.read(buffer, offset, length)
+                    if (n > 0 && on) (piece ?: Piece(id).also { piece = it }).read(buffer, offset, n)
+                    return n
+                }
+
+                override fun close() {
+                    piece?.close()
+                    piece = null
+                    network.close()
+                }
+            }
+        }
+    }
+
+    /** One response. Its first bytes say whether it's a transport stream; a playlist, a key or an MP4 is left alone. */
+    internal class Piece(private val id: Long) {
+        private var start: ByteArray? = ByteArray(PROBE)
+        private var size = 0
+        private var passes = false
+
+        fun read(buffer: ByteArray, offset: Int, length: Int) {
+            runCatching {
+                val probe = start
+                if (probe == null) { if (passes) relay.feed(id, buffer, offset, length); return }
+                val n = minOf(length, PROBE - size)
+                System.arraycopy(buffer, offset, probe, size, n)
+                size += n
+                if (size < PROBE) return
+                start = null
+                passes = isTransportStream(probe) && claim()
+                if (!passes) return
+                relay.newPiece()
+                relay.feed(id, probe, 0, PROBE)
+                if (length > n) relay.feed(id, buffer, offset + n, length - n)
+            }
+        }
+
+        /** One at a time per stream (its sound can come as a stream of its own); a newer stream doesn't wait for an older. */
+        private fun claim(): Boolean = synchronized(WebStream) { (reading.let { it == null || it.id < id }).also { if (it) reading = this } }
+
+        fun close() = synchronized(WebStream) { if (reading === this) reading = null }
+    }
+
+    private const val PROBE = 188 * 4
+
+    internal fun isTransportStream(b: ByteArray): Boolean =
+        (0 until 188).any { i -> b[i] == TsRelay.SYNC && b[i + 188] == TsRelay.SYNC && b[i + 376] == TsRelay.SYNC }
+
+    /** The last clean picture that came in, decoded; null when there is none. Slow: not for the main thread. */
+    @Synchronized fun still(context: Context, maxW: Int, maxH: Int): Bitmap? {
+        val bytes = relay.keyframe() ?: return null
+        val mime = when (relay.format?.video) { "hevc" -> "video/hevc"; "mpeg2" -> "video/mpeg2"; else -> "video/avc" }
+        val file = File(context.cacheDir, "webview-still.ts")
+        return try {
+            file.writeBytes(bytes)
+            // Android's own reader gives the full size, but may want a decoder the playing video needs.
+            val full = if (SeekThumbDecoders.safe(mime, 1920, 1080)) runCatching { decode(file, maxW, maxH) }.getOrNull() else null
+            full ?: runCatching { NativeThumbs.Reader.open(file.path)?.let { r -> try { r.frameAt(0, 320, 180) } finally { r.close() } } }.getOrNull()
+        } catch (_: java.io.IOException) { null } finally { file.delete() }
+    }
+
+    private fun decode(file: File, maxW: Int, maxH: Int): Bitmap? {
+        val reader = MediaMetadataRetriever()
+        try {
+            reader.setDataSource(file.path)
+            return if (Build.VERSION.SDK_INT >= 27) reader.getScaledFrameAtTime(-1, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, maxW, maxH)
+            else reader.getFrameAtTime(-1, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+        } finally { runCatching { reader.release() } }
+    }
+}

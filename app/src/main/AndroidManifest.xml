@@ -141,6 +141,16 @@
                 android:value="Recording a live TV broadcast the user scheduled, for as long as the program runs" />
         </service>
 
+        <!-- Live TV fork: keeps the web view's page working while another app is on the TV. -->
+        <service
+            android:name=".livetv.web.WebViewService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync|specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="A page on the home network the user turned on, to watch and control this TV from a browser" />
+        </service>
+
         <service
             android:name=".core.player.ExternalPlaybackKeepAliveService"
             android:exported="false"

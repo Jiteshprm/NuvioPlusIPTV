@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -101,7 +102,7 @@ private val LIVE_TV_SUBTITLE = R.string.iptv_settings_playlists_tv_guide_and_cha
 
 /**
  * Live TV settings are one place in Settings with a row of tabs across the top of it (Setup,
- * Guide, Playback, Recordings, Integration): [HUB] is that tabbed page. [ALL] is the old single
+ * Guide, Playback, Recordings, Integration, WebView): [HUB] is that tabbed page. [ALL] is the old single
  * long list, kept for the guide's long-press menu. The others are the tabs themselves.
  */
 internal enum class LiveTvPage(
@@ -116,10 +117,11 @@ internal enum class LiveTvPage(
     PLAYBACK(R.string.iptv_settings_live_tv, R.string.iptv_settings_picture_sound_and_pausing, R.string.iptv_settings_playback),
     RECORDINGS(R.string.iptv_settings_live_tv, R.string.iptv_settings_recordings_tab_subtitle, R.string.iptv_settings_recordings),
     ON_DEMAND(R.string.iptv_settings_on_demand, R.string.iptv_settings_movies_and_shows_from_your_provider, R.string.iptv_settings_on_demand),
-    INTEGRATION(R.string.iptv_settings_live_tv, R.string.iptv_settings_how_live_tv_shows_up_in_the_rest, R.string.iptv_settings_integration)
+    INTEGRATION(R.string.iptv_settings_live_tv, R.string.iptv_settings_how_live_tv_shows_up_in_the_rest, R.string.iptv_settings_integration),
+    WEBVIEW(R.string.iptv_settings_live_tv, R.string.web_view_tab_subtitle, R.string.web_view_title)
 }
 
-private val LIVE_TABS = listOf(LiveTvPage.MAIN, LiveTvPage.GUIDE, LiveTvPage.PLAYBACK, LiveTvPage.RECORDINGS, LiveTvPage.INTEGRATION)
+private val LIVE_TABS = listOf(LiveTvPage.MAIN, LiveTvPage.GUIDE, LiveTvPage.PLAYBACK, LiveTvPage.RECORDINGS, LiveTvPage.INTEGRATION, LiveTvPage.WEBVIEW)
 
 /** The row of tabs across the top of Live TV settings; moving onto one shows it. */
 @Composable
@@ -259,6 +261,8 @@ private sealed interface LiveDialog {
     data object OpenGroupChoice : LiveDialog
     data object BannerTime : LiveDialog
     data object OverlayTime : LiveDialog
+    data object WebHost : LiveDialog
+    data object WebPort : LiveDialog
     data object PlaylistRefresh : LiveDialog
     data object EpgRefresh : LiveDialog
     data object Dns : LiveDialog
@@ -305,6 +309,11 @@ private fun dnsDescription(context: Context, value: com.nuvio.tv.livetv.data.Dns
 }
 private val REFRESH_HOURS = listOf(3, 6, 12, 24, 48, 72, 168)
 private val BANNER_SECONDS = listOf(3, 5, 8, 10, 15)
+/** "All (0.0.0.0)", or an address with the name of its connection. */
+private fun webHostLabel(context: android.content.Context, host: String): String =
+    if (host == com.nuvio.tv.livetv.web.WebViewHost.ANY) context.getString(R.string.web_view_interface_all, host)
+    else com.nuvio.tv.livetv.web.WebViewHost.interfaces().firstOrNull { it.second == host }?.let { "${it.second} (${it.first})" } ?: host
+
 private val OVERLAY_SECONDS = listOf(15, 30, 60, 120, 0)
 
 private fun overlaySecondsLabel(context: android.content.Context, seconds: Int): String = context.getString(when (seconds) {
@@ -2166,6 +2175,45 @@ internal fun LiveTvSettingsContent(
             // Downloads (where they save, quality): Settings › Downloads.
 
             // ------------------------------------------------------------ Help
+            // ------------------------------------------------------------ WebView
+            if (show(LiveTvPage.WEBVIEW)) item(key = "webview") {
+                val web by com.nuvio.tv.livetv.web.WebViewHost.status.collectAsState()
+                val state = when (val w = web) {
+                    com.nuvio.tv.livetv.web.WebViewHost.Status.Off -> context.getString(R.string.web_view_off)
+                    is com.nuvio.tv.livetv.web.WebViewHost.Status.On -> context.getString(R.string.web_view_open_at, w.addresses.joinToString("  ·  "))
+                    is com.nuvio.tv.livetv.web.WebViewHost.Status.Failed -> context.getString(R.string.web_view_failed, s.webViewHost, s.webViewPort, w.reason)
+                }
+                LiveSection(
+                    title = context.getString(R.string.web_view_title),
+                    summary = state,
+                    icon = Icons.Default.Language,
+                    open = "webview" in open,
+                    onToggle = { toggle("webview") },
+                    focusFirst = firstFocus(LiveTvPage.WEBVIEW)
+                ) {
+                    SettingsToggleRow(
+                        context.getString(R.string.web_view_on),
+                        context.getString(R.string.web_view_on_desc),
+                        s.webView,
+                        { update { it.copy(webView = !it.webView) } },
+                        expandSubtitleOnFocus = true
+                    )
+                    SettingsActionRow(
+                        title = context.getString(R.string.web_view_interface),
+                        subtitle = context.getString(R.string.web_view_interface_desc),
+                        value = webHostLabel(context, s.webViewHost),
+                        onClick = { dialog = LiveDialog.WebHost }
+                    )
+                    SettingsActionRow(
+                        title = context.getString(R.string.web_view_port),
+                        subtitle = context.getString(R.string.web_view_port_desc),
+                        value = s.webViewPort.toString(),
+                        onClick = { dialog = LiveDialog.WebPort }
+                    )
+                    SettingsNote(context.getString(R.string.web_view_note))
+                }
+            }
+
             if (show(LiveTvPage.MAIN)) item(key = "help") {
                 val crashContext = androidx.compose.ui.platform.LocalContext.current
                 LiveSection(
@@ -2836,6 +2884,25 @@ internal fun LiveTvSettingsContent(
             selectedValue = s.infoBannerSeconds,
             onOptionSelected = { v -> update { it.copy(infoBannerSeconds = v) }; close() },
             onDismiss = close
+        )
+        LiveDialog.WebHost -> SettingsSingleChoiceDialog(
+            title = context.getString(R.string.web_view_interface),
+            // The one picked stays in the list while its network is away.
+            options = (listOf(com.nuvio.tv.livetv.web.WebViewHost.ANY) + com.nuvio.tv.livetv.web.WebViewHost.interfaces().map { it.second } + s.webViewHost).distinct()
+                .map { SettingsPickerOption(it, webHostLabel(context, it)) },
+            selectedValue = s.webViewHost,
+            onOptionSelected = { v -> update { it.copy(webViewHost = v) }; close() },
+            onDismiss = close
+        )
+        LiveDialog.WebPort -> TextInputDialog(
+            title = context.getString(R.string.web_view_port),
+            initial = s.webViewPort.toString(), hint = "8080", confirmLabel = context.getString(R.string.action_save), numeric = true,
+            onDismiss = close,
+            onConfirm = { v ->
+                val port = v.trim().toIntOrNull()
+                if (port != null && port in 1024..65535) { update { it.copy(webViewPort = port) }; close() }
+                else com.nuvio.tv.livetv.record.LiveTvNotice.show(context.getString(R.string.web_view_port_wrong))
+            }
         )
         LiveDialog.OverlayTime -> SettingsSingleChoiceDialog(
             title = context.getString(R.string.iptv_settings_overlay_stays_for),

@@ -549,6 +549,11 @@ class LiveTvViewModel @Inject constructor(
     /** A channel that won't play: another channel by the same name, if there is one. */
     override fun onLiveFailure(channelKey: String, canTry: (LiveChannel) -> Boolean): Boolean = switchToBackup(channelKey, canTry)
 
+    override fun onWebZap(channel: LiveChannel): Boolean {
+        preview(channel)
+        return true
+    }
+
     /** A replay that stopped: start it again from where it got to. */
     override fun onCatchupStalled(): Boolean {
         val s = _catchup.value

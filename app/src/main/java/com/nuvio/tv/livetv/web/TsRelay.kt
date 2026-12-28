@@ -1,0 +1,390 @@
+package com.nuvio.tv.livetv.web
+
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+
+/**
+ * Hands the transport stream the player is reading on to whoever is watching in a browser. It only copies: the
+ * player's bytes come in through [feed] as they arrive, so nothing is opened a second time at the provider.
+ *
+ *  - A viewer ([watch]) starts on a clean picture, with the stream's tables, and gets one video and one sound track
+ *    (a browser can't use the rest). Sound it can't play is left out altogether.
+ *  - Another channel, another format or a jump in the stream's clock ends every viewer's stream: a browser's player
+ *    can't carry on across those, so the page connects again, which takes a moment.
+ *  - A viewer that doesn't keep up skips ahead to a later clean picture. The player never waits for one.
+ *  - The last clean picture is kept ([keyframe]), for a still when the screen itself can't be copied.
+ */
+internal class TsRelay(private val maxQueue: Int = 12 shl 20, private val maxGroup: Int = 8 shl 20) {
+
+    data class Format(val video: String, val audio: String?)
+
+    private class Track(val pid: Int, val type: Int, val codec: String, val descriptors: ByteArray)
+
+    private var source = 0L
+    private val pkt = ByteArray(PACKET)
+    private var fill = 0
+    private var synced = false
+
+    private var pmtPid = -1
+    private val section = ByteArrayOutputStream()
+    private var sectionLength = -1
+    private var video: Track? = null
+    private var audio: Track? = null
+    private var pcrPid = -1
+    private var lastPcr = -1L
+    /** Layer 2 sound is announced like MP3, but no browser plays it: told apart by its first frame. */
+    private var layer = 0
+
+    /** Everything since the last clean picture, while somebody is watching. */
+    private var group = ByteArrayOutputStream()
+    private var grouping = false
+    /** The clean picture being put together, and how many pictures it has so far. */
+    private var building: ByteArrayOutputStream? = null
+    private var pictures = 0
+    private var still: ByteArray? = null
+
+    private val viewers = ArrayList<Viewer>()
+
+    @get:Synchronized val format: Format?
+        get() = video?.let { v -> Format(v.codec, audio?.let { if (it.codec == "mp3" && layer == 2) "mp2" else it.codec }) }
+
+    @get:Synchronized val watching: Int get() = viewers.size
+
+    /** One clean picture (and the few after it) with its tables, or null. */
+    @Synchronized fun keyframe(): ByteArray? = still
+
+    /** Another stream is being played, or none: what was kept is no longer what's on. */
+    @Synchronized fun reset() {
+        fill = 0
+        synced = false
+        pmtPid = -1
+        sectionLength = -1
+        video = null
+        audio = null
+        pcrPid = -1
+        lastPcr = -1L
+        layer = 0
+        still = null
+        building = null
+        restart()
+    }
+
+    /** The bytes that follow don't carry on from the last ones packet by packet (another piece of the same stream). */
+    @Synchronized fun newPiece() { fill = 0; synced = false }
+
+    /** What the player has just read. [from] tells streams apart: a newer one takes over, an older one is ignored. */
+    @Synchronized fun feed(from: Long, bytes: ByteArray, offset: Int, length: Int) {
+        if (from < source) return
+        if (from > source) { source = from; reset() }
+        var i = offset
+        val end = offset + length
+        while (i < end) {
+            if (!synced) {
+                if (bytes[i] != SYNC) { i++; continue }
+                synced = true
+                fill = 0
+            }
+            val n = minOf(PACKET - fill, end - i)
+            System.arraycopy(bytes, i, pkt, fill, n)
+            fill += n
+            i += n
+            if (fill == PACKET) {
+                fill = 0
+                if (pkt[0] != SYNC) { synced = false; continue }
+                packet(pkt)
+            }
+        }
+        viewers.forEach { it.flush() }
+    }
+
+    /** The stream as a browser can play it, from the next clean picture on. Blocks on reading; ends at -1. */
+    @Synchronized fun watch(sound: Boolean): InputStream = Viewer(sound).also { v ->
+        viewers += v
+        if (grouping && group.size() > 0) v.begin(group.toByteArray())
+    }
+
+    // ------------------------------------------------------------ the stream
+
+    private fun packet(p: ByteArray) {
+        val pid = ((p[1].toInt() and 0x1F) shl 8) or (p[2].toInt() and 0xFF)
+        val starts = (p[1].toInt() and 0x40) != 0
+        val control = (p[3].toInt() shr 4) and 0x3
+        val adaptation = if (control >= 2) p[4].toInt() and 0xFF else -1
+        val at = when (control) { 1 -> 4; 3 -> 5 + adaptation; else -> PACKET }
+        if (pid == 0) { if (starts && at < PACKET) readPat(p, at); return }
+        if (pid == pmtPid) { if (at < PACKET) readPmt(p, at, starts); return }
+        val v = video ?: return
+        if (pid == pcrPid && adaptation >= 7 && (p[5].toInt() and 0x10) != 0 && jumped(clock(p, 6))) restart()
+        val isVideo = pid == v.pid
+        val isAudio = pid == audio?.pid
+        if (!isVideo && !isAudio && pid != pcrPid) return
+        if (isAudio && starts && layer == 0 && at < PACKET) layer = mpegLayer(p, at)
+        val clean = isVideo && starts && ((adaptation > 0 && (p[5].toInt() and 0x40) != 0) || (at < PACKET && opensClean(p, at, v.codec)))
+        if (isVideo && starts) picture(clean)
+        building?.let { b -> if (!isAudio) { if (b.size() < MAX_STILL) b.write(p, 0, PACKET) else building = null } }
+        if (clean) {
+            group = ByteArrayOutputStream(if (viewers.isEmpty()) 32 else 1 shl 20)
+            grouping = viewers.isNotEmpty()
+        }
+        if (grouping) { if (group.size() < maxGroup) group.write(p, 0, PACKET) else { grouping = false; group = ByteArrayOutputStream() } }
+        if (viewers.isNotEmpty()) viewers.forEach { it.offer(p, isAudio, clean) }
+    }
+
+    /** Counts pictures into the still: a decoder gives the first one back once it has seen a few more. */
+    private fun picture(clean: Boolean) {
+        if (clean) { building = ByteArrayOutputStream(256 * 1024).apply { write(tables(sound = false, 0)) }; pictures = 0 }
+        val b = building ?: return
+        if (++pictures > STILL_PICTURES) { still = b.toByteArray(); building = null }
+    }
+
+    private fun jumped(pcr: Long): Boolean {
+        val last = lastPcr
+        lastPcr = pcr
+        if (last < 0) return false
+        val step = (pcr - last) and CLOCK_MASK
+        return minOf(step, CLOCK_MASK - step) > MAX_STEP
+    }
+
+    /** Ends what viewers have: what comes next doesn't follow from it. */
+    private fun restart() {
+        grouping = false
+        group = ByteArrayOutputStream()
+        building = null
+        // Whoever hasn't had anything yet can begin with what comes.
+        viewers.filter { it.begun }.forEach { it.end() }
+    }
+
+    private fun readPat(p: ByteArray, at: Int) {
+        var i = at + 1 + (p[at].toInt() and 0xFF)
+        if (i + 12 > PACKET || p[i].toInt() != 0) return
+        val end = minOf(i + 3 + length12(p, i + 1) - 4, PACKET)
+        i += 8
+        while (i + 4 <= end) {
+            val program = ((p[i].toInt() and 0xFF) shl 8) or (p[i + 1].toInt() and 0xFF)
+            val pid = pid13(p, i + 2)
+            if (program != 0) {
+                if (pid != pmtPid) { pmtPid = pid; sectionLength = -1 }
+                return
+            }
+            i += 4
+        }
+    }
+
+    /** The program's tracks. The table can take more than one packet. */
+    private fun readPmt(p: ByteArray, at: Int, starts: Boolean) {
+        var i = at
+        if (starts) {
+            i = at + 1 + (p[at].toInt() and 0xFF)
+            if (i + 3 > PACKET || p[i].toInt() != 2) { sectionLength = -1; return }
+            section.reset()
+            sectionLength = 3 + length12(p, i + 1)
+        } else if (sectionLength < 0) return
+        section.write(p, i, minOf(PACKET - i, sectionLength - section.size()))
+        if (section.size() < sectionLength) return
+        val s = section.toByteArray()
+        sectionLength = -1
+        if (s.size < 16) return
+        var at2 = 12 + length12(s, 10)
+        val tracks = ArrayList<Track>()
+        while (at2 + 5 <= s.size - 4) {
+            val type = s[at2].toInt() and 0xFF
+            val info = length12(s, at2 + 3)
+            val descriptors = s.copyOfRange(at2 + 5, minOf(at2 + 5 + info, s.size - 4).coerceAtLeast(at2 + 5))
+            codecOf(type, descriptors)?.let { tracks += Track(pid13(s, at2 + 1), type, it, descriptors) }
+            at2 += 5 + info
+        }
+        val v = tracks.firstOrNull { it.codec in VIDEO }
+        val a = tracks.firstOrNull { it.codec !in VIDEO }
+        if (v?.pid == video?.pid && v?.type == video?.type && a?.pid == audio?.pid && a?.codec == audio?.codec) return
+        val had = video != null
+        video = v
+        audio = a
+        layer = 0
+        pcrPid = pid13(s, 8)
+        if (had) restart()
+    }
+
+    // ------------------------------------------------------------ what a viewer gets
+
+    /** This program's tables with only the tracks a viewer gets. */
+    private fun tables(sound: Boolean, count: Int): ByteArray {
+        val v = video ?: return ByteArray(0)
+        val a = audio.takeIf { sound }
+        val pat = byteArrayOf(0, 1, (0xE0 or (PMT_OUT shr 8)).toByte(), PMT_OUT.toByte())
+        val body = ByteArrayOutputStream()
+        body.write(0xE0 or (pcrPid shr 8)); body.write(pcrPid); body.write(0xF0); body.write(0)
+        for (t in listOfNotNull(v, a)) {
+            body.write(t.type); body.write(0xE0 or (t.pid shr 8)); body.write(t.pid)
+            body.write(0xF0 or (t.descriptors.size shr 8)); body.write(t.descriptors.size); body.write(t.descriptors)
+        }
+        return table(0, 0, pat, count) + table(PMT_OUT, 2, body.toByteArray(), count)
+    }
+
+    private fun table(pid: Int, id: Int, body: ByteArray, count: Int): ByteArray {
+        val s = ByteArrayOutputStream()
+        val length = 5 + body.size + 4
+        s.write(id); s.write(0xB0 or (length shr 8)); s.write(length)
+        s.write(0); s.write(1); s.write(0xC1); s.write(0); s.write(0)
+        s.write(body)
+        val crc = crc32(s.toByteArray())
+        for (shift in 24 downTo 0 step 8) s.write(crc ushr shift)
+        val out = ByteArray(PACKET) { -1 }
+        val bytes = s.toByteArray()
+        if (bytes.size > PACKET - 5) return ByteArray(0)
+        out[0] = SYNC
+        out[1] = (0x40 or (pid shr 8)).toByte()
+        out[2] = pid.toByte()
+        out[3] = (0x10 or (count and 0xF)).toByte()
+        out[4] = 0
+        bytes.copyInto(out, 5)
+        return out
+    }
+
+    /** Guarded by the relay, except for its queue, which has a lock of its own: the browser reads at its own pace. */
+    private inner class Viewer(private val sound: Boolean) : InputStream() {
+        @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN") private val lock = Object()
+        private val queue = ArrayDeque<ByteArray>()
+        private var queued = 0
+        private var headAt = 0
+        private var over = false
+        private var waiting = true
+        private var tablesSent = 0
+        val begun get() = tablesSent > 0
+        private var chunk = ByteArrayOutputStream(64 * 1024)
+
+        fun begin(packets: ByteArray) {
+            waiting = false
+            chunk.write(tables(sound, tablesSent++))
+            val skip = if (sound) -1 else audio?.pid ?: -1
+            for (i in packets.indices step PACKET) if (skip < 0 || pid13(packets, i + 1) != skip) chunk.write(packets, i, PACKET)
+            flush()
+        }
+
+        fun offer(p: ByteArray, isAudio: Boolean, clean: Boolean) {
+            if (clean) { waiting = false; chunk.write(tables(sound, tablesSent++)) }
+            if (waiting || (isAudio && !sound)) return
+            chunk.write(p, 0, PACKET)
+        }
+
+        fun flush() {
+            if (chunk.size() == 0) return
+            val bytes = chunk.toByteArray()
+            chunk = ByteArrayOutputStream(64 * 1024)
+            synchronized(lock) {
+                if (over) return
+                if (queued + bytes.size > maxQueue) {
+                    // Too far behind: from the next clean picture instead.
+                    queue.clear(); queued = 0; headAt = 0
+                    waiting = true
+                } else { queue.addLast(bytes); queued += bytes.size }
+                lock.notifyAll()
+            }
+        }
+
+        fun end() {
+            viewers.remove(this)
+            synchronized(lock) { over = true; lock.notifyAll() }
+        }
+
+        override fun read(): Int = ByteArray(1).let { if (read(it, 0, 1) < 0) -1 else it[0].toInt() and 0xFF }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (len == 0) return 0
+            synchronized(lock) {
+                var waited = 0L
+                while (queue.isEmpty()) {
+                    if (over || waited >= SILENCE_MS) return -1
+                    val from = System.nanoTime()
+                    lock.wait(SILENCE_MS - waited)
+                    waited += (System.nanoTime() - from) / 1_000_000
+                }
+                val head = queue.first()
+                val n = minOf(len, head.size - headAt)
+                System.arraycopy(head, headAt, b, off, n)
+                headAt += n
+                queued -= n
+                if (headAt == head.size) { queue.removeFirst(); headAt = 0 }
+                return n
+            }
+        }
+
+        override fun close() = synchronized(this@TsRelay) { end() }
+    }
+
+    internal companion object {
+        const val PACKET = 188
+        const val SYNC: Byte = 0x47
+        private const val PMT_OUT = 0x1000
+        private const val MAX_STILL = 4 shl 20
+        private const val STILL_PICTURES = 4
+        /** Nothing came in for this long: the channel has stopped. */
+        private const val SILENCE_MS = 20_000L
+        private const val CLOCK_MASK = (1L shl 33) - 1
+        /** Ticks (90 kHz) between two clock marks that still belong to one stream. */
+        private const val MAX_STEP = 5 * 90_000L
+        private val VIDEO = setOf("h264", "hevc", "mpeg2")
+
+        private fun pid13(b: ByteArray, at: Int) = ((b[at].toInt() and 0x1F) shl 8) or (b[at + 1].toInt() and 0xFF)
+        private fun length12(b: ByteArray, at: Int) = ((b[at].toInt() and 0x0F) shl 8) or (b[at + 1].toInt() and 0xFF)
+
+        private fun clock(b: ByteArray, at: Int): Long =
+            ((b[at].toLong() and 0xFF) shl 25) or ((b[at + 1].toLong() and 0xFF) shl 17) or ((b[at + 2].toLong() and 0xFF) shl 9) or
+                ((b[at + 3].toLong() and 0xFF) shl 1) or ((b[at + 4].toLong() and 0x80) shr 7)
+
+        private fun codecOf(type: Int, descriptors: ByteArray): String? = when (type) {
+            0x01, 0x02 -> "mpeg2"
+            0x1B -> "h264"
+            0x24 -> "hevc"
+            0x03, 0x04 -> "mp3"
+            0x0F, 0x11 -> "aac"
+            0x81 -> "ac3"
+            0x87 -> "eac3"
+            0x06 -> tags(descriptors).let { if (0x6A in it) "ac3" else if (0x7A in it) "eac3" else null }
+            else -> null
+        }
+
+        private fun tags(d: ByteArray): Set<Int> {
+            val out = HashSet<Int>()
+            var i = 0
+            while (i + 2 <= d.size) { out += d[i].toInt() and 0xFF; i += 2 + (d[i + 1].toInt() and 0xFF) }
+            return out
+        }
+
+        /** Where the track's own bytes begin in a packet that starts one of its units. */
+        private fun payload(p: ByteArray, at: Int): Int =
+            if (at + 9 <= PACKET && p[at].toInt() == 0 && p[at + 1].toInt() == 0 && p[at + 2].toInt() == 1) at + 9 + (p[at + 8].toInt() and 0xFF) else PACKET
+
+        /** A picture that can be shown without the ones before it, going by its first units (not every stream marks them). */
+        private fun opensClean(p: ByteArray, at: Int, codec: String): Boolean {
+            var i = payload(p, at)
+            while (i + 4 <= PACKET) {
+                if (p[i].toInt() == 0 && p[i + 1].toInt() == 0 && p[i + 2].toInt() == 1) {
+                    val unit = p[i + 3].toInt() and 0xFF
+                    when (codec) {
+                        "h264" -> if (unit and 0x1F == 5 || unit and 0x1F == 7) return true
+                        "hevc" -> if ((unit shr 1) and 0x3F in 16..21 || (unit shr 1) and 0x3F in 32..33) return true
+                        else -> if (unit == 0xB3) return true
+                    }
+                    i += 3
+                } else i++
+            }
+            return false
+        }
+
+        /** The layer of MPEG sound (2 or 3), or 0 when its frame doesn't start in this packet. */
+        private fun mpegLayer(p: ByteArray, at: Int): Int {
+            val i = payload(p, at)
+            if (i + 2 > PACKET || p[i].toInt() and 0xFF != 0xFF || p[i + 1].toInt() and 0xE0 != 0xE0) return 0
+            return when ((p[i + 1].toInt() shr 1) and 0x3) { 1 -> 3; 2 -> 2; 3 -> 1; else -> 0 }
+        }
+
+        internal fun crc32(b: ByteArray): Int {
+            var crc = -1
+            for (x in b) {
+                crc = crc xor (x.toInt() shl 24)
+                repeat(8) { crc = if (crc < 0) (crc shl 1) xor 0x04C11DB7 else crc shl 1 }
+            }
+            return crc
+        }
+    }
+}

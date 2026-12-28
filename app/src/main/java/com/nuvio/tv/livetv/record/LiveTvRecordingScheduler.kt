@@ -1538,7 +1538,12 @@ class RecordingAlarmReceiver : BroadcastReceiver() {
                 scheduler.fire(id)
                 android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ runCatching { pending.finish() } }, 8_000)
             }
-            else -> scheduler.start() // boot: set the alarms again
+            else -> { // boot: set the alarms again, and open the web view if it's on
+                scheduler.start()
+                val pending = goAsync()
+                com.nuvio.tv.livetv.web.WebViewHost.start(context)
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ runCatching { pending.finish() } }, 8_000)
+            }
         }
     }
 }

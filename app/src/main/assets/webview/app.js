@@ -1,0 +1,475 @@
+'use strict';
+// The web view's page: what's on the TV, its remote, and the Live TV panel. Talks only to the app that served it.
+
+const $ = (id) => document.getElementById(id);
+const PAGE = 150;
+const SEPARATOR_ICONS = {
+  star: '⭐', tv: '📺', news: '📰', sports: '⚽', movies: '🎬', series: '🎭', music: '🎵', kids: '🧸', documentary: '🔬',
+  world: '🌍', comedy: '😀', food: '🍽️', home: '🏠', shopping: '🛒', cars: '🚗', travel: '✈️', radio: '📻', flag: '🏁', heart: '❤️',
+};
+
+let state = null;       // the last answer of /api/state
+let group = null;       // the group on screen
+let query = '';
+let rows = [];          // the channels loaded so far
+let total = 0;
+let listTicket = 0;     // an answer for a list no longer wanted is dropped
+let loading = false;
+
+// ---------------------------------------------------------------- talking to the box
+
+/** Every request carries this header: another website can't add it, so it can't use the remote. */
+async function api(path, params = {}, method = 'GET') {
+  const search = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== null && v !== undefined));
+  const answer = await fetch(`api/${path}?${search}`, { method, headers: { 'X-Nuvio-Web': '1' }, cache: 'no-store' });
+  const body = await answer.json().catch(() => ({}));
+  if (!answer.ok) throw new Error(body.error || `The box answered ${answer.status}`);
+  return body;
+}
+
+function el(tag, className, text) {
+  const e = document.createElement(tag);
+  if (className) e.className = className;
+  if (text !== undefined && text !== null) e.textContent = text;
+  return e;
+}
+
+let toastTimer = 0;
+function toast(text) {
+  $('toast').textContent = text;
+  $('toast').classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').classList.remove('show'), 4500);
+}
+
+const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: state ? !state.use24h : false });
+
+// ---------------------------------------------------------------- picture
+
+let shotBusy = false;
+let shotAgain = false;
+let shotUrl = null;
+
+/** A new picture of the TV. Asked for again while one is on its way: one more follows it. */
+async function takeShot(quiet) {
+  if (streaming) return;
+  if (shotBusy) { shotAgain = true; return; }
+  shotBusy = true;
+  $('refresh').disabled = true;
+  try {
+    const answer = await fetch(`api/shot.jpg?t=${Date.now()}`, { headers: { 'X-Nuvio-Web': '1' }, cache: 'no-store' });
+    if (!answer.ok) throw new Error((await answer.json().catch(() => ({}))).error || 'No picture from the box');
+    const old = shotUrl;
+    shotUrl = URL.createObjectURL(await answer.blob());
+    $('shot').src = shotUrl;
+    if (old) URL.revokeObjectURL(old);
+    if (!streaming) { $('shot').hidden = false; $('stage-note').hidden = true; }
+    stageStatus(`Picture taken at ${new Date().toLocaleTimeString()}`);
+  } catch (e) {
+    if (!quiet) stageStatus(e.message);
+    if ($('shot').hidden) $('stage-note').textContent = e.message;
+  } finally {
+    shotBusy = false;
+    $('refresh').disabled = streaming;
+    if (shotAgain) { shotAgain = false; takeShot(true); }
+  }
+}
+
+function stageStatus(text) { $('stage-status').textContent = text || ''; }
+
+let shotTimer = 0;
+/** After a key or another channel: once the TV has had time to show it. */
+function shotSoon(ms) { clearTimeout(shotTimer); shotTimer = setTimeout(() => takeShot(true), ms); }
+
+// ---------------------------------------------------------------- stream
+
+let streaming = false;
+let player = null;
+let retryTimer = 0;
+let failures = 0;
+
+const canPlay = (type) => !!(window.MediaSource || window.ManagedMediaSource) &&
+  (window.MediaSource || window.ManagedMediaSource).isTypeSupported(type);
+const VIDEO = { h264: 'video/mp4; codecs="avc1.640028"', hevc: 'video/mp4; codecs="hvc1.1.6.L120.90"' };
+const AUDIO = { aac: 'audio/mp4; codecs="mp4a.40.2"', mp3: 'audio/mpeg', ac3: 'audio/mp4; codecs="ac-3"', eac3: 'audio/mp4; codecs="ec-3"' };
+const NAMES = { h264: 'H.264', hevc: 'HEVC', mpeg2: 'MPEG-2', aac: 'AAC', mp3: 'MP3', mp2: 'MPEG audio (layer 2)', ac3: 'Dolby Digital (AC-3)', eac3: 'Dolby Digital Plus' };
+
+function startStream() {
+  if (!window.mpegts || !mpegts.isSupported()) { stageStatus('This browser can\'t play a live stream.'); return; }
+  streaming = true;
+  failures = 0;
+  $('stream').textContent = 'Stop stream';
+  $('refresh').disabled = true;
+  connect();
+}
+
+function stopStream(why) {
+  streaming = false;
+  clearTimeout(retryTimer);
+  drop();
+  $('video').hidden = true;
+  $('stream').textContent = 'Stream';
+  $('refresh').disabled = false;
+  $('shot').hidden = !shotUrl;
+  $('stage-note').hidden = !!shotUrl;
+  stageStatus(why || '');
+  if (!why) takeShot(true);
+}
+
+function drop() {
+  if (!player) return;
+  const old = player;
+  player = null;
+  try { old.pause(); old.unload(); old.detachMediaElement(); old.destroy(); } catch (e) { /* already gone */ }
+}
+
+async function connect() {
+  clearTimeout(retryTimer);
+  drop();
+  if (!streaming) return;
+  let s;
+  try { s = (await api('state')).stream; } catch (e) { return retry(e.message); }
+  if (!streaming) return;
+  if (!s || !s.ready) return retry(s && s.why ? s.why : 'Waiting for the channel…');
+  if (!VIDEO[s.video] || !canPlay(VIDEO[s.video])) return stopStream(`This channel's video is ${NAMES[s.video] || s.video}, which this browser can't play. The picture can still be refreshed.`);
+  const sound = !!s.audio && !!AUDIO[s.audio] && canPlay(AUDIO[s.audio]);
+  const video = $('video');
+  $('shot').hidden = true;
+  $('stage-note').hidden = false;
+  $('stage-note').textContent = 'Starting…';
+  const mine = mpegts.createPlayer(
+    { type: 'mpegts', isLive: true, url: new URL(`stream.ts?audio=${sound ? 1 : 0}&t=${Date.now()}`, location.href).href },
+    { enableWorker: false, lazyLoad: false, autoCleanupSourceBuffer: true, autoCleanupMaxBackwardDuration: 60, autoCleanupMinBackwardDuration: 30, enableStashBuffer: true, stashInitialSize: 128 * 1024 },
+  );
+  player = mine;
+  // Not closed from inside its own event: it still has more to say then.
+  const over = (then) => setTimeout(() => { if (player === mine) then(); }, 0);
+  mine.on(mpegts.Events.ERROR, (type, detail) => over(() => { failures++; retry(`Reconnecting… (${detail || type})`); }));
+  mine.on(mpegts.Events.LOADING_COMPLETE, () => over(() => retry('The channel changed, following it…', 300)));
+  mine.attachMediaElement(video);
+  video.hidden = true;
+  mine.load();
+  const started = () => {
+    if (player !== mine) return;
+    failures = 0;
+    video.hidden = false;
+    $('stage-note').hidden = true;
+    stageStatus(!s.audio || sound ? 'Streaming from the TV\'s playback.'
+      : `Streaming without sound: this channel's sound is ${NAMES[s.audio] || s.audio}, which this browser can't play.`);
+  };
+  video.addEventListener('playing', started, { once: true });
+  Promise.resolve(mine.play()).catch(() => {
+    if (player !== mine) return;
+    // Sound isn't allowed before a click on the page.
+    video.muted = true;
+    Promise.resolve(mine.play()).catch(() => {});
+  });
+}
+
+function retry(text, ms) {
+  drop();
+  if (!streaming) return;
+  if (failures > 8) return stopStream('The stream keeps stopping. Try again, or refresh the picture.');
+  $('stage-note').hidden = false;
+  $('stage-note').textContent = text;
+  stageStatus(text);
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(connect, ms || 1500);
+}
+
+/** A stream that stands still while more has come in: go to where it carries on. */
+setInterval(() => {
+  const v = $('video');
+  if (!player || v.paused || !v.buffered.length) return;
+  const last = v.buffered.length - 1;
+  if (v.currentTime < v.buffered.start(last) - 0.1) v.currentTime = v.buffered.start(last) + 0.1;
+}, 1500);
+
+$('stream').onclick = () => (streaming ? stopStream() : startStream());
+$('refresh').onclick = () => takeShot(false);
+
+// ---------------------------------------------------------------- remote
+
+// One request after the other, so a key never goes up before it went down.
+let keyQueue = Promise.resolve();
+const held = new Set();
+
+function send(key, action) {
+  keyQueue = keyQueue.then(async () => {
+    try {
+      await api('key', { key, action }, 'POST');
+      if (action !== 'down') shotSoon(450);
+    } catch (e) { toast(e.message); }
+  });
+}
+
+function press(key, button) {
+  if (held.has(key)) return;
+  held.add(key);
+  if (button) button.classList.add('held');
+  send(key, 'down');
+}
+
+function release(key, button) {
+  if (!held.delete(key)) return;
+  if (button) button.classList.remove('held');
+  send(key, 'up');
+}
+
+for (const button of document.querySelectorAll('[data-key]')) {
+  const key = button.dataset.key;
+  button.addEventListener('pointerdown', (e) => {
+    if (e.button) return;
+    e.preventDefault();
+    try { button.setPointerCapture(e.pointerId); } catch (x) { /* a made-up event */ }
+    press(key, button);
+  });
+  for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(end, () => release(key, button));
+  // Enter or Space on a button reached with Tab.
+  button.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) { e.preventDefault(); e.stopPropagation(); press(key, button); } else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); } });
+  button.addEventListener('keyup', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); release(key, button); } });
+  button.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+
+const KEYBOARD = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', Backspace: 'back', PageUp: 'chup', PageDown: 'chdown' };
+const keyboardKey = (e) => (e.ctrlKey || e.metaKey || e.altKey ? null : KEYBOARD[e.key] || (/^[0-9]$/.test(e.key) ? e.key : null));
+/** Keys belong to the page itself in the search box, the lists and the video. */
+const ownKeys = (t) => t.closest && t.closest('input, .list, video, #stage-bar');
+addEventListener('keydown', (e) => {
+  const key = keyboardKey(e);
+  if (!key || ownKeys(e.target)) return;
+  e.preventDefault();
+  if (!e.repeat) press(key, document.querySelector(`[data-key="${key}"]`));
+});
+addEventListener('keyup', (e) => { const key = keyboardKey(e); if (key) release(key, document.querySelector(`[data-key="${key}"]`)); });
+addEventListener('blur', () => { for (const key of [...held]) release(key, document.querySelector(`[data-key="${key}"]`)); });
+
+// ---------------------------------------------------------------- groups and channels
+
+let groupsText = '';
+
+async function loadGroups() {
+  const answer = await api('groups');
+  const text = JSON.stringify(answer);
+  if (text === groupsText) return;
+  groupsText = text;
+  if (group === null || !answer.groups.some((g) => g.id === group)) group = answer.selected;
+  const list = $('groups');
+  const at = list.scrollTop;
+  list.replaceChildren();
+  let section = null;
+  for (const g of answer.groups) {
+    if (g.section && g.section !== section) list.append(el('div', 'section', g.section));
+    section = g.section || section;
+    const row = el('button', 'row group');
+    row.dataset.id = g.id;
+    row.append(el('span', 'name', (g.locked ? '🔒 ' : '') + g.title), el('span', 'n', g.count));
+    row.onclick = () => {
+      if (g.locked) return toast('This group is locked. Open it on the TV with the PIN.');
+      group = g.id; query = ''; $('search').value = '';
+      markGroup(); loadChannels(true);
+    };
+    list.append(row);
+  }
+  list.scrollTop = at;
+  markGroup();
+}
+
+function markGroup() {
+  for (const row of $('groups').querySelectorAll('.group')) row.classList.toggle('on', row.dataset.id === group);
+  const on = $('groups').querySelector('.group.on .name');
+  $('group-name').textContent = on ? on.textContent : 'Channels';
+}
+
+/** The first channels of the group (fresh), or the ones after those already here. */
+async function loadChannels(fresh) {
+  if (group === null || (loading && !fresh)) return;
+  const ticket = ++listTicket;
+  loading = true;
+  const offset = fresh ? 0 : rows.length;
+  try {
+    const answer = await api('channels', { group, q: query || null, offset, limit: PAGE });
+    if (ticket !== listTicket) return;
+    total = answer.total;
+    if (fresh) { rows = []; $('channels').replaceChildren(); $('channels').scrollTop = 0; }
+    rows.push(...answer.channels);
+    for (const c of answer.channels) addChannel(c);
+    if (rows.length >= total) for (const s of answer.end || []) $('channels').append(separator(s));
+    if (!rows.length) $('channels').append(el('div', 'empty', query ? 'No channels by that name in this group.' : 'No channels in this group.'));
+    $('group-count').textContent = total;
+    markPlaying();
+  } catch (e) {
+    if (ticket === listTicket) { if (fresh) $('channels').replaceChildren(el('div', 'empty', e.message)); else toast(e.message); }
+  } finally {
+    if (ticket === listTicket) loading = false;
+  }
+}
+
+function separator(s) {
+  const e = el('div', 'sep');
+  if (SEPARATOR_ICONS[s.icon]) e.append(el('i', '', SEPARATOR_ICONS[s.icon]));
+  e.append(el('span', '', s.text));
+  return e;
+}
+
+function logo(c) {
+  const box = el('span', 'logo', c.name.replace(/^[^:|]*[:|]\s*/, '').slice(0, 1).toUpperCase());
+  if (c.logo) {
+    const img = new Image();
+    img.loading = 'lazy';
+    img.alt = '';
+    img.onload = () => box.replaceChildren(img);
+    img.src = c.logo;
+    // A lazy picture only loads once it's in the page.
+    img.style.position = 'absolute'; img.style.opacity = '0'; img.style.width = '1px'; img.style.height = '1px';
+    img.addEventListener('load', () => img.removeAttribute('style'));
+    box.append(img);
+  }
+  return box;
+}
+
+function progress(p) {
+  const bar = el('div', 'bar');
+  const b = el('b');
+  b.style.width = `${Math.max(0, Math.min(100, ((Date.now() + skew - p.start) / Math.max(1, p.stop - p.start)) * 100))}%`;
+  bar.append(b);
+  return bar;
+}
+
+function fillChannel(row, c) {
+  row.replaceChildren();
+  row.append(el('span', 'num', c.number), logo(c));
+  const mid = el('div', 'mid');
+  const name = el('div', 'name', c.name);
+  if (c.favorite) name.append(el('span', 'star', '  ★'));
+  mid.append(name, el('div', 'now', c.now ? `${c.now.title} · ${clock(c.now.start)} – ${clock(c.now.stop)}` : 'No information'));
+  if (c.now) mid.append(progress(c.now));
+  row.append(mid);
+  if (c.recording) { const d = el('span', 'dot'); d.title = 'Recording'; row.append(d); }
+  row.append(el('span', 'tag'));
+}
+
+function addChannel(c) {
+  for (const s of c.separators || []) $('channels').append(separator(s));
+  const row = el('button', 'row channel');
+  row.channelKey = c.key;
+  fillChannel(row, c);
+  row.onclick = () => zap(c);
+  $('channels').append(row);
+}
+
+async function zap(c) {
+  markPlaying(c.key);
+  try {
+    await api('zap', { channel: c.key }, 'POST');
+    toast(`Switching to ${c.name}`);
+    shotSoon(3000);
+    setTimeout(poll, 700);
+  } catch (e) { markPlaying(); toast(e.message); }
+}
+
+function markPlaying(key) {
+  const playing = key || (state && state.channel && state.channel.key);
+  for (const row of $('channels').querySelectorAll('.channel')) {
+    const on = row.channelKey === playing;
+    row.classList.toggle('on', on);
+    row.querySelector('.tag').textContent = on ? 'PLAYING' : '';
+  }
+}
+
+$('channels').addEventListener('scroll', () => {
+  const l = $('channels');
+  if (rows.length < total && l.scrollTop + l.clientHeight > l.scrollHeight - 600) loadChannels(false);
+});
+let searchTimer = 0;
+$('search').addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => { query = $('search').value.trim(); loadChannels(true); }, 300);
+});
+
+/** What's on now moves on: the channels in view get their shows again. */
+async function refreshShows() {
+  if (document.hidden || !rows.length || loading) return;
+  const ticket = listTicket;
+  const list = $('channels');
+  const all = [...list.querySelectorAll('.channel')];
+  const first = Math.max(0, all.findIndex((r) => r.offsetTop + r.offsetHeight > list.scrollTop + list.offsetTop) - 5);
+  try {
+    const answer = await api('channels', { group, q: query || null, offset: first, limit: 40 });
+    if (ticket !== listTicket) return;
+    answer.channels.forEach((c, i) => {
+      const row = all[first + i];
+      if (!row || row.channelKey !== c.key) return;
+      const old = rows[first + i];
+      rows[first + i] = c;
+      if (JSON.stringify(old) !== JSON.stringify(c) || c.now) fillChannel(row, c);
+    });
+    markPlaying();
+  } catch (e) { /* the next time */ }
+}
+
+// ---------------------------------------------------------------- what's on
+
+let infoText = '';
+
+async function loadInfo() {
+  const answer = await api('info');
+  const text = JSON.stringify(answer) + Math.floor(Date.now() / 60000);
+  if (text === infoText) return;
+  infoText = text;
+  const box = $('info');
+  box.replaceChildren();
+  const c = answer.channel;
+  if (!c) { box.append(el('div', 'empty', 'Nothing is playing. Pick a channel from the list.')); return; }
+  const head = el('div', 'head');
+  const words = el('div');
+  const show = answer.now;
+  words.append(el('div', 'where', `${c.number ? c.number + ' · ' : ''}${c.name}${answer.title ? '' : ' · On now'}`));
+  words.append(el('h2', '', answer.title || (show ? show.title : 'No information')));
+  if (!answer.title && show) {
+    const left = Math.max(0, Math.round((show.stop - Date.now() - skew) / 60000));
+    words.append(el('div', 'when', `${show.episode ? show.episode + ' · ' : ''}${clock(show.start)} – ${clock(show.stop)} · ${left} min left`));
+  }
+  head.append(logo(c), words);
+  box.append(head);
+  if (!answer.title && show) box.append(progress(show));
+  if (!answer.title && show && show.description) box.append(el('p', '', show.description));
+  if (answer.next && answer.next.length && !answer.title) {
+    box.append(el('h3', '', 'Next'));
+    for (const n of answer.next) {
+      const line = el('div', 'next');
+      line.append(el('time', '', clock(n.start)), el('span', '', n.title));
+      box.append(line);
+    }
+  }
+}
+
+// ---------------------------------------------------------------- keeping up
+
+let skew = 0;
+let misses = 0;
+
+async function poll() {
+  try {
+    const before = state;
+    state = await api('state');
+    skew = state.time - Date.now();
+    misses = 0;
+    $('link').textContent = state.front ? 'Connected' : 'Connected · another app is on the TV';
+    $('link').className = 'on';
+    $('title').textContent = state.app || 'Live TV';
+    const c = state.channel;
+    $('playing-name').textContent = c ? c.name + (state.paused ? ' · paused' : state.buffering ? ' · loading' : '') : '';
+    const changed = !before || (before.channel && before.channel.key) !== (c && c.key) || before.title !== state.title;
+    if (changed) { markPlaying(); loadInfo().catch(() => {}); if (before) shotSoon(2500); }
+    if (!before) { await loadGroups(); await loadChannels(true); takeShot(true); }
+  } catch (e) {
+    if (++misses > 1) { $('link').textContent = 'Not connected'; $('link').className = 'off'; }
+  }
+}
+
+setInterval(() => { if (!document.hidden) poll(); }, 2000);
+setInterval(() => { if (!document.hidden) { loadInfo().catch(() => {}); refreshShows(); } }, 30000);
+setInterval(() => { if (!document.hidden && state) loadGroups().catch(() => {}); }, 60000);
+addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+poll();

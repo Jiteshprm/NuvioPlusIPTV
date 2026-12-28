@@ -289,6 +289,7 @@ class LiveTvTimeshift(private val context: Context) {
                 attempt++
                 val t0 = System.currentTimeMillis()
                 var bytes = 0L
+                val web = com.nuvio.tv.livetv.web.WebStream.input()
                 val why = try {
                     val fresh = if (attempt > 1) refreshStream?.invoke() else null
                     checkWriter(writer, dir)
@@ -318,6 +319,7 @@ class LiveTvTimeshift(private val context: Context) {
                                 checkWriter(writer, dir)
                                 if (n < 0) break
                                 bytes += n
+                                web.read(buf, n)
                                 if (feed != null) feed.bytes.append(buf, n) else {
                                     segmenter.write(buf, 0, n)
                                     publishProgress(writer, dir, segmenter)
@@ -345,6 +347,7 @@ class LiveTvTimeshift(private val context: Context) {
                         else -> e.message ?: e.javaClass.simpleName
                     }
                 }
+                web.ended()
                 feed?.bytes?.disconnected()
                 if (!recording) break
                 // A replay that came in and ended: it's all saved (no reconnecting, which would

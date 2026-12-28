@@ -1,0 +1,102 @@
+package com.nuvio.tv.livetv.web
+
+import android.app.Application
+import com.nuvio.tv.livetv.data.LiveTvChannelStore
+import com.nuvio.tv.livetv.data.LiveTvPreferences
+import com.nuvio.tv.livetv.data.LiveTvRepository
+import com.nuvio.tv.livetv.model.*
+import com.nuvio.tv.livetv.player.LivePlaybackState
+import com.nuvio.tv.livetv.player.LiveTvPlaybackController
+import com.nuvio.tv.livetv.player.LiveTvPlayerHooks
+import com.nuvio.tv.livetv.record.LiveTvRecorder
+import com.nuvio.tv.livetv.record.LiveTvRecording
+import io.mockk.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** What the web view's page is told about Live TV. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
+@OptIn(ExperimentalCoroutinesApi::class)
+class WebLiveTvTest {
+    private val t = System.currentTimeMillis()
+    private fun channel(n: Int, group: String = "News") = LiveChannel("c$n", "s", "S", "Channel $n", null, null, if (n == 1) "http://logo/$n.png" else null, group, group, n, "http://x/$n")
+    private val channels = (1..30).map { channel(it) } + channel(31, "Adults")
+    private val user = MutableStateFlow(LiveUserState(favorites = listOf("c3", "c1"), favoriteSeparators = listOf(FavoriteSeparator("x", "SPORTS", "sports", before = "c1"), FavoriteSeparator("y", "THE END"))))
+    private val settings = MutableStateFlow(LiveTvSettings(parentalPin = "1234", lockAdultContent = true, channelSort = ChannelSort.PLAYLIST))
+    private val playing = MutableStateFlow(LivePlaybackState())
+    private val shows = listOf(EpgProgram(t - 600_000, t + 600_000, "News at ten", "All of it"), EpgProgram(t + 600_000, t + 1_200_000, "Weather"))
+    private val prefs = mockk<LiveTvPreferences> { every { userState } returns user; every { settings } returns this@WebLiveTvTest.settings; coEvery { currentSettings() } answers { this@WebLiveTvTest.settings.value }
+        every { playlists } returns MutableStateFlow(listOf(PlaylistSource("s", "S", "http://x"))) }
+    private val repository = mockk<LiveTvRepository>(relaxed = true) { every { programs } returns MutableStateFlow(mapOf("c1" to shows)); every { guideKeyFor(any()) } answers { firstArg() }
+        coEvery { listingsBetween(any(), any(), any()) } returns shows }
+    private val store = mockk<LiveTvChannelStore>(relaxed = true) { every { displayChannels } returns MutableStateFlow(channels); every { displayedChannel(any()) } answers { channels.firstOrNull { it.key == firstArg<String>() } } }
+    private val context = mockk<android.content.Context>(relaxed = true) { every { getString(any()) } returns "Title" }
+    private val playback = mockk<LiveTvPlaybackController>(relaxed = true) { every { state } returns playing }
+    private val recorder = mockk<LiveTvRecorder>(relaxed = true) { every { recordings } returns MutableStateFlow(listOf(mockk<LiveTvRecording>(relaxed = true) { every { isRecording } returns true; every { channelKey } returns "c3" })) }
+    private val live = WebLiveTv(context, repository, store, prefs, playback, mockk<LiveTvPlayerHooks>(relaxed = true), recorder)
+
+    @Before fun main() = Dispatchers.setMain(UnconfinedTestDispatcher())
+    @After fun noMain() = Dispatchers.resetMain()
+
+    private fun JSONObject.list(name: String): List<JSONObject> = getJSONArray(name).let { a: JSONArray -> (0 until a.length()).map(a::getJSONObject) }
+
+    @Test fun `the groups come as on the TV, the locked ones marked`() = runBlocking {
+        val groups = live.groups().list("groups")
+        assertEquals(30, groups.single { it.getString("title") == "News" }.getInt("count"))
+        assertTrue(groups.single { it.getString("title") == "Adults" }.getBoolean("locked"))
+        assertEquals(2, groups.single { it.getString("id") == ChannelGroup.FAVORITES }.getInt("count"))
+        assertFalse(groups.any { it.getString("id") == ChannelGroup.SEARCH })
+    }
+
+    @Test fun `channels come a part at a time, with their show`() = runBlocking {
+        val first = live.channels("News", "", 0, 10)
+        assertEquals(30, first.getInt("total"))
+        assertEquals((1..10).map { "c$it" }, first.list("channels").map { it.getString("key") })
+        assertEquals((26..30).map { "c$it" }, live.channels("News", "", 25, 10).list("channels").map { it.getString("key") })
+        val one = first.list("channels")[0]
+        assertEquals("News at ten", one.getJSONObject("now").getString("title"))
+        assertEquals("http://logo/1.png", one.getString("logo")); assertTrue(one.getBoolean("favorite")); assertFalse(one.getBoolean("recording"))
+        assertTrue(first.list("channels")[2].getBoolean("recording")); assertFalse(first.list("channels")[1].has("now"))
+        assertEquals(listOf("c7", "c17", "c27"), live.channels("News", "7", 0, 10).list("channels").map { it.getString("key") })
+    }
+
+    @Test fun `favorites come with their separators`() = runBlocking {
+        val f = live.channels(ChannelGroup.FAVORITES, "", 0, 50)
+        assertEquals(2, f.getInt("total"))
+        assertEquals(listOf("c3", "c1"), f.list("channels").map { it.getString("key") })
+        assertEquals("SPORTS", f.list("channels")[1].list("separators").single().getString("text"))
+        assertEquals("THE END", f.list("end").single().getString("text"))
+    }
+
+    @Test fun `a locked group gives nothing away and its channels can't be opened`() = runBlocking {
+        assertEquals(0, live.channels("Adults", "", 0, 50).getInt("total"))
+        assertFalse(live.channels(ChannelGroup.ALL, "31", 0, 50).list("channels").any { it.getString("key") == "c31" })
+        assertTrue(runCatching { live.zap("c31") }.exceptionOrNull() is WebRemote.Refused)
+        assertFalse(live.zap("no such channel"))
+    }
+
+    @Test fun `what's playing, with what's next`() = runBlocking {
+        assertFalse(live.info().has("channel")); assertFalse(live.state().has("channel"))
+        playing.value = LivePlaybackState(channelKey = "c1")
+        val i = live.info()
+        assertEquals("Channel 1", i.getJSONObject("channel").getString("name")); assertEquals("All of it", i.getJSONObject("now").getString("description"))
+        assertEquals("Weather", i.list("next").single().getString("title"))
+        val s = live.state()
+        assertEquals("c1", s.getJSONObject("channel").getString("key")); assertFalse(s.getJSONObject("stream").getBoolean("ready")); assertTrue(s.getJSONObject("stream").has("why"))
+    }
+}

@@ -446,6 +446,11 @@ private fun playbackLicenseItems() = listOf(
         url = ApacheLicenseUrl
     ),
     LicenseAttributionItem(
+        title = "mpegts.js 1.8.2",
+        body = stringResource(R.string.web_view_player_credit),
+        url = "https://github.com/xqq/mpegts.js"
+    ),
+    LicenseAttributionItem(
         title = stringResource(R.string.licenses_attributions_libmpv_title),
         body = stringResource(R.string.licenses_attributions_libmpv_body),
         url = LibMpvAndroidUrl

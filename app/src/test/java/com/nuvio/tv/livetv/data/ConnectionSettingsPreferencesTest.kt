@@ -112,6 +112,17 @@ class ConnectionSettingsPreferencesTest {
         }
     }
 
+    @Test fun `the web view is off, on every address at 8080, until changed, and stays on this device`() = runTest {
+        val before = preferences.currentSettings()
+        assertEquals(Triple(false, "0.0.0.0", 8080), Triple(before.webView, before.webViewHost, before.webViewPort))
+        preferences.updateSettings { it.copy(webView = true, webViewHost = "192.168.1.20", webViewPort = 9000) }
+        val after = preferences.currentSettings()
+        assertEquals(Triple(true, "192.168.1.20", 9000), Triple(after.webView, after.webViewHost, after.webViewPort))
+        assertFalse("Another TV isn't opened by this one's sync", preferences.exportForSync().keys().asSequence().any { it.startsWith("web_view") })
+        preferences.updateSettings { it.copy(webViewPort = 80) }
+        assertEquals("A port an app can't open", 8080, preferences.currentSettings().webViewPort)
+    }
+
     @Test fun `a playlist's connection count is saved and read back`() = runTest {
         preferences.updatePlaylists { listOf(source.copy(maxConnections = 3)) }
         assertEquals(3, preferences.currentPlaylists().single().maxConnections)

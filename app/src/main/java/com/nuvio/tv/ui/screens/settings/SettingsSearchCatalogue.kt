@@ -195,6 +195,11 @@ internal fun settingsSearchCatalogue(
         row(R.string.iptv_settings_when_storage_runs_low)
         row(R.string.iptv_recording_optimization, R.string.iptv_recording_optimization_note)
     }
+    live(SettingsCategory.LIVE_TV, LiveTvPage.WEBVIEW, "webview") {
+        row(R.string.web_view_on, R.string.web_view_on_desc)
+        row(R.string.web_view_interface, R.string.web_view_interface_desc)
+        row(R.string.web_view_port, R.string.web_view_port_desc)
+    }
     live(SettingsCategory.LIVE_TV, LiveTvPage.MAIN, "help") {
         row(R.string.iptv_settings_crash_report, R.string.iptv_settings_the_last_time_the_app_crashed_froze_or)
         row(R.string.iptv_settings_start_up_report, R.string.iptv_settings_what_live_tv_did_while_loading_this_time)
