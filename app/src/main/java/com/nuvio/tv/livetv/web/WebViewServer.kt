@@ -65,11 +65,11 @@ internal class WebViewServer(private val context: Context, host: String, port: I
         addHeader("X-Frame-Options", "DENY")
     }
 
-    private companion object {
-        const val TAG = "WebViewServer"
+    internal companion object {
+        private const val TAG = "WebViewServer"
         val FILES = mapOf(
             "index.html" to "text/html; charset=utf-8", "style.css" to "text/css; charset=utf-8",
-            "app.js" to "text/javascript; charset=utf-8", "mpegts.js" to "text/javascript; charset=utf-8",
+            "app.js" to "text/javascript; charset=utf-8", "tidy.js" to "text/javascript; charset=utf-8", "mpegts.js" to "text/javascript; charset=utf-8",
         )
     }
 }

@@ -94,6 +94,42 @@ const VIDEO = { h264: 'video/mp4; codecs="avc1.640028"', hevc: 'video/mp4; codec
 const AUDIO = { aac: 'audio/mp4; codecs="mp4a.40.2"', mp3: 'audio/mpeg', ac3: 'audio/mp4; codecs="ac-3"', eac3: 'audio/mp4; codecs="ec-3"' };
 const NAMES = { h264: 'H.264', hevc: 'HEVC', mpeg2: 'MPEG-2', aac: 'AAC', mp3: 'MP3', mp2: 'MPEG audio (layer 2)', ac3: 'Dolby Digital (AC-3)', eac3: 'Dolby Digital Plus' };
 
+/** Reads the stream from the box and tidies it for the browser (see tidy.js) on its way to the player. */
+const TidyLoader = window.mpegts && class extends mpegts.BaseLoader {
+  constructor() { super('tidy-loader'); this._needStash = true; this.stop = null; }
+  destroy() { if (this.stop) this.abort(); super.destroy(); }
+  abort() { if (this.stop) this.stop.abort(); this.stop = null; this._status = mpegts.LoaderStatus.kComplete; }
+  async open(source) {
+    const stop = new AbortController();
+    this.stop = stop;
+    this._status = mpegts.LoaderStatus.kConnecting;
+    let got = 0;
+    try {
+      const answer = await fetch(source.url, { cache: 'no-store', signal: stop.signal });
+      if (!answer.ok) throw new Error(`The box answered ${answer.status}`);
+      const tidy = new Tidy();
+      const reader = answer.body.getReader();
+      this._status = mpegts.LoaderStatus.kBuffering;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (stop.signal.aborted) return;
+        if (done) break;
+        const chunk = tidy.push(value);
+        if (!chunk.length) continue;
+        const at = got;
+        got += chunk.length;
+        if (this._onDataArrival) this._onDataArrival(chunk.buffer, at, got);
+      }
+      this._status = mpegts.LoaderStatus.kComplete;
+      if (this._onComplete) this._onComplete(0, got - 1);
+    } catch (e) {
+      if (stop.signal.aborted) return;
+      this._status = mpegts.LoaderStatus.kError;
+      if (this._onError) this._onError(mpegts.LoaderErrors.EXCEPTION, { code: -1, msg: e.message });
+    }
+  }
+};
+
 function startStream() {
   if (!window.mpegts || !mpegts.isSupported()) { stageStatus('This browser can\'t play a live stream.'); return; }
   streaming = true;
@@ -139,7 +175,7 @@ async function connect() {
   $('stage-note').textContent = 'Starting…';
   const mine = mpegts.createPlayer(
     { type: 'mpegts', isLive: true, url: new URL(`stream.ts?audio=${sound ? 1 : 0}&t=${Date.now()}`, location.href).href },
-    { enableWorker: false, lazyLoad: false, autoCleanupSourceBuffer: true, autoCleanupMaxBackwardDuration: 60, autoCleanupMinBackwardDuration: 30, enableStashBuffer: true, stashInitialSize: 128 * 1024 },
+    { enableWorker: false, customLoader: TidyLoader, lazyLoad: false, autoCleanupSourceBuffer: true, autoCleanupMaxBackwardDuration: 60, autoCleanupMinBackwardDuration: 30, enableStashBuffer: true, stashInitialSize: 128 * 1024 },
   );
   player = mine;
   // Not closed from inside its own event: it still has more to say then.

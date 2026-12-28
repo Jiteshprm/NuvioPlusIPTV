@@ -49,6 +49,13 @@ class WebViewServerTest {
         assertEquals(404, ask("/../databases/x").first)
     }
 
+    @Test fun `every file of the page is there to be asked for`() {
+        val page = java.io.File("src/main/assets/webview")
+        assertEquals(page.list()!!.toSet(), WebViewServer.FILES.keys)
+        val used = Regex("(?:src|href)=\"([^\"#:]+)\"").findAll(java.io.File(page, "index.html").readText()).map { it.groupValues[1] }.toSet()
+        assertEquals(emptySet<String>(), used - WebViewServer.FILES.keys)
+    }
+
     @Test fun `asks for channels within bounds`() {
         assertEquals("a group|é x|0|200", ask("/api/channels?group=a%20group&q=%C3%A9+x&offset=-5&limit=9999").second.getString("asked"))
         assertEquals("||0|100", ask("/api/channels").second.getString("asked"))
