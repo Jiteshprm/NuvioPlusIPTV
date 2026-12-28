@@ -53,7 +53,7 @@ class WebViewServerTest {
         val page = java.io.File("src/main/assets/webview")
         assertEquals(page.list()!!.toSet(), WebViewServer.FILES.keys)
         val used = Regex("(?:src|href)=\"([^\"#:]+)\"").findAll(java.io.File(page, "index.html").readText()).map { it.groupValues[1] }.toSet()
-        assertEquals(setOf("live.m3u"), used - WebViewServer.FILES.keys)
+        assertEquals(setOf("live.m3u", "certificate.crt"), used - WebViewServer.FILES.keys)
     }
 
     @Test fun `other players get a file with the stream's address, and a look at it doesn't start one`() {

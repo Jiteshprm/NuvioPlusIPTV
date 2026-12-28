@@ -39,7 +39,7 @@
       <summary>Open in another app</summary>
       <div class="apps">
         <h3>Computer</h3>
-        <div><a class="button" href="live.m3u" download="live-tv.m3u">VLC and others (playlist file)</a></div>
+        <div><a class="button" id="playlist" href="live.m3u" download="live-tv.m3u">VLC and others (playlist file)</a></div>
         <h3>Android</h3>
         <div>
           <a class="button" data-app="android-vlc">VLC</a>
@@ -59,6 +59,18 @@
         <h3>Save with wget</h3>
         <div class="copy"><code id="cmd-wget"></code><button data-copy="cmd-wget">Copy</button></div>
       </div>
+      <div id="secure" hidden>
+        <h3>https without warnings</h3>
+        <p class="hint">This box makes its own certificate, so browsers warn about it. To stop that, install the certificate once on each device. It's only good for addresses on a home network.</p>
+        <p><a class="button" href="certificate.crt">Get the certificate</a></p>
+        <ul class="hint">
+          <li>Mac: open it to add it to Keychain Access, then open it there and set Trust to Always Trust.</li>
+          <li>Windows: open it, Install Certificate, and choose Trusted Root Certification Authorities.</li>
+          <li>iPhone and iPad: open this page in Safari, get it, install it in Settings under Profile Downloaded, then turn it on in General, About, Certificate Trust Settings.</li>
+          <li>Android: Settings, search for CA certificate, and install it from there.</li>
+        </ul>
+      </div>
+      <p class="hint" id="https-only" hidden>Only https is on, and many players refuse a certificate the box made itself. If one does, choose HTTP and HTTPS in the WebView settings on the TV.</p>
       <p class="hint">They play what's on the TV and go along when it changes channel. wget stops at a change of channel, or with Ctrl+C.</p>
     </details>
   </section>

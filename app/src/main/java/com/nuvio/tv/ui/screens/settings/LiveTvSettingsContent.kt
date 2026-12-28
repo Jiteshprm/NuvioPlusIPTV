@@ -263,6 +263,7 @@ private sealed interface LiveDialog {
     data object OverlayTime : LiveDialog
     data object WebHost : LiveDialog
     data object WebPort : LiveDialog
+    data object WebSecurity : LiveDialog
     data object PlaylistRefresh : LiveDialog
     data object EpgRefresh : LiveDialog
     data object Dns : LiveDialog
@@ -313,6 +314,11 @@ private val BANNER_SECONDS = listOf(3, 5, 8, 10, 15)
 private fun webHostLabel(context: android.content.Context, host: String): String =
     if (host == com.nuvio.tv.livetv.web.WebViewHost.ANY) context.getString(R.string.web_view_interface_all, host)
     else com.nuvio.tv.livetv.web.WebViewHost.interfaces().firstOrNull { it.second == host }?.let { "${it.second} (${it.first})" } ?: host
+
+private fun webSecurityLabel(context: android.content.Context, security: String, port: Int): String =
+    com.nuvio.tv.livetv.web.WebViewHost.doors(port, security).let { d ->
+        if (d.http != null && d.https != null) context.getString(R.string.web_view_security_both, d.http, d.https) else if (d.https != null) "HTTPS" else "HTTP"
+    }
 
 private val OVERLAY_SECONDS = listOf(15, 30, 60, 120, 0)
 
@@ -2210,6 +2216,13 @@ internal fun LiveTvSettingsContent(
                         value = s.webViewPort.toString(),
                         onClick = { dialog = LiveDialog.WebPort }
                     )
+                    SettingsActionRow(
+                        title = context.getString(R.string.web_view_security),
+                        subtitle = context.getString(R.string.web_view_security_desc),
+                        value = webSecurityLabel(context, s.webViewSecurity, s.webViewPort),
+                        onClick = { dialog = LiveDialog.WebSecurity }
+                    )
+                    if (s.webViewSecurity != com.nuvio.tv.livetv.web.WebViewHost.HTTP) SettingsNote(context.getString(R.string.web_view_security_note))
                     SettingsNote(context.getString(R.string.web_view_note))
                 }
             }
@@ -2892,6 +2905,14 @@ internal fun LiveTvSettingsContent(
                 .map { SettingsPickerOption(it, webHostLabel(context, it)) },
             selectedValue = s.webViewHost,
             onOptionSelected = { v -> update { it.copy(webViewHost = v) }; close() },
+            onDismiss = close
+        )
+        LiveDialog.WebSecurity -> SettingsSingleChoiceDialog(
+            title = context.getString(R.string.web_view_security),
+            options = listOf(com.nuvio.tv.livetv.web.WebViewHost.HTTP, com.nuvio.tv.livetv.web.WebViewHost.HTTPS, com.nuvio.tv.livetv.web.WebViewHost.BOTH)
+                .map { SettingsPickerOption(it, webSecurityLabel(context, it, s.webViewPort)) },
+            selectedValue = s.webViewSecurity,
+            onOptionSelected = { v -> update { it.copy(webViewSecurity = v) }; close() },
             onDismiss = close
         )
         LiveDialog.WebPort -> TextInputDialog(

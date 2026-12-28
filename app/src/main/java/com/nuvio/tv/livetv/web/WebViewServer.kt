@@ -7,7 +7,16 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 
 /** The web view's page and what it asks for. Only answers its own page (see [WebAccess]). */
-internal class WebViewServer(private val context: Context, host: String, port: Int, private val liveTv: WebLiveTv) : NanoHTTPD(host, port) {
+internal class WebViewServer(
+    private val context: Context, host: String, port: Int, private val liveTv: WebLiveTv,
+    /** Every way the page is open, this one included. */
+    private val doors: Doors = Doors(http = port),
+    /** The certificate to install for https without warnings, or null without https. */
+    private val issuer: (() -> ByteArray)? = null,
+) : NanoHTTPD(host, port) {
+    /** The ports for http and https; null where that isn't on. */
+    data class Doors(val http: Int? = null, val https: Int? = null)
+
 
     override fun serve(session: IHTTPSession): Response {
         val path = session.uri.orEmpty()
@@ -21,6 +30,8 @@ internal class WebViewServer(private val context: Context, host: String, port: I
                 path == "/live.m3u8" -> WebStream.hls.list(sound(session))?.let { file(it.toByteArray(), HLS) } ?: failed(Response.Status.SERVICE_UNAVAILABLE, "Nothing to stream right now")
                 path.startsWith("/hls/") -> piece(path)
                 path == "/live.m3u" -> playlist(session)
+                path == "/certificate.crt" -> issuer?.let { file(it(), "application/x-x509-ca-cert") }
+                    ?: failed(Response.Status.NOT_FOUND, "https is off")
                 else -> file(path)
             }
         } catch (e: WebRemote.Refused) {
@@ -36,7 +47,7 @@ internal class WebViewServer(private val context: Context, host: String, port: I
         val changes = what == "key" || what == "zap"
         if (session.method != if (changes) Method.POST else Method.GET) return@runBlocking failed(Response.Status.METHOD_NOT_ALLOWED, "Not allowed")
         when (what) {
-            "state" -> json(liveTv.state())
+            "state" -> json(liveTv.state().put("http", doors.http).put("https", doors.https))
             "groups" -> json(liveTv.groups())
             "channels" -> json(liveTv.channels(q["group"].orEmpty(), q["q"].orEmpty().trim(),
                 (q["offset"]?.toIntOrNull() ?: 0).coerceAtLeast(0), (q["limit"]?.toIntOrNull() ?: 100).coerceIn(1, 200)))
@@ -66,9 +77,11 @@ internal class WebViewServer(private val context: Context, host: String, port: I
 
     /** A small file that opens the stream in VLC and the like. [WebAccess] has seen to it that the address is only an address. */
     private fun playlist(session: IHTTPSession): Response {
-        val host = session.headers["host"].orEmpty()
+        // Plain http where that's open: few players take a certificate the box made itself.
+        val host = WebAccess.nameOf(session.headers["host"]).orEmpty().let { if (':' in it) "[$it]" else it }
+        val address = if (doors.http != null) "http://$host:${doors.http}" else "https://$host:${doors.https}"
         val name = liveTv.playingName().ifEmpty { "Live TV" }.replace(Regex("[\\r\\n]"), " ")
-        return file("#EXTM3U\n#EXTINF:-1,$name\nhttp://$host/stream.ts?follow=1\n".toByteArray(), "audio/x-mpegurl").apply { addHeader("Content-Disposition", "attachment; filename=\"live-tv.m3u\"") }
+        return file("#EXTM3U\n#EXTINF:-1,$name\n$address/stream.ts?follow=1\n".toByteArray(), "audio/x-mpegurl").apply { addHeader("Content-Disposition", "attachment; filename=\"live-tv.m3u\"") }
     }
 
     private fun file(bytes: ByteArray, type: String): Response = newFixedLengthResponse(Response.Status.OK, type, bytes.inputStream(), bytes.size.toLong()).fresh()
@@ -110,10 +123,13 @@ internal class WebViewServer(private val context: Context, host: String, port: I
  */
 internal object WebAccess {
     fun allowed(host: String?, pageHeader: String?, api: Boolean): Boolean {
-        val name = host?.trim()?.lowercase()?.let { if (it.startsWith("[")) it.substringBefore(']').drop(1) else it.substringBefore(':') } ?: return false
+        val name = nameOf(host) ?: return false
         val here = name.matches(V4) || (':' in name) || '.' !in name || HOME.any(name::endsWith)
         return here && name.isNotEmpty() && (!api || pageHeader == "1")
     }
+
+    /** The host someone asked for, without its port. */
+    fun nameOf(host: String?): String? = host?.trim()?.lowercase()?.let { if (it.startsWith("[")) it.substringBefore(']').drop(1) else it.substringBefore(':') }
 
     private val V4 = Regex("""\d{1,3}(\.\d{1,3}){3}""")
     private val HOME = listOf(".local", ".lan", ".home", ".home.arpa", ".internal")

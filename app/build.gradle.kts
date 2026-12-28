@@ -650,6 +650,8 @@ dependencies {
     implementation(libs.okhttp.logging)
     // Live TV: recording to a network folder (NAS / shared folder on a computer)
     implementation(libs.smbj)
+    // Live TV's web view: makes its own certificate for https (smbj has this library already)
+    implementation(libs.bouncycastle.bcprov)
     constraints {
         // smbj pulls in BouncyCastle 1.85, whose Java 25 classes break the release build's Compose mapping step
         implementation(libs.bouncycastle.bcprov) {

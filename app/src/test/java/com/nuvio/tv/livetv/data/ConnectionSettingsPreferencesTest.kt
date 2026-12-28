@@ -121,6 +121,10 @@ class ConnectionSettingsPreferencesTest {
         assertFalse("Another TV isn't opened by this one's sync", preferences.exportForSync().keys().asSequence().any { it.startsWith("web_view") })
         preferences.updateSettings { it.copy(webViewPort = 80) }
         assertEquals("A port an app can't open", 8080, preferences.currentSettings().webViewPort)
+        assertEquals("http", after.webViewSecurity)
+        preferences.updateSettings { it.copy(webViewSecurity = "both") }
+        assertEquals("both", preferences.currentSettings().webViewSecurity)
+        assertFalse(preferences.exportForSync().has("web_view_security"))
     }
 
     @Test fun `a playlist's connection count is saved and read back`() = runTest {

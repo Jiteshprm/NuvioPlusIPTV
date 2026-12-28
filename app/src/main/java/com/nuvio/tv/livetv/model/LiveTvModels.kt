@@ -839,6 +839,8 @@ data class LiveTvSettings(
     /** The address of this device it's open on ("0.0.0.0": all of them), and its port. */
     val webViewHost: String = "0.0.0.0",
     val webViewPort: Int = 8080,
+    /** "http", "https" or "both" (https on the port after it). */
+    val webViewSecurity: String = "http",
     /** How many of the recordings running now Recordings shows at its top (0: all of them); a line counts the rest. */
     val activeRecordingsShown: Int = 2,
     /** Turn closed captions on automatically when a channel has them. */

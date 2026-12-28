@@ -268,11 +268,20 @@ $('refresh').onclick = () => takeShot(false);
 
 // ---------------------------------------------------------------- other apps
 
-{
-  const box = location.host;
-  const ts = `http://${box}/stream.ts?follow=1`;
-  const hls = `http://${box}/live.m3u8`;
-  const android = (more) => `intent://${box}/stream.ts?follow=1#Intent;scheme=http;action=android.intent.action.VIEW;type=video/mp2t;${more}end`;
+let doorsText = '';
+let playlistUrl = null;
+
+/** The links for other apps: over plain http where that's on, since few of them take the box's own certificate. */
+function setLinks() {
+  const doors = JSON.stringify([state.http, state.https, state.channel && state.channel.name]);
+  if (doors === doorsText) return;
+  doorsText = doors;
+  const scheme = state.http ? 'http' : state.https ? 'https' : location.protocol.slice(0, -1);
+  const port = state.http || state.https;
+  const box = port ? `${location.hostname}:${port}` : location.host;
+  const ts = `${scheme}://${box}/stream.ts?follow=1`;
+  const hls = `${scheme}://${box}/live.m3u8`;
+  const android = (more) => `intent://${box}/stream.ts?follow=1#Intent;scheme=${scheme};action=android.intent.action.VIEW;type=video/mp2t;${more}end`;
   const apps = {
     'android-vlc': android('package=org.videolan.vlc;'),
     'android-mx': android('package=com.mxtech.videoplayer.ad;'),
@@ -284,7 +293,17 @@ $('refresh').onclick = () => takeShot(false);
   for (const a of document.querySelectorAll('[data-app]')) a.href = apps[a.dataset.app];
   $('url-ts').textContent = ts;
   $('url-hls').textContent = hls;
-  $('cmd-wget').textContent = `wget -O live-tv.ts "http://${box}/stream.ts"`;
+  $('cmd-wget').textContent = `wget ${scheme === 'https' ? '--no-check-certificate ' : ''}-O live-tv.ts "${scheme}://${box}/stream.ts"`;
+  // Made here instead of fetched: Chrome warns about a file that comes over plain http.
+  if (playlistUrl) URL.revokeObjectURL(playlistUrl);
+  const name = ((state.channel && state.channel.name) || 'Live TV').replace(/[\r\n]/g, ' ');
+  playlistUrl = URL.createObjectURL(new Blob([`#EXTM3U\n#EXTINF:-1,${name}\n${ts}\n`], { type: 'audio/x-mpegurl' }));
+  $('playlist').href = playlistUrl;
+  $('secure').hidden = !state.https;
+  $('https-only').hidden = !!state.http || !state.https;
+}
+
+{
   for (const b of document.querySelectorAll('[data-copy]')) b.onclick = async () => {
     const from = $(b.dataset.copy);
     // Browsers keep the clipboard from pages on a plain address, so the old way has to do there.
@@ -571,6 +590,7 @@ async function poll() {
     $('title').textContent = state.app || 'Live TV';
     // Its own player goes along with another channel, but not with another kind of sound.
     if (player && player.native && state.stream.ready && player.format !== state.stream.video + state.stream.audio) connect();
+    setLinks();
     const c = state.channel;
     $('playing-name').textContent = c ? c.name + (state.paused ? ' · paused' : state.buffering ? ' · loading' : '') : '';
     const changed = !before || (before.channel && before.channel.key) !== (c && c.key) || before.title !== state.title;

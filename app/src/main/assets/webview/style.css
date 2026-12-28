@@ -52,6 +52,7 @@ a.button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2
 .copy { flex-wrap: nowrap !important; align-items: center; }
 .copy code { overflow-wrap: anywhere; background: #111; border-radius: 8px; padding: 8px 10px; font-size: 13px; }
 .copy button { padding: 7px 12px; font-size: 14px; }
+#secure { margin: 14px 0 10px; } #secure h3 { margin: 0 0 4px; font-size: 14px; font-weight: 600; } #secure ul { margin: 8px 0 0; padding-left: 18px; } #secure p { margin: 6px 0; }
 @media (max-width: 700px) { .apps { grid-template-columns: minmax(0, 1fr); gap: 6px; } .apps h3 { margin-top: 6px; } }
 
 /* ---- remote */

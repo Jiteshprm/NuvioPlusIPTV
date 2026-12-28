@@ -64,31 +64,66 @@ object WebViewHost {
         val app = context.applicationContext
         val entry = EntryPointAccessors.fromApplication(app, WebViewEntryPoint::class.java)
         scope.launch {
-            entry.preferences().settings.map { Triple(it.webView, it.webViewHost, it.webViewPort) }.distinctUntilChanged().collectLatest { (on, host, port) ->
+            entry.preferences().settings.map { Wanted(it.webView, it.webViewHost, it.webViewPort, it.webViewSecurity) }.distinctUntilChanged().collectLatest { w ->
+                val on = w.on
                 wanted = on
                 WebStream.on = on
                 if (!on) { _status.value = Status.Off; WebViewService.stop(app); return@collectLatest }
                 WebViewService.start(app)
-                serve(app, host, port, entry)
+                serve(app, w, entry)
             }
         }
     }
 
-    private suspend fun serve(app: Context, host: String, port: Int, entry: WebViewEntryPoint) {
+    private data class Wanted(val on: Boolean, val host: String, val port: Int, val security: String)
+
+    const val HTTP = "http"
+    const val HTTPS = "https"
+    /** http on the port, https on the one after it. */
+    const val BOTH = "both"
+
+    internal fun doors(port: Int, security: String): WebViewServer.Doors = when (security) {
+        HTTPS -> WebViewServer.Doors(https = port)
+        BOTH -> WebViewServer.Doors(http = port, https = if (port < 65_535) port + 1 else port - 1)
+        else -> WebViewServer.Doors(http = port)
+    }
+
+    private suspend fun serve(app: Context, w: Wanted, entry: WebViewEntryPoint) {
+        val doors = doors(w.port, w.security)
+        val certificate by lazy { WebCertificate(java.io.File(app.noBackupFilesDir, "webview"), app.getString(R.string.app_name)) }
         while (true) {
-            val server = WebViewServer(app, host, port, entry.webLiveTv())
+            val servers = ArrayList<WebViewServer>()
             try {
-                server.start(READ_TIMEOUT_MS, true)
-                LiveTvLoadReport.add("Web view: open on $host:$port")
-                // The box's addresses come and go with its network.
-                while (server.isAlive) { _status.value = Status.On(addresses(host).map { "http://$it:$port" }); delay(10_000) }
-            } catch (e: java.io.IOException) {
-                Log.w(TAG, "Couldn't open $host:$port", e)
+                val at = addresses(w.host)
+                val issuer = if (doors.https != null) ({ certificate.issuer().encoded }) else null
+                doors.http?.let { servers += WebViewServer(app, w.host, it, entry.webLiveTv(), doors, issuer) }
+                val shown = doors.https?.let { port ->
+                    val (sockets, mine) = certificate.open(at)
+                    servers += WebViewServer(app, w.host, port, entry.webLiveTv(), doors, issuer).apply { makeSecure(sockets, TLS) }
+                    mine
+                }
+                servers.forEach { it.start(READ_TIMEOUT_MS, true) }
+                LiveTvLoadReport.add("Web view: open on ${w.host}, $doors")
+                // The box's addresses come and go with its network; https needs a certificate with those it has now.
+                while (servers.all { it.isAlive }) {
+                    val now = addresses(w.host)
+                    if (shown != null && !certificate.fits(shown, now)) break
+                    _status.value = Status.On(now.flatMap { a -> listOfNotNull(doors.http?.let { "http://$a:$it" }, doors.https?.let { "https://$a:$it" }) })
+                    delay(10_000)
+                }
+                if (servers.all { it.isAlive }) { servers.forEach { it.stop() }; continue }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.w(TAG, "Couldn't open ${w.host}, $doors", e)
                 _status.value = Status.Failed(e.message ?: e.javaClass.simpleName)
-            } finally { runCatching { server.stop() } }
+            } finally { servers.forEach { runCatching { it.stop() } } }
             delay(RETRY_MS)
         }
     }
+
+    private val TLS = arrayOf("TLSv1.3", "TLSv1.2").let { wanted ->
+        runCatching { javax.net.ssl.SSLContext.getDefault().supportedSSLParameters.protocols.toSet() }.getOrDefault(setOf("TLSv1.2")).let { has -> wanted.filter { it in has } }
+    }.ifEmpty { listOf("TLSv1.2") }.toTypedArray()
 
     /** Where the page is found when the server is open on [host]. */
     fun addresses(host: String): List<String> = if (host != ANY) listOf(host) else interfaces().map { it.second }.ifEmpty { listOf("127.0.0.1") }
