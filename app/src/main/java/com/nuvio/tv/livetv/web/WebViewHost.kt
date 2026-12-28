@@ -99,7 +99,7 @@ object WebViewHost {
                 doors.http?.let { servers += WebViewServer(app, w.host, it, entry.webLiveTv(), doors, issuer) }
                 val shown = doors.https?.let { port ->
                     val (sockets, mine) = certificate.open(at)
-                    servers += WebViewServer(app, w.host, port, entry.webLiveTv(), doors, issuer).apply { makeSecure(sockets, TLS) }
+                    servers += WebViewServer(app, w.host, port, entry.webLiveTv(), doors, issuer, sockets)
                     mine
                 }
                 servers.forEach { it.start(READ_TIMEOUT_MS, true) }
@@ -120,10 +120,6 @@ object WebViewHost {
             delay(RETRY_MS)
         }
     }
-
-    private val TLS = arrayOf("TLSv1.3", "TLSv1.2").let { wanted ->
-        runCatching { javax.net.ssl.SSLContext.getDefault().supportedSSLParameters.protocols.toSet() }.getOrDefault(setOf("TLSv1.2")).let { has -> wanted.filter { it in has } }
-    }.ifEmpty { listOf("TLSv1.2") }.toTypedArray()
 
     /** Where the page is found when the server is open on [host]. */
     fun addresses(host: String): List<String> = if (host != ANY) listOf(host) else interfaces().map { it.second }.ifEmpty { listOf("127.0.0.1") }

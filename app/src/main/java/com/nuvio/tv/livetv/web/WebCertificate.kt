@@ -18,7 +18,7 @@ import java.security.spec.PKCS8EncodedKeySpec
 import java.util.Date
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
-import javax.net.ssl.SSLServerSocketFactory
+import javax.net.ssl.SSLSocketFactory
 import org.bouncycastle.asn1.ASN1Encodable
 import org.bouncycastle.asn1.ASN1ObjectIdentifier
 import org.bouncycastle.asn1.DERBitString
@@ -61,14 +61,14 @@ internal class WebCertificate(private val dir: File, private val name: String, p
         now() in current.notBefore.time until current.notAfter.time - RENEW_MS && usable(addresses).all { it in namesOf(current) }
 
     /** What the server answers https with, and the certificate in it. */
-    @Synchronized fun open(addresses: List<String>): Pair<SSLServerSocketFactory, X509Certificate> {
+    @Synchronized fun open(addresses: List<String>): Pair<SSLSocketFactory, X509Certificate> {
         val ca = authority()
         val mine = load("box")?.takeIf { fits(it.certificate, addresses) && runCatching { it.certificate.verify(ca.certificate.publicKey) }.isSuccess }
             ?: issueFor(usable(addresses), ca).also { save("box", it) }
         val none = CharArray(0)
         val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null, null); setKeyEntry("box", mine.key, none, arrayOf(mine.certificate, ca.certificate)) }
         val keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(store, none) }
-        return SSLContext.getInstance("TLS").apply { init(keys.keyManagers, null, null) }.serverSocketFactory to mine.certificate
+        return SSLContext.getInstance("TLS").apply { init(keys.keyManagers, null, null) }.socketFactory to mine.certificate
     }
 
     private fun authority(): Issued = load("issuer") ?: run {

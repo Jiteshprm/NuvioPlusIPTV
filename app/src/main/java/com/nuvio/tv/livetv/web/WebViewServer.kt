@@ -1,8 +1,18 @@
 package com.nuvio.tv.livetv.web
 
 import android.content.Context
+import android.os.ParcelFileDescriptor
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
+import android.system.StructPollfd
 import android.util.Log
 import fi.iki.elonen.NanoHTTPD
+import java.io.IOException
+import java.io.InputStream
+import java.net.Socket
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 
@@ -13,10 +23,65 @@ internal class WebViewServer(
     private val doors: Doors = Doors(http = port),
     /** The certificate to install for https without warnings, or null without https. */
     private val issuer: (() -> ByteArray)? = null,
+    /** Answers https with this; null: http. */
+    private val tls: SSLSocketFactory? = null,
+    /** The first byte someone sends, left where it is; -1 when nothing comes. */
+    private val firstByte: (Socket) -> Int = ::peek,
 ) : NanoHTTPD(host, port) {
     /** The ports for http and https; null where that isn't on. */
     data class Doors(val http: Int? = null, val https: Int? = null)
 
+
+    override fun createClientHandler(accepted: Socket, input: InputStream): ClientHandler =
+        if (tls == null) super.createClientHandler(accepted, input) else SecureHandler(accepted, input, tls)
+
+    /** Who types the address without "https://" asks in plain http: they're sent on, instead of getting nothing at all. */
+    private inner class SecureHandler(private val socket: Socket, private val input: InputStream, private val tls: SSLSocketFactory) : ClientHandler(input, socket) {
+        @Volatile private var secure: SSLSocket? = null
+
+        override fun close() {
+            runCatching { secure?.close() }
+            super.close()
+        }
+
+        override fun run() {
+            try {
+                val first = firstByte(socket)
+                if (first == TLS_HELLO) {
+                    val s = tls.createSocket(socket, socket.inetAddress.hostAddress, socket.port, true) as SSLSocket
+                    secure = s
+                    s.useClientMode = false
+                    s.enabledProtocols = s.supportedProtocols.filter { it == "TLSv1.3" || it == "TLSv1.2" }.toTypedArray()
+                    s.startHandshake()
+                    super@WebViewServer.createClientHandler(s, s.inputStream).run()
+                } else if (first >= 0) sendOn()
+            } catch (e: IOException) {
+                // A browser that doesn't trust the certificate (yet) hangs up here.
+                Log.d(TAG, "https: $e")
+            } finally {
+                close()
+                asyncRunner.closed(this)
+            }
+        }
+
+        private fun sendOn() {
+            val lines = ArrayList<String>()
+            val line = StringBuilder()
+            var left = 8_192
+            while (left-- > 0) {
+                val c = input.read()
+                if (c < 0) break
+                if (c == '\r'.code) continue
+                if (c != '\n'.code) { line.append(c.toChar()); continue }
+                if (line.isEmpty()) break
+                lines += line.toString()
+                line.setLength(0)
+            }
+            val to = WebAccess.secureAddress(lines, listeningPort)
+            val answer = if (to != null) "HTTP/1.1 307 Temporary Redirect\r\nLocation: $to\r\n" else "HTTP/1.1 400 Bad Request\r\n"
+            socket.getOutputStream().run { write("${answer}Cache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray()); flush() }
+        }
+    }
 
     override fun serve(session: IHTTPSession): Response {
         val path = session.uri.orEmpty()
@@ -105,6 +170,21 @@ internal class WebViewServer(
     }
 
     internal companion object {
+        /** How every TLS connection starts. */
+        private const val TLS_HELLO = 0x16
+        private const val PEEK_MS = 30_000
+
+        private fun peek(socket: Socket): Int {
+            val fd = ParcelFileDescriptor.fromSocket(socket) ?: return -1
+            return fd.use {
+                try {
+                    val wait = StructPollfd().apply { this.fd = it.fileDescriptor; events = OsConstants.POLLIN.toShort() }
+                    val one = ByteArray(1)
+                    if (Os.poll(arrayOf(wait), PEEK_MS) <= 0 || Os.recvfrom(it.fileDescriptor, one, 0, 1, OsConstants.MSG_PEEK, null) <= 0) -1 else one[0].toInt() and 0xFF
+                } catch (e: ErrnoException) { throw IOException(e) }
+            }
+        }
+
         private const val TAG = "WebViewServer"
         private const val TS = "video/mp2t"
         private const val HLS = "application/vnd.apple.mpegurl"
@@ -130,6 +210,15 @@ internal object WebAccess {
 
     /** The host someone asked for, without its port. */
     fun nameOf(host: String?): String? = host?.trim()?.lowercase()?.let { if (it.startsWith("[")) it.substringBefore(']').drop(1) else it.substringBefore(':') }
+
+    /** Where on https the plain request with these [lines] should go; null when it doesn't say who it asked. */
+    fun secureAddress(lines: List<String>, port: Int): String? {
+        val path = lines.firstOrNull()?.split(' ')?.getOrNull(1)?.takeIf { it.startsWith("/") } ?: return null
+        val host = lines.drop(1).firstOrNull { it.startsWith("host:", true) }?.substringAfter(':')
+        if (!allowed(host, null, api = false)) return null
+        val name = nameOf(host).orEmpty().let { if (':' in it) "[$it]" else it }
+        return "https://$name:$port$path"
+    }
 
     private val V4 = Regex("""\d{1,3}(\.\d{1,3}){3}""")
     private val HOME = listOf(".local", ".lan", ".home", ".home.arpa", ".internal")

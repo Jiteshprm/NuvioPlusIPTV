@@ -66,8 +66,8 @@ class WebCertificateTest {
 
     @Test fun `a browser with it installed gets the page over https, one without it doesn't`() {
         val w = made(); val port = ServerSocket(0).use { it.localPort }
-        val server = WebViewServer(mockk(), "127.0.0.1", port, mockk(), WebViewServer.Doors(https = port)) { w.issuer().encoded }
-        server.makeSecure(w.open(home).first, arrayOf("TLSv1.3", "TLSv1.2")); server.start(5_000, true)
+        val server = WebViewServer(mockk(), "127.0.0.1", port, mockk(), WebViewServer.Doors(https = port), { w.issuer().encoded }, w.open(home).first, firstByte = { 0x16 })
+        server.start(5_000, true)
         try {
             val url = URL("https://127.0.0.1:$port/certificate.crt")
             assertThrows(SSLHandshakeException::class.java) { url.readBytes() }
@@ -76,6 +76,21 @@ class WebCertificateTest {
             val got = (url.openConnection() as HttpsURLConnection).apply { sslSocketFactory = SSLContext.getInstance("TLS").apply { init(null, trust, null) }.socketFactory }.inputStream.readBytes()
             assertTrue(w.issuer().encoded.contentEquals(got))
         } finally { server.stop() }
+    }
+
+    @Test fun `someone who leaves out https is sent there`() {
+        val port = ServerSocket(0).use { it.localPort }
+        val server = WebViewServer(mockk(), "127.0.0.1", port, mockk(), WebViewServer.Doors(https = port), null, made().open(home).first, firstByte = { 'G'.code })
+        server.start(5_000, true)
+        try {
+            val c = (URL("http://127.0.0.1:$port/a?b=c").openConnection() as java.net.HttpURLConnection).apply { instanceFollowRedirects = false }
+            assertEquals(307, c.responseCode); assertEquals("https://127.0.0.1:$port/a?b=c", c.getHeaderField("Location"))
+        } finally { server.stop() }
+        fun to(vararg lines: String) = WebAccess.secureAddress(lines.toList(), 8081)
+        assertEquals("https://192.168.1.20:8081/", to("GET / HTTP/1.1", "Accept: x", "host: 192.168.1.20:8081"))
+        assertEquals("https://[fd00::20]:8081/x", to("GET /x HTTP/1.1", "Host: [fd00::20]:8081"))
+        assertEquals("Not to another website", null, to("GET / HTTP/1.1", "Host: evil.example"))
+        assertEquals(null, to("GET http://evil.example/ HTTP/1.1", "Host: 192.168.1.20")); assertEquals(null, to("GET / HTTP/1.1")); assertEquals(null, to())
     }
 
     @Test fun `which ports are open for what`() {
