@@ -56,6 +56,16 @@ a.button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2
 @media (max-width: 700px) { .apps { grid-template-columns: minmax(0, 1fr); gap: 6px; } .apps h3 { margin-top: 6px; } }
 
 /* ---- remote */
+.remote-head { display: flex; align-items: center; justify-content: space-between; font-weight: 600; margin: -4px 0 -4px 2px; }
+.remote-head button { padding: 4px 10px; font-size: 13px; font-weight: 400; color: var(--dim); background: transparent; }
+.remote-head button:hover { background: var(--raised); color: var(--text); }
+#remote-show { writing-mode: vertical-rl; align-self: start; padding: 14px 7px; background: var(--card); color: var(--dim); border-radius: 12px; font-size: 14px; }
+#remote-show:hover { background: var(--raised); color: var(--text); }
+#remote-show span { writing-mode: horizontal-tb; display: inline-block; font-size: 17px; line-height: 1; margin-bottom: 6px; }
+/* Put away, its room goes to the picture and everything beside it. */
+.no-remote main { grid-template-columns: minmax(0, 1fr) max-content; }
+.no-remote main, .no-remote header { max-width: 2200px; }
+.no-remote #stage { max-height: 84vh; }
 #remote { padding: 14px; display: flex; flex-direction: column; gap: 12px; align-self: start; }
 .keys { display: grid; gap: 8px; }
 .keys button { padding: 9px 4px; font-size: 14px; min-height: 40px; }
@@ -132,6 +142,9 @@ button.held { background: var(--focus) !important; color: #111 !important; }
   main { grid-template-columns: minmax(0, 1fr); padding: 10px; }
   header { padding: 12px 12px 0; flex-wrap: wrap; }
   #remote { align-self: stretch; }
+  .no-remote main { grid-template-columns: minmax(0, 1fr); }
+  #remote-show { writing-mode: horizontal-tb; justify-self: stretch; }
+  #remote-show span { margin: 0 4px 0 0; }
   .keys button { min-height: 46px; }
   #panel { grid-template-columns: minmax(0, 1fr); }
   #groups-col { height: 260px; }

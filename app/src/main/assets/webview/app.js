@@ -34,6 +34,10 @@ function el(tag, className, text) {
   return e;
 }
 
+/** Small choices kept in this browser (not in a private window). */
+function keptSetting(name) { try { return localStorage.getItem(name); } catch (e) { return null; } }
+function keepSetting(name, value) { try { localStorage.setItem(name, value); } catch (e) { /* only for now */ } }
+
 let toastTimer = 0;
 function toast(text) {
   $('toast').textContent = text;
@@ -139,12 +143,12 @@ function kind() {
   if (pick === 'mpegts') return canMpegts ? 'mpegts' : null;
   return canMpegts ? 'mpegts' : canNative ? 'native' : null;
 }
-try { $('player').value = localStorage.getItem('player') || 'auto'; } catch (e) { /* not kept in this browser */ }
+$('player').value = keptSetting('player') || 'auto';
 if (!$('player').value) $('player').value = 'auto';
 if (!canNative) document.querySelector('#player [value=native]').textContent += ' — not in this browser';
 if (!canMpegts) document.querySelector('#player [value=mpegts]').textContent += ' — not in this browser';
 $('player').onchange = () => {
-  try { localStorage.setItem('player', $('player').value); } catch (e) { /* only for now */ }
+  keepSetting('player', $('player').value);
   if (streaming) { stopStream(' '); startStream(); }
 };
 
@@ -361,10 +365,21 @@ for (const button of document.querySelectorAll('[data-key]')) {
   button.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 
+/** The remote put away, or back beside the picture; remembered in this browser. The keyboard works either way. */
+function showRemote(on, focus) {
+  document.body.classList.toggle('no-remote', !on);
+  $('remote').hidden = !on;
+  $('remote-show').hidden = on;
+  if (focus) $(on ? 'remote-hide' : 'remote-show').focus();
+}
+$('remote-hide').onclick = () => { keepSetting('remote', 'hidden'); showRemote(false, true); };
+$('remote-show').onclick = () => { keepSetting('remote', 'shown'); showRemote(true, true); };
+showRemote(keptSetting('remote') !== 'hidden');
+
 const KEYBOARD = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', Backspace: 'back', PageUp: 'chup', PageDown: 'chdown' };
 const keyboardKey = (e) => (e.ctrlKey || e.metaKey || e.altKey ? null : KEYBOARD[e.key] || (/^[0-9]$/.test(e.key) ? e.key : null));
 /** Keys belong to the page itself in the search box, the lists and the video. */
-const ownKeys = (t) => t.closest && t.closest('input, select, .list, video, #stage-bar, #elsewhere');
+const ownKeys = (t) => t.closest && t.closest('input, select, .list, video, #stage-bar, #elsewhere, #remote-hide, #remote-show');
 addEventListener('keydown', (e) => {
   const key = keyboardKey(e);
   if (!key || ownKeys(e.target)) return;

@@ -9,6 +9,7 @@ uses the box instead and leaves this file alone.
 -->
 
 ## Live TV
+- New: on the WebView page the remote can be put away with Hide, and brought back with Remote at the edge. The picture and everything beside it get its room, the keyboard still works as the remote, and the browser remembers it.
 - New: Settings, Live TV, WebView has an HTTP port and an HTTPS port; HTTPS was always on the port after the HTTP one. Change each, with HTTP, HTTPS and both on, and check that the page opens there. The same number for both, or one below 1024, is refused.
 - Fixed: with HTTPS on, opening its port without https:// in front gave no answer at all. It should go to the https:// address by itself now.
 - New: Settings, Live TV, WebView, HTTP or HTTPS: HTTP as before, HTTPS on the same port, or both, with HTTPS on the next port. With HTTPS the browser warns about the device's own certificate: go on anyway, or install it from the page under Open in another app and check the warning is gone, also after a restart of the device. Over HTTP, Chrome shouldn't complain about the VLC playlist file any more.
