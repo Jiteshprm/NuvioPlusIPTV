@@ -173,12 +173,16 @@ class WebLiveTv @Inject constructor(
     suspend fun zap(key: String): Boolean {
         val channel = channelStore.displayedChannel(key) ?: channelStore.displayedChannel(ChannelPlacement.baseKeyOf(key)) ?: return false
         if (ParentalControls.isLocked(channel.groupId, channel.group, prefs.currentSettings(), prefs.userState.first().lockedGroups)) throw WebRemote.Refused("This channel is locked. Open it on the TV with the PIN.")
-        val front = WebScreen.inFront()
-        if (front && LiveTvFullscreen.active.value && withContext(Dispatchers.Main) { hooks.zapFromWeb(channel) }) return true
+        if (WebScreen.inFront() && LiveTvFullscreen.active.value && withContext(Dispatchers.Main) { hooks.zapFromWeb(channel) }) return true
         // Anywhere else in the app, or outside it: the link the TV's own home screen rows open channels with.
         val link = Uri.Builder().scheme("nuvio").authority("livetv").appendPath("channel").appendPath(ChannelPlacement.baseKeyOf(channel.key)).build()
+        return open(link)
+    }
+
+    /** Opens one of the app's own links on the TV. False when another app is on it, and the box isn't rooted. */
+    suspend fun open(link: Uri): Boolean {
         val target = ComponentName(context.packageName, "com.nuvio.tv.MainActivity")
-        if (front) return runCatching {
+        if (WebScreen.inFront()) return runCatching {
             context.startActivity(Intent(Intent.ACTION_VIEW, link).setComponent(target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
         }.isSuccess
         val quoted = link.toString().replace("'", "%27")

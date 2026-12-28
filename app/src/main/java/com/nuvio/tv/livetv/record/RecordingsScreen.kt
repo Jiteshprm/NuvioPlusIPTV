@@ -228,16 +228,7 @@ class RecordingsViewModel @Inject constructor(
     }
 
     /** "Saving from catch-up at 7:10 PM", "Not ready yet: trying again at 7:40 PM (2 of 3)". */
-    fun catchupNote(s: RecordingSchedule): String {
-        val at = scheduler.startsAt(s)
-        val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(at))
-        val context = recorder.appContext
-        return when {
-            s.attempts > 0 -> context.getString(R.string.iptv_rec_catchup_retry, time, s.attempts + 1, LiveTvRecordingScheduler.MAX_TRIES + 1)
-            at <= System.currentTimeMillis() -> context.getString(R.string.iptv_rec_catchup_saving_now)
-            else -> context.getString(R.string.iptv_rec_catchup_saved_at, time)
-        }
-    }
+    fun catchupNote(s: RecordingSchedule): String = catchupNote(recorder.appContext, scheduler, s)
 
     private val _posters = MutableStateFlow<Map<String, String>>(emptyMap())
     /** Recording id -> poster, looked up by title the same way the guide does. */
@@ -2488,7 +2479,7 @@ internal fun sizeLabel(bytes: Long): String = when {
 }
 
 /** "8:30 PM" / "20:30" for a time of day in minutes after midnight. */
-private fun repeatTime(minuteOfDay: Int, use24h: Boolean): String {
+internal fun repeatTime(minuteOfDay: Int, use24h: Boolean): String {
     val c = java.util.Calendar.getInstance().apply {
         set(java.util.Calendar.HOUR_OF_DAY, minuteOfDay / 60); set(java.util.Calendar.MINUTE, minuteOfDay % 60)
     }
@@ -2499,4 +2490,15 @@ private fun repeatTime(minuteOfDay: Int, use24h: Boolean): String {
 @Composable
 private fun ModernWrap(on: Boolean, content: @Composable () -> Unit) {
     if (on) com.nuvio.tv.livetv.mui.MuiTheme { com.nuvio.tv.livetv.mui.MuiScale(1280f) { content() } } else content()
+}
+
+/** "Saving from catch-up at 7:10 PM", "Not ready yet: trying again at 7:40 PM (2 of 3)". */
+internal fun catchupNote(context: android.content.Context, scheduler: LiveTvRecordingScheduler, s: RecordingSchedule): String {
+    val at = scheduler.startsAt(s)
+    val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(at))
+    return when {
+        s.attempts > 0 -> context.getString(R.string.iptv_rec_catchup_retry, time, s.attempts + 1, LiveTvRecordingScheduler.MAX_TRIES + 1)
+        at <= System.currentTimeMillis() -> context.getString(R.string.iptv_rec_catchup_saving_now)
+        else -> context.getString(R.string.iptv_rec_catchup_saved_at, time)
+    }
 }

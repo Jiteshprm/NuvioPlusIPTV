@@ -9,6 +9,7 @@ uses the box instead and leaves this file alone.
 -->
 
 ## Live TV
+- New: the WebView page has Live TV and Recordings tabs. Recordings shows the same titles, episodes, times and progress as on the TV: play or resume on the TV (also with a channel or another recording on, and with the app on another page), stop, rename, delete, keep, mark as watched; change or cancel a scheduled one, or all of a repeating one; the options of a series; New recording. Check each on the TV as well. Playing a recording in the browser itself isn't there: play it on the TV and use Stream.
 - New: on the WebView page the remote can be put away with Hide, and brought back with Remote at the edge. The picture and everything beside it get its room, the keyboard still works as the remote, and the browser remembers it.
 - New: Settings, Live TV, WebView has an HTTP port and an HTTPS port; HTTPS was always on the port after the HTTP one. Change each, with HTTP, HTTPS and both on, and check that the page opens there. The same number for both, or one below 1024, is refused.
 - Fixed: with HTTPS on, opening its port without https:// in front gave no answer at all. It should go to the https:// address by itself now.

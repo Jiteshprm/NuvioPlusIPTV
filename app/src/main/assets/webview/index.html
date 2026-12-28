@@ -125,7 +125,12 @@
     <p class="hint">Hold a button to hold the key. On a keyboard: arrows, Enter, Backspace for Back, digits.</p>
   </section>
 
-  <section id="panel" aria-label="Live TV">
+  <div id="tabs" role="tablist" aria-label="Below the picture">
+    <button role="tab" id="tab-live" aria-controls="panel" aria-selected="true">Live TV</button>
+    <button role="tab" id="tab-recordings" aria-controls="recordings" aria-selected="false">Recordings <span id="rec-dot" class="dot" title="Recording now" hidden></span></button>
+  </div>
+
+  <section id="panel" role="tabpanel" aria-labelledby="tab-live">
     <div class="card col" id="groups-col">
       <div class="col-head"><span>Groups</span></div>
       <div class="list" id="groups"></div>
@@ -141,10 +146,27 @@
       <div id="info"></div>
     </div>
   </section>
+
+  <section id="recordings" role="tabpanel" aria-labelledby="tab-recordings" hidden>
+    <div class="rec-bar">
+      <div class="pills" role="tablist" aria-label="Recordings">
+        <button role="tab" data-rec="recorded" aria-selected="true">Recorded <span class="n"></span></button>
+        <button role="tab" data-rec="scheduled" aria-selected="false">Scheduled <span class="n"></span></button>
+        <button role="tab" data-rec="series" aria-selected="false">Series <span class="n"></span></button>
+      </div>
+      <span class="grow"></span>
+      <span id="rec-free" class="dim"></span>
+      <button id="rec-new">+ New recording</button>
+    </div>
+    <div id="rec-now"></div>
+    <div id="rec-body"></div>
+  </section>
 </main>
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
 <div id="toast" role="status"></div>
 <script src="mpegts.js"></script>
 <script src="tidy.js"></script>
 <script src="app.js"></script>
+<script src="recordings.js"></script>
 </body>
 </html>

@@ -20,8 +20,9 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], application = Application::class)
 class WebViewServerTest {
     private val live = mockk<WebLiveTv>()
+    private val recordings = mockk<WebRecordings>()
     private val port = ServerSocket(0).use { it.localPort }
-    private val server = WebViewServer(mockk(), "127.0.0.1", port, live)
+    private val server = WebViewServer(mockk(), "127.0.0.1", port, live, recordings)
 
     @Before fun open() {
         coEvery { live.state() } returns JSONObject().put("app", "TV")
@@ -67,6 +68,21 @@ class WebViewServerTest {
     @Test fun `asks for channels within bounds`() {
         assertEquals("a group|é x|0|200", ask("/api/channels?group=a%20group&q=%C3%A9+x&offset=-5&limit=9999").second.getString("asked"))
         assertEquals("||0|100", ask("/api/channels").second.getString("asked"))
+    }
+
+    @Test fun `recordings are read with a GET and changed with a POST`() {
+        coEvery { recordings.list(true) } returns JSONObject().put("recorded", 3)
+        coEvery { recordings.recording("r 1", "rename", "A & B") } returns null
+        io.mockk.every { recordings.schedule("s", "change", "T", 5L, 9L, setOf(2, 4), true) } returns "Saving"
+        io.mockk.every { recordings.rule("x", "keep", 3) } returns null
+        coEvery { recordings.add("c", "", 5L, 9L, emptySet()) } throws WebRemote.Refused("In the past")
+        assertEquals(3, ask("/api/recordings?opened=1").second.getInt("recorded"))
+        for (path in listOf("recording?id=r&do=delete", "schedule?id=s&do=cancel", "rule?id=x&do=stop", "record?channel=c")) assertEquals(path, 405, ask("/api/$path").first)
+        assertEquals(403, ask("/api/recording?id=r&do=delete", "POST", fromPage = false).first)
+        assertEquals(200, ask("/api/recording?id=r+1&do=rename&title=A+%26+B", "POST").first)
+        assertEquals("Saving", ask("/api/schedule?id=s&do=change&title=T&start=5&stop=9&days=2,4,x&all=1", "POST").second.getString("message"))
+        assertEquals(200, ask("/api/rule?id=x&do=keep&value=3", "POST").first)
+        assertEquals("In the past", ask("/api/record?channel=c&start=5&stop=9", "POST").second.getString("error"))
     }
 
     @Test fun `changes only on a POST, and says why it couldn't`() {

@@ -18,7 +18,7 @@ import org.json.JSONObject
 
 /** The web view's page and what it asks for. Only answers its own page (see [WebAccess]). */
 internal class WebViewServer(
-    private val context: Context, host: String, port: Int, private val liveTv: WebLiveTv,
+    private val context: Context, host: String, port: Int, private val liveTv: WebLiveTv, private val recordings: WebRecordings,
     /** Every way the page is open, this one included. */
     private val doors: Doors = Doors(http = port),
     /** The certificate to install for https without warnings, or null without https. */
@@ -109,7 +109,7 @@ internal class WebViewServer(
 
     private fun answer(session: IHTTPSession, what: String): Response = runBlocking {
         val q = session.parms
-        val changes = what == "key" || what == "zap"
+        val changes = what in CHANGES
         if (session.method != if (changes) Method.POST else Method.GET) return@runBlocking failed(Response.Status.METHOD_NOT_ALLOWED, "Not allowed")
         when (what) {
             "state" -> json(liveTv.state().put("http", doors.http).put("https", doors.https))
@@ -122,9 +122,19 @@ internal class WebViewServer(
             } ?: failed(Response.Status.CONFLICT, "Another app is on the TV, so there's no picture of it.")
             "key" -> { WebRemote.press(context, q["key"].orEmpty(), q["action"].orEmpty()); json(JSONObject()) }
             "zap" -> if (liveTv.zap(q["channel"].orEmpty())) json(JSONObject()) else failed(Response.Status.CONFLICT, "Open the app on the TV first.")
+            "recordings" -> json(recordings.list(opened = q["opened"] == "1"))
+            "recording" -> said(recordings.recording(q["id"].orEmpty(), q["do"].orEmpty(), q["title"].orEmpty()))
+            "schedule" -> said(recordings.schedule(q["id"].orEmpty(), q["do"].orEmpty(), q["title"].orEmpty(), time(q["start"]), time(q["stop"]), days(q["days"]), q["all"] == "1"))
+            "rule" -> said(recordings.rule(q["id"].orEmpty(), q["do"].orEmpty(), q["value"]?.toIntOrNull() ?: Int.MIN_VALUE))
+            "record" -> said(recordings.add(q["channel"].orEmpty(), q["title"].orEmpty(), time(q["start"]), time(q["stop"]), days(q["days"])))
             else -> failed(Response.Status.NOT_FOUND, "Not found")
         }
     }
+
+    private fun said(message: String?) = json(JSONObject().put("message", message))
+    private fun time(text: String?): Long = text?.toLongOrNull() ?: 0L
+    /** "2,4,6": Monday, Wednesday and Friday. */
+    private fun days(text: String?): Set<Int> = text.orEmpty().split(',').mapNotNull { it.toIntOrNull() }.toSet()
 
     private fun sound(session: IHTTPSession) = when (session.parms["audio"]) { "0" -> TsRelay.Sound.NONE; "aac" -> TsRelay.Sound.AAC; else -> TsRelay.Sound.SENT }
 
@@ -187,11 +197,13 @@ internal class WebViewServer(
 
         private const val TAG = "WebViewServer"
         private const val TS = "video/mp2t"
+        /** What changes something: only on a POST. */
+        private val CHANGES = setOf("key", "zap", "recording", "schedule", "rule", "record")
         private const val HLS = "application/vnd.apple.mpegurl"
         private val PIECE = Regex("/hls/(\\d+)/(\\d+)\\.ts")
         val FILES = mapOf(
             "index.html" to "text/html; charset=utf-8", "style.css" to "text/css; charset=utf-8",
-            "app.js" to "text/javascript; charset=utf-8", "tidy.js" to "text/javascript; charset=utf-8", "mpegts.js" to "text/javascript; charset=utf-8",
+            "app.js" to "text/javascript; charset=utf-8", "recordings.js" to "text/javascript; charset=utf-8", "tidy.js" to "text/javascript; charset=utf-8", "mpegts.js" to "text/javascript; charset=utf-8",
         )
     }
 }

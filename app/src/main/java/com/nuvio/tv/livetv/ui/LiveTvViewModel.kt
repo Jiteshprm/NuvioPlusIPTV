@@ -554,6 +554,14 @@ class LiveTvViewModel @Inject constructor(
         return true
     }
 
+    override fun onWebRecording(recordingId: String, fromStart: Boolean, poster: String?): Boolean {
+        // Another recording is on: where it got to is kept, as when it's closed.
+        _catchup.value?.takeIf { it.recordingId != null && _recordingEnded.value == null }?.let { saveRecordingSpot(it) }
+        if (!playRecording(recordingId, fromStart, poster)) return false
+        com.nuvio.tv.livetv.record.RecordingLaunch.playedHere()
+        return true
+    }
+
     /** A replay that stopped: start it again from where it got to. */
     override fun onCatchupStalled(): Boolean {
         val s = _catchup.value

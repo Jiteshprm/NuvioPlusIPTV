@@ -384,7 +384,8 @@ object LiveTvLauncherRows {
     /**
      * Opens what a launcher item points at: nuvio://livetv (the guide), nuvio://livetv/channel/<key>
      * (plays that channel full screen) or nuvio://livetv/game/<event id> (the best channel for
-     * that game, or its page in Sports if no channel is known yet).
+     * that game, or its page in Sports if no channel is known yet). The web view's nuvio://livetv/recording/<id>
+     * plays a recording, with ?start=1 from its beginning; Back goes to Recordings.
      */
     suspend fun open(context: Context, navController: NavController, url: String) {
         val app = context.applicationContext
@@ -395,6 +396,12 @@ object LiveTvLauncherRows {
         val sportsEntry = EntryPointAccessors.fromApplication(app, SportsEntryPoint::class.java)
         if (kind == null || arg == null) {
             navController.navigate(Screen.LiveTv.route) { launchSingleTop = true }
+            return
+        }
+        if (kind == "recording") {
+            val there = withTimeoutOrNull(10_000) { entry.liveTvRecorder().recordings.first { list -> list.any { it.id == arg } } } != null
+            if (there) com.nuvio.tv.livetv.record.RecordingLaunch.open(arg, uri.getQueryParameter("start") == "1", Screen.Recordings.route)
+            navController.navigate(if (there) Screen.LiveTvPlayer.route else Screen.Recordings.route) { launchSingleTop = true }
             return
         }
         val repo = entry.liveTvRepository()
