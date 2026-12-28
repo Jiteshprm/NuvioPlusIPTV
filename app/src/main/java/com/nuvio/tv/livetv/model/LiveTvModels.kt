@@ -836,10 +836,11 @@ data class LiveTvSettings(
     val recordScheduledLive: Boolean = false,
     /** The web view: a page on the network with what's on the TV, its remote and the channels ([com.nuvio.tv.livetv.web]). */
     val webView: Boolean = false,
-    /** The address of this device it's open on ("0.0.0.0": all of them), and its port. */
+    /** The address of this device it's open on ("0.0.0.0": all of them), and its ports for http and https. */
     val webViewHost: String = "0.0.0.0",
     val webViewPort: Int = 8080,
-    /** "http", "https" or "both" (https on the port after it). */
+    val webViewHttpsPort: Int = 8081,
+    /** "http", "https" or "both". */
     val webViewSecurity: String = "http",
     /** How many of the recordings running now Recordings shows at its top (0: all of them); a line counts the rest. */
     val activeRecordingsShown: Int = 2,

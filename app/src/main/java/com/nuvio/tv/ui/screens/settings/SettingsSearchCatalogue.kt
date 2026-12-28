@@ -199,6 +199,7 @@ internal fun settingsSearchCatalogue(
         row(R.string.web_view_on, R.string.web_view_on_desc)
         row(R.string.web_view_interface, R.string.web_view_interface_desc)
         row(R.string.web_view_port, R.string.web_view_port_desc)
+        row(R.string.web_view_https_port, R.string.web_view_port_desc)
         row(R.string.web_view_security, R.string.web_view_security_desc)
     }
     live(SettingsCategory.LIVE_TV, LiveTvPage.MAIN, "help") {

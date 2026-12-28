@@ -64,7 +64,7 @@ object WebViewHost {
         val app = context.applicationContext
         val entry = EntryPointAccessors.fromApplication(app, WebViewEntryPoint::class.java)
         scope.launch {
-            entry.preferences().settings.map { Wanted(it.webView, it.webViewHost, it.webViewPort, it.webViewSecurity) }.distinctUntilChanged().collectLatest { w ->
+            entry.preferences().settings.map { Wanted(it.webView, it.webViewHost, it.webViewPort, it.webViewHttpsPort, it.webViewSecurity) }.distinctUntilChanged().collectLatest { w ->
                 val on = w.on
                 wanted = on
                 WebStream.on = on
@@ -75,21 +75,24 @@ object WebViewHost {
         }
     }
 
-    private data class Wanted(val on: Boolean, val host: String, val port: Int, val security: String)
+    private data class Wanted(val on: Boolean, val host: String, val http: Int, val https: Int, val security: String)
 
     const val HTTP = "http"
     const val HTTPS = "https"
-    /** http on the port, https on the one after it. */
     const val BOTH = "both"
 
-    internal fun doors(port: Int, security: String): WebViewServer.Doors = when (security) {
-        HTTPS -> WebViewServer.Doors(https = port)
-        BOTH -> WebViewServer.Doors(http = port, https = if (port < 65_535) port + 1 else port - 1)
-        else -> WebViewServer.Doors(http = port)
+    /** The ports that are open with [security]. Both can't be on one: the settings don't let them, and here https moves on. */
+    internal fun doors(http: Int, https: Int, security: String): WebViewServer.Doors = when (security) {
+        HTTPS -> WebViewServer.Doors(https = https)
+        BOTH -> WebViewServer.Doors(http = http, https = if (https != http) https else after(http))
+        else -> WebViewServer.Doors(http = http)
     }
 
+    /** The port next to [port]: https is there until it's given one of its own. */
+    internal fun after(port: Int): Int = if (port < 65_535) port + 1 else port - 1
+
     private suspend fun serve(app: Context, w: Wanted, entry: WebViewEntryPoint) {
-        val doors = doors(w.port, w.security)
+        val doors = doors(w.http, w.https, w.security)
         val certificate by lazy { WebCertificate(java.io.File(app.noBackupFilesDir, "webview"), app.getString(R.string.app_name)) }
         while (true) {
             val servers = ArrayList<WebViewServer>()

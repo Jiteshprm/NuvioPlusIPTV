@@ -94,9 +94,10 @@ class WebCertificateTest {
     }
 
     @Test fun `which ports are open for what`() {
-        assertEquals(WebViewServer.Doors(http = 8080), WebViewHost.doors(8080, "http"))
-        assertEquals(WebViewServer.Doors(https = 8080), WebViewHost.doors(8080, "https"))
-        assertEquals(WebViewServer.Doors(http = 8080, https = 8081), WebViewHost.doors(8080, "both"))
-        assertEquals(65_534, WebViewHost.doors(65_535, "both").https)
+        assertEquals(WebViewServer.Doors(http = 8080), WebViewHost.doors(8080, 8443, "http"))
+        assertEquals(WebViewServer.Doors(https = 8443), WebViewHost.doors(8080, 8443, "https"))
+        assertEquals(WebViewServer.Doors(http = 8080, https = 8443), WebViewHost.doors(8080, 8443, "both"))
+        assertEquals("Never both on one", WebViewServer.Doors(http = 8080, https = 8081), WebViewHost.doors(8080, 8080, "both"))
+        assertEquals(65_534, WebViewHost.after(65_535))
     }
 }

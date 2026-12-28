@@ -262,7 +262,7 @@ private sealed interface LiveDialog {
     data object BannerTime : LiveDialog
     data object OverlayTime : LiveDialog
     data object WebHost : LiveDialog
-    data object WebPort : LiveDialog
+    data class WebPort(val https: Boolean) : LiveDialog
     data object WebSecurity : LiveDialog
     data object PlaylistRefresh : LiveDialog
     data object EpgRefresh : LiveDialog
@@ -315,8 +315,8 @@ private fun webHostLabel(context: android.content.Context, host: String): String
     if (host == com.nuvio.tv.livetv.web.WebViewHost.ANY) context.getString(R.string.web_view_interface_all, host)
     else com.nuvio.tv.livetv.web.WebViewHost.interfaces().firstOrNull { it.second == host }?.let { "${it.second} (${it.first})" } ?: host
 
-private fun webSecurityLabel(context: android.content.Context, security: String, port: Int): String =
-    com.nuvio.tv.livetv.web.WebViewHost.doors(port, security).let { d ->
+private fun webSecurityLabel(context: android.content.Context, security: String, s: LiveTvSettings): String =
+    com.nuvio.tv.livetv.web.WebViewHost.doors(s.webViewPort, s.webViewHttpsPort, security).let { d ->
         if (d.http != null && d.https != null) context.getString(R.string.web_view_security_both, d.http, d.https) else if (d.https != null) "HTTPS" else "HTTP"
     }
 
@@ -2187,7 +2187,8 @@ internal fun LiveTvSettingsContent(
                 val state = when (val w = web) {
                     com.nuvio.tv.livetv.web.WebViewHost.Status.Off -> context.getString(R.string.web_view_off)
                     is com.nuvio.tv.livetv.web.WebViewHost.Status.On -> context.getString(R.string.web_view_open_at, w.addresses.joinToString("  ·  "))
-                    is com.nuvio.tv.livetv.web.WebViewHost.Status.Failed -> context.getString(R.string.web_view_failed, s.webViewHost, s.webViewPort, w.reason)
+                    is com.nuvio.tv.livetv.web.WebViewHost.Status.Failed -> context.getString(R.string.web_view_failed, s.webViewHost,
+                        com.nuvio.tv.livetv.web.WebViewHost.doors(s.webViewPort, s.webViewHttpsPort, s.webViewSecurity).let { listOfNotNull(it.http, it.https) }.joinToString(" / "), w.reason)
                 }
                 LiveSection(
                     title = context.getString(R.string.web_view_title),
@@ -2214,12 +2215,18 @@ internal fun LiveTvSettingsContent(
                         title = context.getString(R.string.web_view_port),
                         subtitle = context.getString(R.string.web_view_port_desc),
                         value = s.webViewPort.toString(),
-                        onClick = { dialog = LiveDialog.WebPort }
+                        onClick = { dialog = LiveDialog.WebPort(https = false) }
+                    )
+                    SettingsActionRow(
+                        title = context.getString(R.string.web_view_https_port),
+                        subtitle = context.getString(R.string.web_view_port_desc),
+                        value = s.webViewHttpsPort.toString(),
+                        onClick = { dialog = LiveDialog.WebPort(https = true) }
                     )
                     SettingsActionRow(
                         title = context.getString(R.string.web_view_security),
                         subtitle = context.getString(R.string.web_view_security_desc),
-                        value = webSecurityLabel(context, s.webViewSecurity, s.webViewPort),
+                        value = webSecurityLabel(context, s.webViewSecurity, s),
                         onClick = { dialog = LiveDialog.WebSecurity }
                     )
                     if (s.webViewSecurity != com.nuvio.tv.livetv.web.WebViewHost.HTTP) SettingsNote(context.getString(R.string.web_view_security_note))
@@ -2910,19 +2917,24 @@ internal fun LiveTvSettingsContent(
         LiveDialog.WebSecurity -> SettingsSingleChoiceDialog(
             title = context.getString(R.string.web_view_security),
             options = listOf(com.nuvio.tv.livetv.web.WebViewHost.HTTP, com.nuvio.tv.livetv.web.WebViewHost.HTTPS, com.nuvio.tv.livetv.web.WebViewHost.BOTH)
-                .map { SettingsPickerOption(it, webSecurityLabel(context, it, s.webViewPort)) },
+                .map { SettingsPickerOption(it, webSecurityLabel(context, it, s)) },
             selectedValue = s.webViewSecurity,
             onOptionSelected = { v -> update { it.copy(webViewSecurity = v) }; close() },
             onDismiss = close
         )
-        LiveDialog.WebPort -> TextInputDialog(
-            title = context.getString(R.string.web_view_port),
-            initial = s.webViewPort.toString(), hint = "8080", confirmLabel = context.getString(R.string.action_save), numeric = true,
+        is LiveDialog.WebPort -> TextInputDialog(
+            title = context.getString(if (d.https) R.string.web_view_https_port else R.string.web_view_port),
+            initial = (if (d.https) s.webViewHttpsPort else s.webViewPort).toString(), hint = if (d.https) "8081" else "8080",
+            confirmLabel = context.getString(R.string.action_save), numeric = true,
             onDismiss = close,
             onConfirm = { v ->
-                val port = v.trim().toIntOrNull()
-                if (port != null && port in 1024..65535) { update { it.copy(webViewPort = port) }; close() }
-                else com.nuvio.tv.livetv.record.LiveTvNotice.show(context.getString(R.string.web_view_port_wrong))
+                val port = v.trim().toIntOrNull() ?: 0
+                when (port) {
+                    !in 1024..65535 -> com.nuvio.tv.livetv.record.LiveTvNotice.show(context.getString(R.string.web_view_port_wrong))
+                    if (d.https) s.webViewPort else s.webViewHttpsPort ->
+                        com.nuvio.tv.livetv.record.LiveTvNotice.show(context.getString(if (d.https) R.string.web_view_port_taken_http else R.string.web_view_port_taken_https, port))
+                    else -> { update { if (d.https) it.copy(webViewHttpsPort = port) else it.copy(webViewPort = port) }; close() }
+                }
             }
         )
         LiveDialog.OverlayTime -> SettingsSingleChoiceDialog(

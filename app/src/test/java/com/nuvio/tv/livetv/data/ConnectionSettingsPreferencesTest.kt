@@ -122,6 +122,12 @@ class ConnectionSettingsPreferencesTest {
         preferences.updateSettings { it.copy(webViewPort = 80) }
         assertEquals("A port an app can't open", 8080, preferences.currentSettings().webViewPort)
         assertEquals("http", after.webViewSecurity)
+        assertEquals(8081, before.webViewHttpsPort)
+        preferences.updateSettings { it.copy(webViewHttpsPort = 8443) }
+        assertEquals(8443, preferences.currentSettings().webViewHttpsPort)
+        preferences.updateSettings { it.copy(webViewHttpsPort = 443) }
+        assertEquals("Next to the http port until it has a good one of its own", preferences.currentSettings().webViewPort + 1, preferences.currentSettings().webViewHttpsPort)
+        assertFalse(preferences.exportForSync().has("web_view_https_port"))
         preferences.updateSettings { it.copy(webViewSecurity = "both") }
         assertEquals("both", preferences.currentSettings().webViewSecurity)
         assertFalse(preferences.exportForSync().has("web_view_security"))
