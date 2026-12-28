@@ -11,10 +11,20 @@ import java.io.InputStream
  *    (a browser can't use the rest). Sound it can't play is left out altogether.
  *  - Another channel, another format or a jump in the stream's clock ends every viewer's stream: a browser's player
  *    can't carry on across those, so the page connects again, which takes a moment.
+ *    A player that can carry on (VLC) follows instead: it gets new tables and the next clean picture.
+ *  - Sound a browser can't play can be handed over as AAC ([Sound.AAC], see [WebSound]), made only while someone wants it.
  *  - A viewer that doesn't keep up skips ahead to a later clean picture. The player never waits for one.
  *  - The last clean picture is kept ([keyframe]), for a still when the screen itself can't be copied.
  */
-internal class TsRelay(private val maxQueue: Int = 12 shl 20, private val maxGroup: Int = 8 shl 20) {
+internal class TsRelay(private val maxQueue: Int = 12 shl 20, private val maxGroup: Int = 8 shl 20,
+    /** Starts turning a track's packets into AAC ones, or null where that can't be done. */
+    private val converting: (codec: String, pid: Int, done: (ByteArray) -> Unit) -> Converter? = { codec, pid, done -> WebSound.start(codec, pid, done) },
+) {
+
+    enum class Sound { NONE, SENT, AAC }
+
+    /** Gets the packets of one track, in order; must not block. */
+    interface Converter { fun put(packet: ByteArray); fun stop() }
 
     data class Format(val video: String, val audio: String?)
 
@@ -44,9 +54,11 @@ internal class TsRelay(private val maxQueue: Int = 12 shl 20, private val maxGro
     private var still: ByteArray? = null
 
     private val viewers = ArrayList<Viewer>()
+    private var converter: Converter? = null
+    private var converterFailed = false
 
     @get:Synchronized val format: Format?
-        get() = video?.let { v -> Format(v.codec, audio?.let { if (it.codec == "mp3" && layer == 2) "mp2" else it.codec }) }
+        get() = video?.let { v -> Format(v.codec, soundCodec()) }
 
     @get:Synchronized val watching: Int get() = viewers.size
 
@@ -98,9 +110,14 @@ internal class TsRelay(private val maxQueue: Int = 12 shl 20, private val maxGro
     }
 
     /** The stream as a browser can play it, from the next clean picture on. Blocks on reading; ends at -1. */
-    @Synchronized fun watch(sound: Boolean): InputStream = Viewer(sound).also { v ->
+    @Synchronized fun watch(sound: Sound, follow: Boolean = false): InputStream = Viewer(sound, follow).also { v ->
         viewers += v
-        if (grouping && group.size() > 0) v.begin(group.toByteArray())
+        if (!grouping || group.size() == 0) return@also
+        val packets = group.toByteArray()
+        v.begin(packets)
+        // Its sound from there on as well, unless somebody else's is being made already.
+        val pid = audio?.pid
+        if (v.converted && converter == null) for (i in packets.indices step PACKET) if (pid13(packets, i + 1) == pid) convert(packets.copyOfRange(i, i + PACKET))
     }
 
     // ------------------------------------------------------------ the stream
@@ -128,11 +145,33 @@ internal class TsRelay(private val maxQueue: Int = 12 shl 20, private val maxGro
         }
         if (grouping) { if (group.size() < maxGroup) group.write(p, 0, PACKET) else { grouping = false; group = ByteArrayOutputStream() } }
         if (viewers.isNotEmpty()) viewers.forEach { it.offer(p, isAudio, clean) }
+        if (isAudio && viewers.any { it.converted }) convert(p)
     }
+
+    /** What its codec is called; layer 2 is only known once a frame has come. */
+    private fun soundCodec(): String? = audio?.let { if (it.codec == "mp3" && layer == 2) "mp2" else it.codec }
+
+    private fun convert(p: ByteArray) {
+        val a = audio ?: return
+        if (converter == null && !converterFailed) {
+            var mine: Converter? = null
+            mine = converting(soundCodec() ?: return, a.pid) { packets -> converted(mine, packets) }
+            converter = mine
+            converterFailed = mine == null
+        }
+        converter?.put(p.copyOf())
+    }
+
+    @Synchronized private fun converted(from: Converter?, packets: ByteArray) {
+        if (from == null || from !== converter) return
+        viewers.forEach { it.offerConverted(packets) }
+    }
+
+    private fun stopConverting() { converter?.stop(); converter = null; converterFailed = false }
 
     /** Counts pictures into the still: a decoder gives the first one back once it has seen a few more. */
     private fun picture(clean: Boolean) {
-        if (clean) { building = ByteArrayOutputStream(256 * 1024).apply { write(tables(sound = false, 0)) }; pictures = 0 }
+        if (clean) { building = ByteArrayOutputStream(256 * 1024).apply { write(tables(Sound.NONE, 0, 0)) }; pictures = 0 }
         val b = building ?: return
         if (++pictures > STILL_PICTURES) { still = b.toByteArray(); building = null }
     }
@@ -150,8 +189,9 @@ internal class TsRelay(private val maxQueue: Int = 12 shl 20, private val maxGro
         grouping = false
         group = ByteArrayOutputStream()
         building = null
+        stopConverting()
         // Whoever hasn't had anything yet can begin with what comes.
-        viewers.filter { it.begun }.forEach { it.end() }
+        viewers.filter { it.begun }.forEach { it.changed() }
     }
 
     private fun readPat(p: ByteArray, at: Int) {
@@ -207,9 +247,13 @@ internal class TsRelay(private val maxQueue: Int = 12 shl 20, private val maxGro
     // ------------------------------------------------------------ what a viewer gets
 
     /** This program's tables with only the tracks a viewer gets. */
-    private fun tables(sound: Boolean, count: Int): ByteArray {
+    private fun tables(sound: Sound, count: Int, version: Int): ByteArray {
         val v = video ?: return ByteArray(0)
-        val a = audio.takeIf { sound }
+        val a = when {
+            sound == Sound.NONE -> null
+            sound == Sound.AAC && soundCodec() != "aac" -> audio?.let { Track(it.pid, 0x0F, "aac", ByteArray(0)) }
+            else -> audio
+        }
         val pat = byteArrayOf(0, 1, (0xE0 or (PMT_OUT shr 8)).toByte(), PMT_OUT.toByte())
         val body = ByteArrayOutputStream()
         body.write(0xE0 or (pcrPid shr 8)); body.write(pcrPid); body.write(0xF0); body.write(0)
@@ -217,14 +261,14 @@ internal class TsRelay(private val maxQueue: Int = 12 shl 20, private val maxGro
             body.write(t.type); body.write(0xE0 or (t.pid shr 8)); body.write(t.pid)
             body.write(0xF0 or (t.descriptors.size shr 8)); body.write(t.descriptors.size); body.write(t.descriptors)
         }
-        return table(0, 0, pat, count) + table(PMT_OUT, 2, body.toByteArray(), count)
+        return table(0, 0, pat, count, version) + table(PMT_OUT, 2, body.toByteArray(), count, version)
     }
 
-    private fun table(pid: Int, id: Int, body: ByteArray, count: Int): ByteArray {
+    private fun table(pid: Int, id: Int, body: ByteArray, count: Int, version: Int): ByteArray {
         val s = ByteArrayOutputStream()
         val length = 5 + body.size + 4
         s.write(id); s.write(0xB0 or (length shr 8)); s.write(length)
-        s.write(0); s.write(1); s.write(0xC1); s.write(0); s.write(0)
+        s.write(0); s.write(1); s.write(0xC1 or ((version and 0x1F) shl 1)); s.write(0); s.write(0)
         s.write(body)
         val crc = crc32(s.toByteArray())
         for (shift in 24 downTo 0 step 8) s.write(crc ushr shift)
@@ -241,7 +285,7 @@ internal class TsRelay(private val maxQueue: Int = 12 shl 20, private val maxGro
     }
 
     /** Guarded by the relay, except for its queue, which has a lock of its own: the browser reads at its own pace. */
-    private inner class Viewer(private val sound: Boolean) : InputStream() {
+    private inner class Viewer(private val sound: Sound, private val follow: Boolean) : InputStream() {
         @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN") private val lock = Object()
         private val queue = ArrayDeque<ByteArray>()
         private var queued = 0
@@ -249,22 +293,35 @@ internal class TsRelay(private val maxQueue: Int = 12 shl 20, private val maxGro
         private var over = false
         private var waiting = true
         private var tablesSent = 0
+        /** Goes up when what follows doesn't carry on from what came before, so players read the tables again. */
+        private var version = 0
         val begun get() = tablesSent > 0
+        /** It wants the sound as AAC, and it isn't that already. */
+        val converted get() = sound == Sound.AAC && soundCodec() != "aac"
+        private val quiet = if (follow) FOLLOW_SILENCE_MS else SILENCE_MS
         private var chunk = ByteArrayOutputStream(64 * 1024)
 
         fun begin(packets: ByteArray) {
             waiting = false
-            chunk.write(tables(sound, tablesSent++))
-            val skip = if (sound) -1 else audio?.pid ?: -1
+            chunk.write(tables(sound, tablesSent++, version))
+            val skip = if (sound == Sound.NONE || converted) audio?.pid ?: -1 else -1
             for (i in packets.indices step PACKET) if (skip < 0 || pid13(packets, i + 1) != skip) chunk.write(packets, i, PACKET)
             flush()
         }
 
         fun offer(p: ByteArray, isAudio: Boolean, clean: Boolean) {
-            if (clean) { waiting = false; chunk.write(tables(sound, tablesSent++)) }
-            if (waiting || (isAudio && !sound)) return
+            if (clean) { waiting = false; chunk.write(tables(sound, tablesSent++, version)) }
+            if (waiting || (isAudio && (sound == Sound.NONE || converted))) return
             chunk.write(p, 0, PACKET)
         }
+
+        fun offerConverted(packets: ByteArray) {
+            if (waiting || !converted) return
+            chunk.write(packets)
+            flush()
+        }
+
+        fun changed() { if (follow) { flush(); waiting = true; version++ } else end() }
 
         fun flush() {
             if (chunk.size() == 0) return
@@ -293,9 +350,9 @@ internal class TsRelay(private val maxQueue: Int = 12 shl 20, private val maxGro
             synchronized(lock) {
                 var waited = 0L
                 while (queue.isEmpty()) {
-                    if (over || waited >= SILENCE_MS) return -1
+                    if (over || waited >= quiet) return -1
                     val from = System.nanoTime()
-                    lock.wait(SILENCE_MS - waited)
+                    lock.wait(quiet - waited)
                     waited += (System.nanoTime() - from) / 1_000_000
                 }
                 val head = queue.first()
@@ -308,7 +365,10 @@ internal class TsRelay(private val maxQueue: Int = 12 shl 20, private val maxGro
             }
         }
 
-        override fun close() = synchronized(this@TsRelay) { end() }
+        override fun close() = synchronized(this@TsRelay) {
+            end()
+            if (viewers.none { it.converted }) stopConverting()
+        }
     }
 
     internal companion object {
@@ -319,6 +379,8 @@ internal class TsRelay(private val maxQueue: Int = 12 shl 20, private val maxGro
         private const val STILL_PICTURES = 4
         /** Nothing came in for this long: the channel has stopped. */
         private const val SILENCE_MS = 20_000L
+        /** Someone who follows waits through a slow channel, or one that's changed a few times. */
+        private const val FOLLOW_SILENCE_MS = 120_000L
         private const val CLOCK_MASK = (1L shl 33) - 1
         /** Ticks (90 kHz) between two clock marks that still belong to one stream. */
         private const val MAX_STEP = 5 * 90_000L

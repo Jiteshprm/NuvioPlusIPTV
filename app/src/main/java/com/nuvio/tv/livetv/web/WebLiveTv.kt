@@ -127,6 +127,8 @@ class WebLiveTv @Inject constructor(
         channelStore.displayedChannel(key) ?: channelStore.displayedChannel(ChannelPlacement.baseKeyOf(key)) ?: playback.playingChannel?.takeIf { it.key == key }
     }
 
+    fun playingName(): String = playing()?.name.orEmpty()
+
     suspend fun state(): JSONObject {
         val s = playback.state.value
         val channel = playing()
@@ -144,7 +146,7 @@ class WebLiveTv @Inject constructor(
     private fun stream(playing: Boolean, paused: Boolean): JSONObject {
         val format = WebStream.relay.format
         val ready = playing && format != null && !paused
-        return JSONObject().put("ready", ready).put("video", format?.video).put("audio", format?.audio).put("why", when {
+        return JSONObject().put("ready", ready).put("video", format?.video).put("audio", format?.audio).put("aac", WebSound.can(format?.audio)).put("why", when {
             ready -> null
             !playing -> "Nothing is playing on the TV. Pick a channel below."
             paused -> "The TV is paused."

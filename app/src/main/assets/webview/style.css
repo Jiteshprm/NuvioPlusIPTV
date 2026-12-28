@@ -39,6 +39,21 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 268px; gap: 14px; pa
 #stage-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 #stage-status { color: var(--dim); font-size: 14px; flex: 1; min-width: 200px; }
 
+#player-pick { color: var(--dim); font-size: 14px; display: flex; align-items: center; gap: 6px; }
+select { font: inherit; color: var(--text); background: var(--raised); border: 1px solid transparent; border-radius: 10px; padding: 9px 10px; }
+#elsewhere summary { cursor: pointer; color: var(--dim); font-size: 14px; width: max-content; }
+#elsewhere summary:hover { color: var(--text); }
+.apps { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; align-items: center; margin: 12px 0 8px; }
+.apps h3 { margin: 0; font-size: 13px; font-weight: 500; color: var(--dim); }
+.apps > div { display: flex; flex-wrap: wrap; gap: 8px; }
+a.button { display: inline-block; border-radius: 10px; background: var(--raised); color: var(--text); padding: 8px 12px; text-decoration: none; font-size: 14px; }
+a.button:hover { background: #3a3a3f; }
+a.button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.copy { flex-wrap: nowrap !important; align-items: center; }
+.copy code { overflow-wrap: anywhere; background: #111; border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+.copy button { padding: 7px 12px; font-size: 14px; }
+@media (max-width: 700px) { .apps { grid-template-columns: minmax(0, 1fr); gap: 6px; } .apps h3 { margin-top: 6px; } }
+
 /* ---- remote */
 #remote { padding: 14px; display: flex; flex-direction: column; gap: 12px; align-self: start; }
 .keys { display: grid; gap: 8px; }

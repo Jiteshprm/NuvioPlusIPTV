@@ -26,8 +26,41 @@
     <div id="stage-bar">
       <button id="stream" class="main">Stream</button>
       <button id="refresh">Refresh picture</button>
+      <label id="player-pick">Player
+        <select id="player">
+          <option value="auto">Automatic</option>
+          <option value="mpegts">mpegts.js</option>
+          <option value="native">Browser's own (HLS)</option>
+        </select>
+      </label>
       <span id="stage-status" role="status"></span>
     </div>
+    <details id="elsewhere">
+      <summary>Open in another app</summary>
+      <div class="apps">
+        <h3>Computer</h3>
+        <div><a class="button" href="live.m3u" download="live-tv.m3u">VLC and others (playlist file)</a></div>
+        <h3>Android</h3>
+        <div>
+          <a class="button" data-app="android-vlc">VLC</a>
+          <a class="button" data-app="android-mx">MX Player</a>
+          <a class="button" data-app="android-any">Choose a player</a>
+        </div>
+        <h3>iPhone and iPad</h3>
+        <div>
+          <a class="button" data-app="ios-vlc">VLC</a>
+          <a class="button" data-app="ios-infuse">Infuse</a>
+          <a class="button" data-app="ios-hls">Safari's full player</a>
+        </div>
+        <h3>Address for any player</h3>
+        <div class="copy"><code id="url-ts"></code><button data-copy="url-ts">Copy</button></div>
+        <h3>The same as HLS</h3>
+        <div class="copy"><code id="url-hls"></code><button data-copy="url-hls">Copy</button></div>
+        <h3>Save with wget</h3>
+        <div class="copy"><code id="cmd-wget"></code><button data-copy="cmd-wget">Copy</button></div>
+      </div>
+      <p class="hint">They play what's on the TV and go along when it changes channel. wget stops at a change of channel, or with Ctrl+C.</p>
+    </details>
   </section>
 
   <section id="remote" class="card" aria-label="Remote control">

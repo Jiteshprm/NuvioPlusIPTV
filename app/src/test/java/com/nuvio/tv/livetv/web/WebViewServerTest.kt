@@ -53,7 +53,15 @@ class WebViewServerTest {
         val page = java.io.File("src/main/assets/webview")
         assertEquals(page.list()!!.toSet(), WebViewServer.FILES.keys)
         val used = Regex("(?:src|href)=\"([^\"#:]+)\"").findAll(java.io.File(page, "index.html").readText()).map { it.groupValues[1] }.toSet()
-        assertEquals(emptySet<String>(), used - WebViewServer.FILES.keys)
+        assertEquals(setOf("live.m3u"), used - WebViewServer.FILES.keys)
+    }
+
+    @Test fun `other players get a file with the stream's address, and a look at it doesn't start one`() {
+        io.mockk.every { live.playingName() } returns "One"
+        assertEquals("#EXTM3U\n#EXTINF:-1,One\nhttp://127.0.0.1:$port/stream.ts?follow=1\n", URL("http://127.0.0.1:$port/live.m3u").readText())
+        (URL("http://127.0.0.1:$port/stream.ts?follow=1").openConnection() as HttpURLConnection).run { requestMethod = "HEAD"; assertEquals(200, responseCode); assertEquals("video/mp2t", contentType) }
+        assertEquals(0, WebStream.relay.watching)
+        assertEquals(404, ask("/hls/1/0.ts").first); assertEquals(404, ask("/hls/../x").first)
     }
 
     @Test fun `asks for channels within bounds`() {

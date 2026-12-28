@@ -18,10 +18,11 @@ import java.util.concurrent.atomic.AtomicLong
  */
 internal object WebStream {
     val relay = TsRelay()
+    val hls = WebHls({ relay.watch(it, follow = true) })
 
     /** The web view is on. */
     @Volatile var on = false
-        set(value) { field = value; if (!value) relay.reset() }
+        set(value) { field = value; if (!value) { hls.stop(); relay.reset() } }
 
     private val ids = AtomicLong()
     /** The piece being read, so two loaders of one stream don't mix. */

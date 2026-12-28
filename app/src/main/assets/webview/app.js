@@ -130,8 +130,26 @@ const TidyLoader = window.mpegts && class extends mpegts.BaseLoader {
   }
 };
 
+// Which player: mpegts.js starts sooner and copes with more channels; the browser's own reads the stream as HLS.
+const canMpegts = !!window.mpegts && mpegts.isSupported();
+const canNative = !!$('video').canPlayType('application/vnd.apple.mpegurl');
+function kind() {
+  const pick = $('player').value;
+  if (pick === 'native') return canNative ? 'native' : null;
+  if (pick === 'mpegts') return canMpegts ? 'mpegts' : null;
+  return canMpegts ? 'mpegts' : canNative ? 'native' : null;
+}
+try { $('player').value = localStorage.getItem('player') || 'auto'; } catch (e) { /* not kept in this browser */ }
+if (!$('player').value) $('player').value = 'auto';
+if (!canNative) document.querySelector('#player [value=native]').textContent += ' — not in this browser';
+if (!canMpegts) document.querySelector('#player [value=mpegts]').textContent += ' — not in this browser';
+$('player').onchange = () => {
+  try { localStorage.setItem('player', $('player').value); } catch (e) { /* only for now */ }
+  if (streaming) { stopStream(' '); startStream(); }
+};
+
 function startStream() {
-  if (!window.mpegts || !mpegts.isSupported()) { stageStatus('This browser can\'t play a live stream.'); return; }
+  if (!kind()) { stageStatus('This browser can\'t play a live stream. Try one of the apps below.'); $('elsewhere').open = true; return; }
   streaming = true;
   failures = 0;
   $('stream').textContent = 'Stop stream';
@@ -156,6 +174,7 @@ function drop() {
   if (!player) return;
   const old = player;
   player = null;
+  if (old.native) { old.close(); return; }
   try { old.pause(); old.unload(); old.detachMediaElement(); old.destroy(); } catch (e) { /* already gone */ }
 }
 
@@ -167,38 +186,61 @@ async function connect() {
   try { s = (await api('state')).stream; } catch (e) { return retry(e.message); }
   if (!streaming) return;
   if (!s || !s.ready) return retry(s && s.why ? s.why : 'Waiting for the channel…');
-  if (!VIDEO[s.video] || !canPlay(VIDEO[s.video])) return stopStream(`This channel's video is ${NAMES[s.video] || s.video}, which this browser can't play. The picture can still be refreshed.`);
-  const sound = !!s.audio && !!AUDIO[s.audio] && canPlay(AUDIO[s.audio]);
   const video = $('video');
+  const native = kind() === 'native';
+  const can = (type) => !!type && (native ? !!video.canPlayType(type) : canPlay(type));
+  if (!can(VIDEO[s.video])) return stopStream(`This channel's video is ${NAMES[s.video] || s.video}, which this browser can't play. The picture can still be refreshed.`);
+  const plays = !!s.audio && can(AUDIO[s.audio]);
+  // Sound this browser doesn't have is made into AAC on the box, where it can.
+  const sound = !s.audio ? '0' : plays ? '1' : s.aac ? 'aac' : '0';
   $('shot').hidden = true;
   $('stage-note').hidden = false;
   $('stage-note').textContent = 'Starting…';
-  const mine = mpegts.createPlayer(
-    { type: 'mpegts', isLive: true, url: new URL(`stream.ts?audio=${sound ? 1 : 0}&t=${Date.now()}`, location.href).href },
-    { enableWorker: false, customLoader: TidyLoader, lazyLoad: false, autoCleanupSourceBuffer: true, autoCleanupMaxBackwardDuration: 60, autoCleanupMinBackwardDuration: 30, enableStashBuffer: true, stashInitialSize: 128 * 1024 },
-  );
-  player = mine;
-  // Not closed from inside its own event: it still has more to say then.
-  const over = (then) => setTimeout(() => { if (player === mine) then(); }, 0);
-  mine.on(mpegts.Events.ERROR, (type, detail) => over(() => { failures++; retry(`Reconnecting… (${detail || type})`); }));
-  mine.on(mpegts.Events.LOADING_COMPLETE, () => over(() => retry('The channel changed, following it…', 300)));
-  mine.attachMediaElement(video);
-  video.hidden = true;
-  mine.load();
   const started = () => {
     if (player !== mine) return;
     failures = 0;
     video.hidden = false;
     $('stage-note').hidden = true;
-    stageStatus(!s.audio || sound ? 'Streaming from the TV\'s playback.'
-      : `Streaming without sound: this channel's sound is ${NAMES[s.audio] || s.audio}, which this browser can't play.`);
+    stageStatus(sound === 'aac' ? `Streaming from the TV's playback, with its ${NAMES[s.audio] || s.audio} sound converted for this browser.`
+      : !s.audio || sound === '1' ? 'Streaming from the TV\'s playback.'
+        : `Streaming without sound: this channel's sound is ${NAMES[s.audio] || s.audio}, which this browser can't play.`);
   };
+  let mine;
+  // Not closed from inside its own event: it still has more to say then.
+  const over = (then) => setTimeout(() => { if (player === mine) then(); }, 0);
   video.addEventListener('playing', started, { once: true });
-  Promise.resolve(mine.play()).catch(() => {
-    if (player !== mine) return;
+  if (native) {
+    const failed = () => over(() => { failures++; retry(`Reconnecting… (${(video.error && video.error.message) || 'the player stopped'})`); });
+    mine = { native: true, format: s.video + s.audio, close: () => { video.removeEventListener('error', failed); video.removeEventListener('ended', failed); video.pause(); video.removeAttribute('src'); video.load(); } };
+    player = mine;
+    video.addEventListener('error', failed);
+    video.addEventListener('ended', failed);
+    video.hidden = false; // some phones don't load one that isn't on the page
+    video.src = new URL(`live.m3u8?audio=${sound}&t=${Date.now()}`, location.href).href;
+    begin(video, () => player === mine);
+    return;
+  }
+  // The iPhone's kind of player needs to know that it won't be sent on to another screen.
+  if (!window.MediaSource) video.disableRemotePlayback = true;
+  mine = mpegts.createPlayer(
+    { type: 'mpegts', isLive: true, url: new URL(`stream.ts?audio=${sound}&t=${Date.now()}`, location.href).href },
+    { enableWorker: false, customLoader: TidyLoader, lazyLoad: false, autoCleanupSourceBuffer: true, autoCleanupMaxBackwardDuration: 60, autoCleanupMinBackwardDuration: 30, enableStashBuffer: true, stashInitialSize: 128 * 1024 },
+  );
+  player = mine;
+  mine.on(mpegts.Events.ERROR, (type, detail) => over(() => { failures++; retry(`Reconnecting… (${detail || type})`); }));
+  mine.on(mpegts.Events.LOADING_COMPLETE, () => over(() => retry('The channel changed, following it…', 300)));
+  mine.attachMediaElement(video);
+  video.hidden = true;
+  mine.load();
+  begin(video, () => player === mine);
+}
+
+function begin(video, current) {
+  Promise.resolve(video.play()).catch(() => {
+    if (!current()) return;
     // Sound isn't allowed before a click on the page.
     video.muted = true;
-    Promise.resolve(mine.play()).catch(() => {});
+    Promise.resolve(video.play()).catch(() => {});
   });
 }
 
@@ -216,13 +258,46 @@ function retry(text, ms) {
 /** A stream that stands still while more has come in: go to where it carries on. */
 setInterval(() => {
   const v = $('video');
-  if (!player || v.paused || !v.buffered.length) return;
+  if (!player || player.native || v.paused || !v.buffered.length) return;
   const last = v.buffered.length - 1;
   if (v.currentTime < v.buffered.start(last) - 0.1) v.currentTime = v.buffered.start(last) + 0.1;
 }, 1500);
 
 $('stream').onclick = () => (streaming ? stopStream() : startStream());
 $('refresh').onclick = () => takeShot(false);
+
+// ---------------------------------------------------------------- other apps
+
+{
+  const box = location.host;
+  const ts = `http://${box}/stream.ts?follow=1`;
+  const hls = `http://${box}/live.m3u8`;
+  const android = (more) => `intent://${box}/stream.ts?follow=1#Intent;scheme=http;action=android.intent.action.VIEW;type=video/mp2t;${more}end`;
+  const apps = {
+    'android-vlc': android('package=org.videolan.vlc;'),
+    'android-mx': android('package=com.mxtech.videoplayer.ad;'),
+    'android-any': android(''),
+    'ios-vlc': `vlc-x-callback://x-callback-url/stream?url=${encodeURIComponent(ts)}`,
+    'ios-infuse': `infuse://x-callback-url/play?url=${encodeURIComponent(hls)}`,
+    'ios-hls': hls,
+  };
+  for (const a of document.querySelectorAll('[data-app]')) a.href = apps[a.dataset.app];
+  $('url-ts').textContent = ts;
+  $('url-hls').textContent = hls;
+  $('cmd-wget').textContent = `wget -O live-tv.ts "http://${box}/stream.ts"`;
+  for (const b of document.querySelectorAll('[data-copy]')) b.onclick = async () => {
+    const from = $(b.dataset.copy);
+    // Browsers keep the clipboard from pages on a plain address, so the old way has to do there.
+    let done = false;
+    try { await navigator.clipboard.writeText(from.textContent); done = true; } catch (e) {
+      const range = document.createRange(); range.selectNodeContents(from);
+      const picked = getSelection(); picked.removeAllRanges(); picked.addRange(range);
+      done = document.execCommand('copy');
+      if (done) picked.removeAllRanges();
+    }
+    toast(done ? 'Copied' : 'Select it and copy it by hand');
+  };
+}
 
 // ---------------------------------------------------------------- remote
 
@@ -270,7 +345,7 @@ for (const button of document.querySelectorAll('[data-key]')) {
 const KEYBOARD = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', Backspace: 'back', PageUp: 'chup', PageDown: 'chdown' };
 const keyboardKey = (e) => (e.ctrlKey || e.metaKey || e.altKey ? null : KEYBOARD[e.key] || (/^[0-9]$/.test(e.key) ? e.key : null));
 /** Keys belong to the page itself in the search box, the lists and the video. */
-const ownKeys = (t) => t.closest && t.closest('input, .list, video, #stage-bar');
+const ownKeys = (t) => t.closest && t.closest('input, select, .list, video, #stage-bar, #elsewhere');
 addEventListener('keydown', (e) => {
   const key = keyboardKey(e);
   if (!key || ownKeys(e.target)) return;
@@ -494,6 +569,8 @@ async function poll() {
     $('link').textContent = state.front ? 'Connected' : 'Connected · another app is on the TV';
     $('link').className = 'on';
     $('title').textContent = state.app || 'Live TV';
+    // Its own player goes along with another channel, but not with another kind of sound.
+    if (player && player.native && state.stream.ready && player.format !== state.stream.video + state.stream.audio) connect();
     const c = state.channel;
     $('playing-name').textContent = c ? c.name + (state.paused ? ' · paused' : state.buffering ? ' · loading' : '') : '';
     const changed = !before || (before.channel && before.channel.key) !== (c && c.key) || before.title !== state.title;

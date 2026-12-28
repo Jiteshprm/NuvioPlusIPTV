@@ -39,7 +39,8 @@ class TsRelayTest {
     private fun tables(audioType: Int = 0x0F, info: ByteArray = ByteArray(0), videoPid: Int = video) =
         section(0, 0, byteArrayOf(0, 1, 0xE0.toByte(), 0x20)) +
             section(0x20, 2, byteArrayOf((0xE0 or (videoPid shr 8)).toByte(), videoPid.toByte(), 0xF0.toByte(), 0) + track(0x1B, videoPid) + track(0x06, other, byteArrayOf(0x56, 0)) + track(audioType, audio, info))
-    private fun pes(vararg b: Int) = byteArrayOf(0, 0, 1, 0xE0.toByte(), 0, 0, 0x80.toByte(), 0, 0) + ByteArray(b.size) { b[it].toByte() }
+    private fun pes(vararg b: Int) = byteArrayOf(0, 0, 1, 0xE0.toByte(), 0, 0, 0x80.toByte(), 0x80.toByte(), 5, (0x21 or ((clock shr 29).toInt() and 14)).toByte(), (clock shr 22).toByte(),
+        ((clock shr 14).toInt() or 1).toByte(), (clock shr 7).toByte(), ((clock shl 1).toInt() or 1).toByte()) + ByteArray(b.size) { b[it].toByte() }
 
     /** A clean picture and [more] others, each with sound beside it; 40 ms apart. */
     private fun group(more: Int = 4, videoPid: Int = video, marked: Boolean = true): ByteArray {
@@ -47,7 +48,7 @@ class TsRelayTest {
         for (i in 0..more) {
             clock += 3_600
             out.write(packet(videoPid, first = true, key = i == 0 && marked, pcr = clock, body = pes(0, 0, 1, if (i == 0) 0x65 else 0x41)))
-            out.write(packet(videoPid)); out.write(packet(audio, first = true, body = pes(0xFF, 0xF1))); out.write(packet(other, first = true))
+            out.write(packet(videoPid)); out.write(packet(audio, first = true, body = pes(0xFF, 0xF1).also { it[3] = 0xC0.toByte() })); out.write(packet(other, first = true))
         }
         return out.toByteArray()
     }
@@ -71,7 +72,7 @@ class TsRelayTest {
     @Test fun `a viewer starts with the tables and a clean picture, on one video and one sound track`() {
         val r = TsRelay()
         r.put(tables()); r.put(group())
-        val v = r.watch(true)
+        val v = r.watch(TsRelay.Sound.SENT)
         r.put(group(2))
         val got = v.packets(2 + 3 * 3)
         assertEquals(listOf(0, 0x1000, video, video, audio), got.take(5).map(::pid))
@@ -82,22 +83,22 @@ class TsRelayTest {
 
     @Test fun `someone who comes later gets the last clean picture on, at once`() {
         val r = TsRelay(); r.put(tables())
-        val first = r.watch(true); r.put(group(1)); assertEquals(1, r.watching)
-        val second = r.watch(true)
+        val first = r.watch(TsRelay.Sound.SENT); r.put(group(1)); assertEquals(1, r.watching)
+        val second = r.watch(TsRelay.Sound.SENT)
         assertEquals(listOf(0, 0x1000, video, video, audio, video, video, audio), second.packets(8).map(::pid))
         first.close(); second.close(); assertEquals(0, r.watching)
     }
 
     @Test fun `without its sound the stream doesn't mention it either`() {
         val r = TsRelay(); r.put(tables(0x81))
-        val v = r.watch(false); r.put(group(3)); r.put(group(1))
+        val v = r.watch(TsRelay.Sound.NONE); r.put(group(3)); r.put(group(1))
         val got = v.packets(2 + 8)
         assertFalse(got.any { pid(it) == audio })
         assertEquals("Only the video in the table", 13 + 5, got[1][7].toInt() and 0xFF)
     }
 
     @Test fun `another channel, other tracks or a jump in the clock end the stream`() {
-        fun ends(change: TsRelay.() -> Unit): Boolean { val r = TsRelay(); r.put(tables()); val v = r.watch(true); r.put(group(1)); v.packets(8); r.change(); r.put(ByteArray(0)); return v.read() == -1 && r.watching == 0 }
+        fun ends(change: TsRelay.() -> Unit): Boolean { val r = TsRelay(); r.put(tables()); val v = r.watch(TsRelay.Sound.SENT); r.put(group(1)); v.packets(8); r.change(); r.put(ByteArray(0)); return v.read() == -1 && r.watching == 0 }
         assertTrue(ends { put(tables() + group(), from = 2) })
         assertTrue(ends { put(tables(videoPid = 0x111)) })
         assertTrue(ends { clock += 90_000 * 60; put(group()) })
@@ -108,33 +109,33 @@ class TsRelayTest {
     }
 
     @Test fun `someone waiting for a channel gets the next one that comes`() {
-        val r = TsRelay(); val v = r.watch(true)
+        val r = TsRelay(); val v = r.watch(TsRelay.Sound.SENT)
         r.put(tables(), from = 3); r.reset(); r.put(tables(0x81), from = 4); r.put(group(1), from = 4)
         assertEquals(listOf(0, 0x1000, video), v.packets(3).map(::pid)); assertEquals(1, r.watching)
     }
 
     @Test fun `the clock starting over is not a jump`() {
         clock = (1L shl 33) - 5_000
-        val r = TsRelay(); r.put(tables()); val v = r.watch(true)
+        val r = TsRelay(); r.put(tables()); val v = r.watch(TsRelay.Sound.SENT)
         r.put(group(4))
         assertEquals(2 + 15, v.packets(2 + 15).size); assertEquals(1, r.watching)
     }
 
     @Test fun `clean pictures are found without being marked`() {
-        val r = TsRelay(); r.put(tables()); val v = r.watch(true)
+        val r = TsRelay(); r.put(tables()); val v = r.watch(TsRelay.Sound.SENT)
         r.put(group(marked = false))
         assertEquals(listOf(0, 0x1000, video), v.packets(3).map(::pid))
     }
 
     @Test fun `any sizes of pieces, and a start in the middle of a packet`() {
         val all = ByteArray(77) { 0x11 } + tables() + group() + group()
-        val whole = TsRelay().run { val v = watch(true); put(all); v.packets(2 + 15 + 2 + 15) }
-        val pieces = TsRelay().run { val v = watch(true); var i = 0; while (i < all.size) { val n = minOf(1 + i % 397, all.size - i); feed(1, all, i, n); i += n }; v.packets(2 + 15 + 2 + 15) }
+        val whole = TsRelay().run { val v = watch(TsRelay.Sound.SENT); put(all); v.packets(2 + 15 + 2 + 15) }
+        val pieces = TsRelay().run { val v = watch(TsRelay.Sound.SENT); var i = 0; while (i < all.size) { val n = minOf(1 + i % 397, all.size - i); feed(1, all, i, n); i += n }; v.packets(2 + 15 + 2 + 15) }
         assertEquals(34, whole.size); whole.zip(pieces).forEach { (a, b) -> assertArrayEquals(a, b) }
     }
 
     @Test fun `a slow viewer skips ahead to a clean picture and the player isn't held up`() {
-        val r = TsRelay(maxQueue = 188 * 40); r.put(tables()); val v = r.watch(true)
+        val r = TsRelay(maxQueue = 188 * 40); r.put(tables()); val v = r.watch(TsRelay.Sound.SENT)
         repeat(50) { r.put(group()) }
         val got = v.packets(5)
         assertEquals(listOf(0, 0x1000, video), got.take(3).map(::pid))
@@ -149,6 +150,62 @@ class TsRelayTest {
         val pids = (still.indices step 188).map { pid(still.copyOfRange(it, it + 188)) }
         assertEquals(listOf(0, 0x1000, video), pids.take(3)); assertFalse(audio in pids)
         r.reset(); assertNull(r.keyframe())
+    }
+
+    @Test fun `someone who follows gets the next channel, with new tables`() {
+        val r = TsRelay(); r.put(tables()); val v = r.watch(TsRelay.Sound.SENT, follow = true)
+        r.put(group(1)); val before = v.packets(8)
+        r.put(tables(0x81) + group(1), from = 2)
+        val after = v.packets(8)
+        assertEquals(1, r.watching); assertEquals(listOf(0, 0x1000, video), after.take(3).map(::pid))
+        assertEquals("The tables say they're new", 1, ((after[1][10].toInt() shr 1) and 31) - ((before[1][10].toInt() shr 1) and 31))
+    }
+
+    private class Making(val codec: String, val pid: Int, val done: (ByteArray) -> Unit) : TsRelay.Converter {
+        val got = ArrayList<ByteArray>(); var stopped = false
+        override fun put(packet: ByteArray) { got += packet }
+        override fun stop() { stopped = true }
+    }
+
+    @Test fun `sound a browser can't play is made into AAC, only while someone wants it`() {
+        val made = ArrayList<Making>()
+        val r = TsRelay(converting = { c, p, d -> Making(c, p, d).also { made += it } })
+        r.put(tables(0x81)); val plain = r.watch(TsRelay.Sound.SENT); r.put(group(1)); assertTrue(made.isEmpty())
+        val v = r.watch(TsRelay.Sound.AAC)
+        assertEquals("ac3", made.single().codec); assertEquals("The sound since the picture it begins at", 2, made[0].got.size)
+        r.put(group(1)); assertEquals(4, made[0].got.size)
+        made[0].done(packet(audio, first = true, body = byteArrayOf(7)))
+        val got = v.packets(2 + 4 + 2 + 4 + 1)
+        assertEquals("Its own sound isn't in there", 1, got.count { pid(it) == audio })
+        assertEquals("AAC in the table", 0x0F, got[1][5 + 12 + 5].toInt())
+        assertTrue(plain.packets(8).count { pid(it) == audio } == 2)
+        r.put(tables(0x81) + group(1), from = 2); assertTrue(made[0].stopped); assertEquals(-1, v.read())
+        val again = r.watch(TsRelay.Sound.AAC); r.put(group(1), from = 2); assertEquals(2, made.size); again.close(); assertTrue(made[1].stopped)
+    }
+
+    @Test fun `AAC is handed over as it is`() {
+        val r = TsRelay(converting = { _, _, _ -> error("Nothing to convert") })
+        r.put(tables()); val v = r.watch(TsRelay.Sound.AAC); r.put(group(1))
+        assertEquals(listOf(0, 0x1000, video, video, audio), v.packets(5).map(::pid))
+    }
+
+    @Test fun `HLS pieces start at clean pictures and mark another channel`() {
+        val r = TsRelay(); r.put(tables())
+        val hls = WebHls({ r.watch(it, follow = true) }, minPiece = 0.15)
+        val list = java.util.concurrent.Executors.newSingleThreadExecutor().submit<String?> { hls.list(TsRelay.Sound.SENT) }
+        while (r.watching == 0) Thread.sleep(5)
+        repeat(4) { r.put(group()) }
+        assertTrue(list.get(20, java.util.concurrent.TimeUnit.SECONDS)!!.contains("hls/1/0.ts"))
+        r.put(tables() + group() + group(), from = 2)
+        val end = System.currentTimeMillis() + 5_000
+        var text: String
+        do { text = hls.list(TsRelay.Sound.SENT)!!; Thread.sleep(10) } while ("DISCONTINUITY\n" !in text && System.currentTimeMillis() < end)
+        assertTrue(text, "#EXT-X-DISCONTINUITY\n#EXTINF:0.200,\n" in text)
+        assertTrue(text, "#EXT-X-MEDIA-SEQUENCE:0\n" in text && "#EXTINF:0.200,\nhls/1/0.ts" in text)
+        val piece = hls.piece(1, 1)!!
+        assertEquals(listOf(0, 0x1000, video), (0..2).map { pid(piece.copyOfRange(it * 188, it * 188 + 188)) })
+        assertNull(hls.piece(1, 99)); assertNull(hls.piece(2, 0))
+        hls.stop(); val until = System.currentTimeMillis() + 3_000; while (r.watching > 0 && System.currentTimeMillis() < until) Thread.sleep(10); assertEquals(0, r.watching)
     }
 
     @Test fun `only transport streams count as one`() {

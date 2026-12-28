@@ -16,8 +16,11 @@ internal class WebViewServer(private val context: Context, host: String, port: I
         return try {
             when {
                 api -> answer(session, path.removePrefix("/api/"))
-                path == "/stream.ts" -> newChunkedResponse(Response.Status.OK, "video/mp2t", WebStream.relay.watch(sound = session.parms["audio"] != "0")).fresh()
-                session.method != Method.GET -> failed(Response.Status.METHOD_NOT_ALLOWED, "Not allowed")
+                session.method != Method.GET && session.method != Method.HEAD -> failed(Response.Status.METHOD_NOT_ALLOWED, "Not allowed")
+                path == "/stream.ts" -> stream(session)
+                path == "/live.m3u8" -> WebStream.hls.list(sound(session))?.let { file(it.toByteArray(), HLS) } ?: failed(Response.Status.SERVICE_UNAVAILABLE, "Nothing to stream right now")
+                path.startsWith("/hls/") -> piece(path)
+                path == "/live.m3u" -> playlist(session)
                 else -> file(path)
             }
         } catch (e: WebRemote.Refused) {
@@ -47,11 +50,34 @@ internal class WebViewServer(private val context: Context, host: String, port: I
         }
     }
 
+    private fun sound(session: IHTTPSession) = when (session.parms["audio"]) { "0" -> TsRelay.Sound.NONE; "aac" -> TsRelay.Sound.AAC; else -> TsRelay.Sound.SENT }
+
+    /** The stream as it comes in, for the page and for other apps. With follow=1 it goes on when the TV changes channel. */
+    private fun stream(session: IHTTPSession): Response {
+        // Some players ask what it is first: that mustn't start one.
+        if (session.method == Method.HEAD) return file(ByteArray(0), TS)
+        return newChunkedResponse(Response.Status.OK, TS, WebStream.relay.watch(sound(session), follow = session.parms["follow"] == "1")).fresh()
+    }
+
+    private fun piece(path: String): Response {
+        val (show, id) = PIECE.matchEntire(path)?.destructured ?: return failed(Response.Status.NOT_FOUND, "Not found")
+        return WebStream.hls.piece(show.toIntOrNull() ?: 0, id.toIntOrNull() ?: 0)?.let { file(it, TS) } ?: failed(Response.Status.NOT_FOUND, "That piece is gone")
+    }
+
+    /** A small file that opens the stream in VLC and the like. [WebAccess] has seen to it that the address is only an address. */
+    private fun playlist(session: IHTTPSession): Response {
+        val host = session.headers["host"].orEmpty()
+        val name = liveTv.playingName().ifEmpty { "Live TV" }.replace(Regex("[\\r\\n]"), " ")
+        return file("#EXTM3U\n#EXTINF:-1,$name\nhttp://$host/stream.ts?follow=1\n".toByteArray(), "audio/x-mpegurl").apply { addHeader("Content-Disposition", "attachment; filename=\"live-tv.m3u\"") }
+    }
+
+    private fun file(bytes: ByteArray, type: String): Response = newFixedLengthResponse(Response.Status.OK, type, bytes.inputStream(), bytes.size.toLong()).fresh()
+
     private fun file(path: String): Response {
         val name = if (path == "/") "index.html" else path.removePrefix("/")
         val type = FILES[name] ?: return failed(Response.Status.NOT_FOUND, "Not found")
         val bytes = context.assets.open("webview/$name").use { it.readBytes() }
-        return newFixedLengthResponse(Response.Status.OK, type, bytes.inputStream(), bytes.size.toLong()).fresh()
+        return file(bytes, type)
     }
 
     private fun json(o: JSONObject): Response = newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", o.toString()).fresh()
@@ -67,6 +93,9 @@ internal class WebViewServer(private val context: Context, host: String, port: I
 
     internal companion object {
         private const val TAG = "WebViewServer"
+        private const val TS = "video/mp2t"
+        private const val HLS = "application/vnd.apple.mpegurl"
+        private val PIECE = Regex("/hls/(\\d+)/(\\d+)\\.ts")
         val FILES = mapOf(
             "index.html" to "text/html; charset=utf-8", "style.css" to "text/css; charset=utf-8",
             "app.js" to "text/javascript; charset=utf-8", "tidy.js" to "text/javascript; charset=utf-8", "mpegts.js" to "text/javascript; charset=utf-8",
