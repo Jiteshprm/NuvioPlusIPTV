@@ -94,6 +94,7 @@ class LiveTvReplayReleaseTest {
         val cache = mockk<LiveTvTimeshift>(relaxed = true)
         every { cache.hasRoomFor(any()) } returns true
         every { cache.session } returns session
+        every { cache.isRecording } returns true
         every {
             cache.start(any(), any(), keepMinutes = null, reconnect = false, label = "Catch-up save",
                 refreshStream = null, policy = null, mimeType = null)

@@ -155,8 +155,17 @@ class LiveTvPlaybackController @Inject constructor(
         replayJob = scope.launch {
             val f = java.io.File(session.playUri.path ?: "")
             var waited = 0
-            while (waited < 15_000 && !(f.exists() && f.length() > 0)) { delay(200); waited += 200 }
+            // Not longer than it's still being asked for: a provider that says no has said so.
+            while (waited < 15_000 && replayCache.isRecording && !(f.exists() && f.length() > 0)) { delay(200); waited += 200 }
             if (replayCache.session != session || currentUrl != url) return@launch
+            val refused = replayCache.refusedCode
+            if (refused != 0 && !(f.exists() && f.length() > 0)) {
+                com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Catch-up: the provider refused it (HTTP $refused)")
+                val pointless = noOtherLinkWillDo(refused)
+                replayCache.stop()
+                if (pointless || !nextReplayLink("HTTP $refused")) replayRefused(refused)
+                return@launch
+            }
             archiveStartPending = true
             if (!f.exists() || f.length() == 0L) {
                 // Nothing came in to save: play it straight from the provider, as before (any
@@ -173,6 +182,43 @@ class LiveTvPlaybackController @Inject constructor(
         }
         return true
     }
+
+    /**
+     * The provider refused the kind of link it has answered before, for a show that's over: its server doesn't have
+     * the replay, or can't send it now. Asking for the same in other words only takes time.
+     */
+    private fun noOtherLinkWillDo(code: Int): Boolean = code in 500..599 && currentUrl != null && currentUrl == catchupKnownUrl
+
+    /** Asks for the replay with the next kind of link. False when there's none left. */
+    private fun nextReplayLink(why: String): Boolean {
+        val ch = currentChannel ?: return false
+        val p = _player ?: return false
+        val next = fallbackUrls.removeFirstOrNull() ?: return false
+        com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Catch-up failed ($why); trying ${redact(next)}")
+        val wasHls = currentUrl?.substringBefore('?')?.let { it.contains("/timeshift/") && it.endsWith(".m3u8", true) } == true
+        val toTs = next.substringBefore('?').let { it.contains("/timeshift/") && it.endsWith(".ts", true) }
+        hlsCatchupFailedOn = if (wasHls && toTs) ch.sourceId else null
+        currentUrl = next
+        if (saveFallback(ch, next)) return true
+        archiveStartPending = true
+        p.setMediaSource(buildMediaSource(next, ch.headers, isLive = false))
+        p.prepare()
+        p.playWhenReady = true
+        return true
+    }
+
+    /** Says that the provider refused the replay, and leaves it at that: it isn't asked over and over. */
+    private fun replayRefused(code: Int) {
+        com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Catch-up on ${currentChannel?.name} refused by the provider (HTTP $code)")
+        reconnectJob?.cancel()
+        _player?.stop()
+        val who = catchupProvider?.takeIf { it.isNotBlank() } ?: context.getString(com.nuvio.tv.R.string.iptv_player_err_the_provider)
+        _state.value = _state.value.copy(
+            error = context.getString(if (code == 404) com.nuvio.tv.R.string.iptv_player_err_replay_not_there else com.nuvio.tv.R.string.iptv_player_err_replay_refused, who, code),
+            isBuffering = false,
+        )
+    }
+
     var timeshiftEnabled: Boolean = true
     var timeshiftMinutes: Int = 10
     /** Rewind anytime: full-screen channels play through a rolling buffer (see [startAlwaysBuffer]). */
@@ -1425,6 +1471,10 @@ class LiveTvPlaybackController @Inject constructor(
         catchupStartMs: Long? = null,
         catchupLeadMs: Long = 0L,
         catchupPrimaryUrl: String? = null,
+        /** The link of the kind this provider has answered before, for a show that's over; see [noOtherLinkWillDo]. */
+        catchupKnownUrl: String? = null,
+        /** The playlist's name, to say who refused a replay. */
+        catchupProvider: String? = null,
         catchupExpectWallMs: Long? = null,
         stalkerStream: StalkerStreamRef? = null,
         reconnectAttempt: Int = 0,
@@ -1528,7 +1578,7 @@ class LiveTvPlaybackController @Inject constructor(
         if (ref == null) {
             playResolved(channel, overrideUrl, catchupTitle, fallback, fallbacks, catchupStartMs,
                 catchupLeadMs, catchupPrimaryUrl, catchupExpectWallMs, sourceLater = sourceLater,
-                startFullscreen = startFullscreen)
+                startFullscreen = startFullscreen, catchupKnownUrl = catchupKnownUrl, catchupProvider = catchupProvider)
             return
         }
         // Let go of the previous provider connection while the new temporary link is obtained.
@@ -1551,7 +1601,7 @@ class LiveTvPlaybackController @Inject constructor(
                     catchupStartMs = catchupStartMs, catchupLeadMs = catchupLeadMs,
                     catchupPrimaryUrl = catchupPrimaryUrl, catchupExpectWallMs = catchupExpectWallMs,
                     previousChannelKey = previousChannelKey, reconnectAttempt = reconnectAttempt,
-                    startFullscreen = startFullscreen)
+                    startFullscreen = startFullscreen, catchupKnownUrl = catchupKnownUrl, catchupProvider = catchupProvider)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -1623,6 +1673,8 @@ class LiveTvPlaybackController @Inject constructor(
         sourceLater: Boolean = false,
         retainUntrackedGrace: Boolean = false,
         startFullscreen: Boolean = false,
+        catchupKnownUrl: String? = null,
+        catchupProvider: String? = null,
     ) {
         val originalUrl = overrideUrl ?: channel.url
         val nextHlsFallback = if (catchupTitle == null && !sourceLater) {
@@ -1676,7 +1728,7 @@ class LiveTvPlaybackController @Inject constructor(
                 pendingProviderTune = null
                 playResolved(channel, overrideUrl, catchupTitle, fallback, fallbacks, catchupStartMs,
                     catchupLeadMs, catchupPrimaryUrl, catchupExpectWallMs, previousChannelKey,
-                    reconnectAttempt, sourceLater, directHandoff, startFullscreen)
+                    reconnectAttempt, sourceLater, directHandoff, startFullscreen, catchupKnownUrl = catchupKnownUrl, catchupProvider = catchupProvider)
             }
             return
         }
@@ -1756,6 +1808,9 @@ class LiveTvPlaybackController @Inject constructor(
         leadSeekMs = if (catchupTitle != null) catchupLeadMs.coerceAtLeast(0) else 0L
         leadSeekUntil = 0L
         catchupPrimary = if (catchupTitle != null) (catchupPrimaryUrl ?: overrideUrl) else null
+        this.catchupKnownUrl = if (catchupTitle != null) catchupKnownUrl else null
+        this.catchupProvider = catchupProvider
+        askedTwice = false
         catchupAskedAt = android.os.SystemClock.elapsedRealtime()
         catchupLinkReported = false
         stopReplayCache()
@@ -1891,6 +1946,10 @@ class LiveTvPlaybackController @Inject constructor(
         p.seekTo(target)
         return true
     }
+
+    /** The status the provider answered with, or 0 when that wasn't the trouble. */
+    private fun httpStatus(error: Throwable): Int = generateSequence(error) { it.cause }.take(8)
+        .firstNotNullOfOrNull { (it as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode } ?: 0
 
     /** Plain words for playback errors, with the provider's HTTP status when there is one. */
     private fun describe(error: PlaybackException): String {
@@ -3220,6 +3279,20 @@ class LiveTvPlaybackController @Inject constructor(
                 }
             }
             val p = _player
+            val refused = if (_state.value.catchupTitle != null && !archiveStarted) httpStatus(error) else 0
+            if (p != null && noOtherLinkWillDo(refused)) {
+                if (askedTwice) { replayRefused(refused); return }
+                askedTwice = true
+                val asked = currentUrl
+                reconnectJob?.cancel()
+                reconnectJob = scope.launch {
+                    delay(2_000)
+                    if (currentUrl != asked || _player !== p) return@launch
+                    p.prepare()
+                    p.playWhenReady = true
+                }
+                return
+            }
             // The provider doesn't offer this as HLS: switch to the TS link once.
             val ch = currentChannel
             val fb = fallbackUrls.removeFirstOrNull()
@@ -3295,6 +3368,7 @@ class LiveTvPlaybackController @Inject constructor(
                 "Catch-up failed on ${ch?.name} (${error.errorCodeName}); no other links left to try"
             )
             if (clipFailedAtEnd()) { finishClip(); return }
+            if (refused == 404 || refused in 500..599) { replayRefused(refused); return }
             scheduleReconnect(describe(error), error)
         }
     }
@@ -3310,6 +3384,10 @@ class LiveTvPlaybackController @Inject constructor(
     @Volatile private var leadSeekUntil = 0L
     /** The first link built for the catch-up playing (see [onCatchupLinkWorked]). */
     @Volatile private var catchupPrimary: String? = null
+    @Volatile private var catchupKnownUrl: String? = null
+    @Volatile private var catchupProvider: String? = null
+    /** A replay the provider's server refused was asked for once more. */
+    @Volatile private var askedTwice = false
     @Volatile private var catchupAskedAt = 0L
     @Volatile private var catchupLinkReported = false
     /** Called with the playlist id and the kind of catch-up link that played there. */

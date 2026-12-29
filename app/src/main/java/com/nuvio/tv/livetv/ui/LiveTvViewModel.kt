@@ -1343,6 +1343,9 @@ class LiveTvViewModel @Inject constructor(
             catchupStartMs = start,
             catchupLeadMs = lead,
             catchupPrimaryUrl = url,
+            catchupKnownUrl = catchupForms[channel.sourceId]?.takeIf { now >= program.stopMs }
+                ?.let { form -> links.firstOrNull { CatchupUrlBuilder.linkForm(it, url) == form } },
+            catchupProvider = playlistNames.value[channel.sourceId],
             // Only checked against the stream's own clock when no time shift is set (a shift
             // makes the stream's clock differ from the guide on purpose).
             catchupExpectWallMs = if (shift == 0L && correctionMs == 0L) from else null

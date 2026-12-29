@@ -72,6 +72,10 @@ class LiveTvTimeshift(private val context: Context) {
     internal fun lendToRecording(unplayed: Double): LiveConnection.Lease? =
         synchronized(this) { liveFeed }?.lend(unplayed)
 
+    /** The status the provider refused a replay with, while nothing of it has come in; 0 otherwise. */
+    @Volatile var refusedCode = 0
+        private set
+
     /**
      * The recording stopped because the channel stopped sending (not because you went live):
      * once play reaches the end of what was saved, say why it went back to live.
@@ -153,6 +157,7 @@ class LiveTvTimeshift(private val context: Context) {
         savedMs = 0L
         firstBatchMs = 0L
         endedByProblem = false
+        refusedCode = 0
         recording = true
         historyAvailable = true
         val s = if (isHls) {
@@ -308,6 +313,7 @@ class LiveTvTimeshift(private val context: Context) {
                         val code = c.responseCode
                         acceptedPlayback = code in 200..299
                         checkWriter(writer, dir)
+                        if (!reconnect) refusedCode = if (acceptedPlayback) 0 else code
                         if (!acceptedPlayback) "HTTP $code"
                         else (if (feed != null && shareConnections) shareable(c).also { connection = it; feed.shareable(it) }.asStream()
                             else c.inputStream).use { input ->
@@ -352,7 +358,8 @@ class LiveTvTimeshift(private val context: Context) {
                 if (!recording) break
                 // A replay that came in and ended: it's all saved (no reconnecting, which would
                 // start the replay again from its beginning).
-                if (!reconnect && (bytes > 0 || attempt >= 2)) {
+                // One that's refused is asked for once more only when the server itself had trouble.
+                if (!reconnect && (bytes > 0 || attempt >= 2 || refusedCode in 400..499)) {
                     report.add("$label: ${bytes / 1024 / 1024} MB saved ($why)")
                     break
                 }

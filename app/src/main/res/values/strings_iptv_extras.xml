@@ -1041,6 +1041,9 @@
 <string name="iptv_player_err_http_refused">Provider refused the stream (HTTP %1$d): account limit, expired, or blocked</string>
 <string name="iptv_player_err_http_not_found">Stream not found (HTTP 404). Try another stream format in the playlist\'s settings</string>
 <string name="iptv_player_err_http_too_many">Too many connections on this account (HTTP %1$d)</string>
+<string name="iptv_player_err_the_provider">The provider</string>
+<string name="iptv_player_err_replay_refused">%1$s refused this replay (error %2$d). Try another show, or try again later</string>
+<string name="iptv_player_err_replay_not_there">%1$s doesn\'t have this replay (error %2$d)</string>
 <string name="iptv_player_err_http_server">Provider\'s server error (HTTP %1$d)</string>
 <string name="iptv_player_err_http_other">Provider answered HTTP %1$d</string>
 <string name="iptv_player_err_bad_stream">The provider isn\'t sending this channel properly right now</string>
