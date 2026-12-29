@@ -561,6 +561,9 @@ data class LiveTvSettings(
     val infoBannerSeconds: Int = 5,
     /** Overlay mode: seconds without a key press before the channel list closes by itself (0: it stays until you close it). */
     val overlaySeconds: Int = 15,
+    /** Stop what's playing once the TV has been off for [tvOffMinutes] (see [com.nuvio.tv.livetv.power.TvSleep]). */
+    val stopWhenTvOff: Boolean = false,
+    val tvOffMinutes: Int = 15,
     val playlistRefreshHours: Int = 24,
     val epgRefreshHours: Int = 12,
     val epgPastHours: Int = 24,

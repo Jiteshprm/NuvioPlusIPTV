@@ -9,6 +9,7 @@ uses the box instead and leaves this file alone.
 -->
 
 ## Live TV
+- New: Settings, Live TV, Playback, "Stop when the TV is off", off at first, with how many minutes. Turn it on with 1 minute, play a channel and turn the TV off: the channel stops after about a minute, and the WebView page shows a sleeping TV with "TV is off, turn it on". It should not stop while something records or while the page is streaming, and nothing should start again by itself. Try it in full screen, in the guide's preview and in Multiview. The setting needs the TV to be known as off, see "Your TV" there.
 - New: the WebView page says whether the TV is on or off, at the top. The device works it out from the HDMI connection, so it has to see the TV off and on once; until then it says that it is not known yet. Turn the TV off and on, wait ten seconds each time, and check the sign. Some TVs never show it.
 - Fixed: a past show the provider refuses is given up on within seconds, with the provider's name and the error number, instead of being asked for in every way for a minute and then over and over. Try one on a channel whose catch-up is down, and check that others still play, also on a provider that needs an older kind of link.
 - New: each recording has a log.txt in its folder: what kind of link it was made from, connections lost and made again, feed restarts and missing video with where, and how it ended. No logins or addresses. It should come along when a recording is moved to another drive.

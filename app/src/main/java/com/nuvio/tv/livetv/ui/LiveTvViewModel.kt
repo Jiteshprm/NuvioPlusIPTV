@@ -2859,7 +2859,8 @@ class LiveTvViewModel @Inject constructor(
     /** The channel to start in the preview when Live TV opens ("Resume last channel in preview"). */
     suspend fun resumeCandidate(): LiveChannel? {
         val s = prefs.currentSettings()
-        if (!s.resumeLastInPreview || !s.showPreview) return null
+        // Stopped because the TV is off: the guide it closed to doesn't start it again.
+        if (!s.resumeLastInPreview || !s.showPreview || playback.asleep) return null
         val profile = prefs.currentProfile
         val key = prefs.userState.first().lastChannelKey ?: return null
         val channels = withTimeoutOrNull(15_000) {
@@ -2887,7 +2888,7 @@ class LiveTvViewModel @Inject constructor(
     /** The last watched channel, once each time the app is opened, when "Start in Full Screen" is on. */
     internal suspend fun autoPlayCandidate(waitForChannelsMs: Long = 15_000L, consumeOnMiss: Boolean = true): LiveChannel? {
         val open = LiveTvAppOpens.count
-        if (session.autoPlayedForOpen == open) return null
+        if (session.autoPlayedForOpen == open || playback.asleep) return null
         if (consumeOnMiss) session.autoPlayedForOpen = open
         val profile = prefs.currentProfile
         if (!prefs.currentSettings().autoPlayLastChannel) return null

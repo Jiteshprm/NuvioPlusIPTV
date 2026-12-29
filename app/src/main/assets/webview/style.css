@@ -41,6 +41,23 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 268px; gap: 14px; pa
 #stage { position: relative; background: #000; border-radius: 10px; overflow: hidden; aspect-ratio: 16 / 9; width: 100%; max-height: 66vh; margin: 0 auto; }
 #stage img, #stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
 #stage-note { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 20px; color: var(--dim); }
+/* The TV was off for a while, so what was playing has stopped. */
+#asleep { position: absolute; inset: 0; background: #0b1030; animation: z-in .8s ease-out; }
+#asleep svg { width: 100%; height: 100%; display: block; }
+#asleep .tv { animation: z-breathe 5s ease-in-out infinite; transform-origin: 320px 262px; }
+#asleep .mouth { animation: z-mouth 5s ease-in-out infinite; transform-origin: 320px 209px; }
+#asleep .stars circle { animation: z-twinkle 4s ease-in-out infinite; }
+#asleep .stars circle:nth-child(3n) { animation-delay: -1.3s; }
+#asleep .stars circle:nth-child(3n+1) { animation-delay: -2.6s; }
+#asleep .zzz text { animation: z-float 5s ease-in-out infinite; }
+#asleep .zzz text:nth-child(2) { animation-delay: .7s; }
+#asleep .zzz text:nth-child(3) { animation-delay: 1.4s; }
+@keyframes z-in { from { opacity: 0; } }
+@keyframes z-breathe { 50% { transform: scale(1.012, 1.03); } }
+@keyframes z-mouth { 50% { transform: scale(1.35); } }
+@keyframes z-twinkle { 50% { opacity: .3; } }
+@keyframes z-float { 0% { opacity: 0; transform: translateY(12px); } 40%, 60% { opacity: 1; } 100% { opacity: 0; transform: translateY(-16px); } }
+@media (prefers-reduced-motion: reduce) { #asleep, #asleep * { animation: none !important; } }
 #stage-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 #stage-status { color: var(--dim); font-size: 14px; flex: 1; min-width: 200px; }
 

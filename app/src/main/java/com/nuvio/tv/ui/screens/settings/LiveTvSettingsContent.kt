@@ -261,6 +261,8 @@ private sealed interface LiveDialog {
     data object OpenGroupChoice : LiveDialog
     data object BannerTime : LiveDialog
     data object OverlayTime : LiveDialog
+    data object TvOffMinutes : LiveDialog
+    data object WhichTv : LiveDialog
     data object WebHost : LiveDialog
     data class WebPort(val https: Boolean) : LiveDialog
     data object WebSecurity : LiveDialog
@@ -321,6 +323,7 @@ private fun webSecurityLabel(context: android.content.Context, security: String,
     }
 
 private val OVERLAY_SECONDS = listOf(15, 30, 60, 120, 0)
+private val TV_OFF_MINUTES = listOf(1, 5, 10, 15, 20, 30, 45, 60, 120)
 
 private fun overlaySecondsLabel(context: android.content.Context, seconds: Int): String = context.getString(when (seconds) {
     0 -> R.string.iptv_settings_overlay_stays_open
@@ -1314,6 +1317,30 @@ internal fun LiveTvSettingsContent(
                         subtitle = context.getString(R.string.iptv_settings_overlay_stays_for_desc),
                         value = overlaySecondsLabel(context, s.overlaySeconds),
                         onClick = { dialog = LiveDialog.OverlayTime }
+                    )
+                    SubHeading(context.getString(R.string.tv_off_heading))
+                    SettingsToggleRow(
+                        context.getString(R.string.tv_off_stop),
+                        context.getString(R.string.tv_off_stop_desc),
+                        s.stopWhenTvOff,
+                        { update { it.copy(stopWhenTvOff = !it.stopWhenTvOff) } }
+                    )
+                    SettingsActionRow(
+                        title = context.getString(R.string.tv_off_after),
+                        subtitle = context.getString(R.string.tv_off_after_desc),
+                        value = context.getString(R.string.tv_off_minutes, s.tvOffMinutes),
+                        onClick = { dialog = LiveDialog.TvOffMinutes }
+                    )
+                    val tv by com.nuvio.tv.livetv.power.TvPower.state.collectAsStateWithLifecycle()
+                    SettingsActionRow(
+                        title = context.getString(R.string.tv_off_which),
+                        subtitle = context.getString(if (tv.on == null) R.string.tv_off_unknown_help else R.string.tv_off_which_desc),
+                        value = when (tv.on) {
+                            true -> context.getString(R.string.tv_off_on, tv.tv?.label ?: context.getString(R.string.tv_off_no_name))
+                            false -> context.getString(R.string.tv_off_off, tv.tv?.label ?: context.getString(R.string.tv_off_no_name))
+                            null -> context.getString(R.string.tv_off_unknown)
+                        },
+                        onClick = { dialog = LiveDialog.WhichTv }
                     )
                 }
             }
@@ -2937,6 +2964,23 @@ internal fun LiveTvSettingsContent(
                 }
             }
         )
+        LiveDialog.TvOffMinutes -> SettingsSingleChoiceDialog(
+            title = context.getString(R.string.tv_off_after),
+            options = TV_OFF_MINUTES.map { SettingsPickerOption(it, context.getString(R.string.tv_off_minutes, it)) },
+            selectedValue = s.tvOffMinutes,
+            onOptionSelected = { v -> update { it.copy(tvOffMinutes = v) }; close() },
+            onDismiss = close
+        )
+        LiveDialog.WhichTv -> com.nuvio.tv.livetv.power.TvPower.known.value.let { known ->
+            SettingsSingleChoiceDialog(
+                title = context.getString(R.string.tv_off_which),
+                options = listOf(SettingsPickerOption<com.nuvio.tv.livetv.power.TvPower.Sink?>(null, context.getString(R.string.tv_off_automatic))) +
+                    known.seen.map { SettingsPickerOption<com.nuvio.tv.livetv.power.TvPower.Sink?>(it, it.label) },
+                selectedValue = known.picked,
+                onOptionSelected = { v -> com.nuvio.tv.livetv.power.TvPower.pick(v); close() },
+                onDismiss = close
+            )
+        }
         LiveDialog.OverlayTime -> SettingsSingleChoiceDialog(
             title = context.getString(R.string.iptv_settings_overlay_stays_for),
             options = OVERLAY_SECONDS.map { SettingsPickerOption(it, overlaySecondsLabel(context, it)) },

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv_off_heading">"When the TV is off"</string>
+    <string name="tv_off_stop">"Stop when the TV is off"</string>
+    <string name="tv_off_stop_desc">"The channel stops once the TV has been off for a while, which saves data and frees the provider's connection. Not while something is recording, or while someone watches on the web page."</string>
+    <string name="tv_off_after">"Stop after"</string>
+    <string name="tv_off_after_desc">"How long the TV has to be off"</string>
+    <string name="tv_off_minutes">"%1$d min"</string>
+    <string name="tv_off_which">"Your TV"</string>
+    <string name="tv_off_which_desc">"The box knows by the name on the HDMI connection. If it takes something else for your TV, such as a sound adapter, pick the right one."</string>
+    <string name="tv_off_no_name">"TV"</string>
+    <string name="tv_off_on">"%1$s · on"</string>
+    <string name="tv_off_off">"%1$s · off"</string>
+    <string name="tv_off_unknown">"Can't tell yet"</string>
+    <string name="tv_off_unknown_help">"It can't tell yet. Turn the TV off for half a minute and on again, then look here. Some TVs never show it on the HDMI connection."</string>
+    <string name="tv_off_automatic">"Automatic"</string>
+</resources>

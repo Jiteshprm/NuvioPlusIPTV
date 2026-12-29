@@ -1484,6 +1484,7 @@ class LiveTvPlaybackController @Inject constructor(
         /** False: open the channel itself, even while it's being recorded. */
         useRecording: Boolean = true,
     ) {
+        asleep = false
         // A channel that's being recorded can always be watched: from its recording, which needs
         // no connection of its own.
         val recording = if (useRecording && catchupTitle == null && !sourceLater && overrideUrl?.startsWith("file:") != true &&
@@ -2022,6 +2023,30 @@ class LiveTvPlaybackController @Inject constructor(
             _sleepFired.value++
         }
     }
+
+    /** What was playing has stopped because the TV is off. Until something plays again, or the TV is on. */
+    @Volatile var asleep = false
+        private set
+
+    /** Multiview is on screen, with players of its own. */
+    @Volatile var multiviewOpen = false
+
+    /** What's on, to tell one thing from the next. Null: nothing is, or it was let go of in the background. */
+    val onNow: String? get() = when {
+        multiviewOpen -> "multiview"
+        resumeAfterBackground != null -> null
+        else -> _state.value.let { s -> s.channelKey?.let { it + "\n" + s.catchupTitle } }
+    }
+
+    /** The TV has been off for a while: stops what's playing, as the sleep timer does. */
+    fun stopForTvOff() {
+        pausedForBackground = false
+        stop()
+        asleep = true
+        _sleepFired.value++
+    }
+
+    fun tvIsOn() { asleep = false }
 
     fun stop() {
         com.nuvio.tv.livetv.data.ProviderConnections.release(com.nuvio.tv.livetv.data.ProviderConnections.PLAYER)

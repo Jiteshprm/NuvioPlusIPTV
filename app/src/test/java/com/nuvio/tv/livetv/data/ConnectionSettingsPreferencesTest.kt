@@ -128,6 +128,10 @@ class ConnectionSettingsPreferencesTest {
         preferences.updateSettings { it.copy(webViewHttpsPort = 443) }
         assertEquals("Next to the http port until it has a good one of its own", preferences.currentSettings().webViewPort + 1, preferences.currentSettings().webViewHttpsPort)
         assertFalse(preferences.exportForSync().has("web_view_https_port"))
+        assertFalse(before.stopWhenTvOff); assertEquals(15, before.tvOffMinutes)
+        preferences.updateSettings { it.copy(stopWhenTvOff = true, tvOffMinutes = 30) }
+        assertTrue(preferences.currentSettings().stopWhenTvOff); assertEquals(30, preferences.currentSettings().tvOffMinutes)
+        assertFalse("It's about this TV", preferences.exportForSync().has("stop_when_tv_off"))
         preferences.updateSettings { it.copy(webViewSecurity = "both") }
         assertEquals("both", preferences.currentSettings().webViewSecurity)
         assertFalse(preferences.exportForSync().has("web_view_security"))

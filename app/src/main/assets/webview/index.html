@@ -23,6 +23,40 @@
       <img id="shot" alt="What is on the TV" hidden>
       <video id="video" playsinline controls hidden></video>
       <div id="stage-note">No picture yet</div>
+      <div id="asleep" hidden>
+        <svg viewBox="0 0 640 360" preserveAspectRatio="xMidYMid slice" role="img" aria-label="A sleeping TV. TV is off, turn it on">
+          <defs>
+            <linearGradient id="z-night" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b1030"/><stop offset="1" stop-color="#27265a"/></linearGradient>
+            <linearGradient id="z-glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#232a4d"/><stop offset="1" stop-color="#141833"/></linearGradient>
+            <radialGradient id="z-glow"><stop offset="0" stop-color="#fdf1c4" stop-opacity=".35"/><stop offset="1" stop-color="#fdf1c4" stop-opacity="0"/></radialGradient>
+            <clipPath id="z-hat"><path d="M214 116 C222 66 296 52 330 78 C360 88 372 104 366 116 Z"/></clipPath>
+            <mask id="z-moon"><rect width="640" height="360" fill="#fff"/><circle cx="542" cy="60" r="25" fill="#000"/></mask>
+          </defs>
+          <rect width="640" height="360" fill="url(#z-night)"/>
+          <g class="stars" fill="#fff"><circle cx="60" cy="52" r="1.6"/><circle cx="118" cy="96" r="1.1"/><circle cx="176" cy="40" r="1.3"/><circle cx="238" cy="74" r="1"/><circle cx="300" cy="34" r="1.5"/><circle cx="352" cy="88" r="1"/><circle cx="404" cy="48" r="1.2"/><circle cx="588" cy="130" r="1.2"/><circle cx="34" cy="140" r="1"/><circle cx="606" cy="40" r="1.5"/><circle cx="96" cy="176" r="1.1"/><circle cx="548" cy="180" r="1"/></g>
+          <circle cx="528" cy="70" r="70" fill="url(#z-glow)"/>
+          <circle cx="528" cy="70" r="30" fill="#fdf1c4" mask="url(#z-moon)"/>
+          <ellipse cx="320" cy="270" rx="190" ry="13" fill="#0a0d24" opacity=".55"/>
+          <g class="tv">
+            <path d="M262 262 L250 272 M378 262 L390 272" stroke="#4a4f7a" stroke-width="7" stroke-linecap="round"/>
+            <rect x="200" y="110" width="240" height="152" rx="16" fill="#3b4070"/>
+            <rect x="210" y="120" width="220" height="132" rx="9" fill="url(#z-glass)"/>
+            <path d="M262 178 q14 13 28 0 M350 178 q14 13 28 0" fill="none" stroke="#dfe3ff" stroke-width="5" stroke-linecap="round"/>
+            <ellipse cx="256" cy="200" rx="11" ry="6" fill="#ff8fa8" opacity=".45"/>
+            <ellipse cx="384" cy="200" rx="11" ry="6" fill="#ff8fa8" opacity=".45"/>
+            <ellipse class="mouth" cx="320" cy="209" rx="7" ry="6" fill="#dfe3ff"/>
+            <path d="M214 116 C222 66 296 52 330 78 C360 88 372 104 366 116 Z" fill="#6f7ff0"/>
+            <path d="M240 77 C250 90 252 104 250 116 M282 64 C294 82 296 100 293 116" fill="none" stroke="#96a3ff" stroke-width="6" opacity=".7" clip-path="url(#z-hat)"/>
+            <path d="M214 116 C222 66 196 74 188 96" fill="none" stroke="#6f7ff0" stroke-width="13" stroke-linecap="round"/>
+            <circle cx="187" cy="102" r="12" fill="#f4f5ff"/>
+            <rect x="206" y="106" width="168" height="18" rx="9" fill="#f4f5ff"/>
+          </g>
+          <g class="zzz" fill="#c7ceff" font-family="system-ui, sans-serif" font-weight="700">
+            <text x="450" y="140" font-size="16">z</text><text x="464" y="120" font-size="22">z</text><text x="476" y="97" font-size="27">z</text>
+          </g>
+          <text x="320" y="322" text-anchor="middle" fill="#fff" font-family="system-ui, sans-serif" font-size="27" font-weight="650">TV is off, turn it on</text>
+        </svg>
+      </div>
     </div>
     <div id="stage-bar">
       <button id="stream" class="main">Stream</button>

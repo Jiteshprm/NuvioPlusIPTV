@@ -149,6 +149,9 @@ internal fun settingsSearchCatalogue(
         row(R.string.iptv_backup_order_title, R.string.iptv_backup_order_row_subtitle)
         row(R.string.iptv_settings_play_bar_background, R.string.iptv_settings_how_dark_the_play_bar_is_standard_or)
         row(R.string.iptv_settings_info_bar_stays_for, R.string.iptv_settings_how_long_the_show_info_stays_on_screen)
+        row(R.string.tv_off_stop, R.string.tv_off_stop_desc)
+        row(R.string.tv_off_after, R.string.tv_off_after_desc)
+        row(R.string.tv_off_which, R.string.tv_off_which_desc)
     }
     live(SettingsCategory.LIVE_TV, LiveTvPage.PLAYBACK, "picture") {
         row(R.string.iptv_settings_show_clock, R.string.iptv_settings_a_clock_in_the_corner_while_you_watch)

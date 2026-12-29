@@ -56,7 +56,7 @@ let shotUrl = null;
 
 /** A new picture of the TV. Asked for again while one is on its way: one more follows it. */
 async function takeShot(quiet) {
-  if (streaming) return;
+  if (streaming || (quiet && !$('asleep').hidden)) return;
   if (shotBusy) { shotAgain = true; return; }
   shotBusy = true;
   $('refresh').disabled = true;
@@ -158,6 +158,7 @@ function startStream() {
   failures = 0;
   $('stream').textContent = 'Stop stream';
   $('refresh').disabled = true;
+  drawAsleep();
   connect();
 }
 
@@ -171,6 +172,7 @@ function stopStream(why) {
   $('shot').hidden = !shotUrl;
   $('stage-note').hidden = !!shotUrl;
   stageStatus(why || '');
+  drawAsleep();
   if (!why) takeShot(true);
 }
 
@@ -268,7 +270,7 @@ setInterval(() => {
 }, 1500);
 
 $('stream').onclick = () => (streaming ? stopStream() : startStream());
-$('refresh').onclick = () => takeShot(false);
+$('refresh').onclick = () => { peek(); takeShot(false); };
 
 // ---------------------------------------------------------------- other apps
 
@@ -329,6 +331,7 @@ let keyQueue = Promise.resolve();
 const held = new Set();
 
 function send(key, action) {
+  peek();
   keyQueue = keyQueue.then(async () => {
     try {
       await api('key', { key, action }, 'POST');
@@ -621,6 +624,21 @@ function drawTv() {
   $('tv').title = !known ? 'The box has to see your TV turned off and on once. Some TVs never show it.' : since ? `Since ${since}` : '';
 }
 
+let peeking = false;    // the box's own picture is wanted, although the TV is asleep
+
+/** The sleeping TV, in place of the picture: the box stopped the channel because the TV was off. */
+function drawAsleep() {
+  if (!state || !state.asleep) peeking = false;
+  const show = !!state && state.asleep === true && !streaming && !peeking;
+  if (show === !$('asleep').hidden) return;
+  $('asleep').hidden = !show;
+  if (show) stageStatus('The TV was off for a while, so the box stopped the channel. You can still pick one below and watch it here.');
+  else if (!streaming) { stageStatus(''); takeShot(true); }
+}
+
+/** The remote is used, or a picture asked for: show what the box shows. */
+function peek() { peeking = true; drawAsleep(); }
+
 async function poll() {
   try {
     const before = state;
@@ -634,6 +652,7 @@ async function poll() {
     if (player && player.native && state.stream.ready && player.format !== state.stream.video + state.stream.audio) connect();
     setLinks();
     drawTv();
+    drawAsleep();
     const c = state.channel;
     $('playing-name').textContent = c ? c.name + (state.paused ? ' · paused' : state.buffering ? ' · loading' : '') : '';
     const changed = !before || (before.channel && before.channel.key) !== (c && c.key) || before.title !== state.title;

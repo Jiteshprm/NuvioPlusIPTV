@@ -146,6 +146,7 @@ class WebLiveTv @Inject constructor(
             .put("title", s.catchupTitle)
             .put("paused", s.userPaused).put("buffering", s.isBuffering).put("error", s.error)
             .put("stream", stream(channel != null, s.userPaused))
+            .put("asleep", playback.asleep)
             .put("tv", TvPower.state.value.let { JSONObject().put("on", it.on).put("name", it.tv?.label).put("since", it.sinceMs) })
     }
 

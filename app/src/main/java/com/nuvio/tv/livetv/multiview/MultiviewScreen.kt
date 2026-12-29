@@ -249,6 +249,15 @@ fun MultiviewScreen(
         }
     }
 
+    // Stopped by the sleep timer, or because the TV is off: every pane is.
+    DisposableEffect(Unit) {
+        viewModel.playback.multiviewOpen = true
+        onDispose { viewModel.playback.multiviewOpen = false }
+    }
+    val sleepFired by viewModel.playback.sleepFired.collectAsStateWithLifecycle()
+    val sleepFiredAtStart = remember { viewModel.playback.sleepFired.value }
+    LaunchedEffect(sleepFired) { if (sleepFired != sleepFiredAtStart) leaveChangedProfile() }
+
     fun playGame(eventId: String, channelKey: String? = null): Boolean {
         val match = sports?.resolve(eventId, channelKey) ?: return false
         initialChannels.cancel(editedPane)

@@ -144,6 +144,8 @@ class LiveTvPreferences @Inject internal constructor(
         val fullscreenOnSelect = booleanPreferencesKey("fullscreen_on_select")
         val bannerSeconds = intPreferencesKey("banner_seconds")
         val overlaySeconds = intPreferencesKey("overlay_seconds")
+        val stopWhenTvOff = booleanPreferencesKey("stop_when_tv_off")
+        val tvOffMinutes = intPreferencesKey("tv_off_minutes")
         val playlistRefresh = intPreferencesKey("playlist_refresh_hours")
         val epgRefresh = intPreferencesKey("epg_refresh_hours")
         val epgPast = intPreferencesKey("epg_past_hours")
@@ -856,6 +858,8 @@ class LiveTvPreferences @Inject internal constructor(
             openFullscreenOnSelect = p[Keys.fullscreenOnSelect] ?: d.openFullscreenOnSelect,
             infoBannerSeconds = p[Keys.bannerSeconds] ?: d.infoBannerSeconds,
             overlaySeconds = p[Keys.overlaySeconds]?.coerceAtLeast(0) ?: d.overlaySeconds,
+            stopWhenTvOff = p[Keys.stopWhenTvOff] ?: d.stopWhenTvOff,
+            tvOffMinutes = p[Keys.tvOffMinutes]?.takeIf { it in 1..720 } ?: d.tvOffMinutes,
             playlistRefreshHours = p[Keys.playlistRefresh] ?: d.playlistRefreshHours,
             epgRefreshHours = p[Keys.epgRefresh] ?: d.epgRefreshHours,
             epgPastHours = p[Keys.epgPast] ?: d.epgPastHours,
@@ -1339,6 +1343,8 @@ class LiveTvPreferences @Inject internal constructor(
         p[Keys.fullscreenOnSelect] = s.openFullscreenOnSelect
         p[Keys.bannerSeconds] = s.infoBannerSeconds
         p[Keys.overlaySeconds] = s.overlaySeconds
+        p[Keys.stopWhenTvOff] = s.stopWhenTvOff
+        p[Keys.tvOffMinutes] = s.tvOffMinutes
         p[Keys.playlistRefresh] = s.playlistRefreshHours
         p[Keys.epgRefresh] = s.epgRefreshHours
         p[Keys.epgPast] = s.epgPastHours
@@ -3056,7 +3062,8 @@ class LiveTvPreferences @Inject internal constructor(
         private val SYNC_EXCLUDED_BASE = setOf(
             "last_channel", "previous_channel", "last_group", "recent", "on_demand_imports", "channel_quality", "developer_tools", "recording_storage", "detect_recording_commercials", "recording_optimization",
             "audio_passthrough", "buffer_size", "adaptive_live_buffer", "match_frame_rate", "frame_rate_mode", "aspect_mode", "remote_buttons_v1",
-            "web_view", "web_view_host", "web_view_port", "web_view_https_port", "web_view_security"
+            "web_view", "web_view_host", "web_view_port", "web_view_https_port", "web_view_security",
+            "stop_when_tv_off", "tv_off_minutes"
         )
         private val PROFILE_SUFFIX = Regex("""_p\d+$""")
         /** A playlist id (they are random UUIDs). */
