@@ -14,6 +14,7 @@ import java.io.BufferedOutputStream
  *  - Every piece starts with the stream's program tables (PAT / PMT), so each one plays on
  *    its own.
  *  - Lengths come from the stream's own clock (PCR) when it has one, else the wall clock.
+ *  - Where that clock starts over or jumps, a new piece begins with a break marked, so the player gets past it.
  *  - [keepSec]: older pieces are dropped past this much (null: keep everything, recordings).
  *
  * Feed it bytes with [write] (any sizes); call [finish] at the end.
@@ -26,11 +27,10 @@ class TsSegmenter(
     private val sharedLive: Boolean = false,
     /** What the pieces' names start with. */
     private val namePrefix: String = "seg",
-    /**
-     * Pieces are measured by the stream's own clock only, for a show that comes in much faster than it plays:
-     * across the clock starting over, and with a break wherever it jumps.
-     */
+    /** Pieces are measured by the stream's own clock only, for a show that comes in much faster than it plays. */
     private val mediaClock: Boolean = false,
+    /** The stream's clock jumped, or left some video out: in words, with where. */
+    private val onJump: (String) -> Unit = {},
     /** A piece was saved (its length in seconds); the playlist is already updated. */
     private val onSegment: (Double) -> Unit = {}
 ) {
@@ -46,6 +46,11 @@ class TsSegmenter(
         private set
     @Volatile var totalSec: Double = 0.0
         private set
+
+    /** Seconds of video the stream left out. */
+    val missingSec: Double get() = clock.missingSec
+    /** How far into the show it has got: what's saved, and what was missing in between. */
+    val coveredSec: Double get() = totalSec + clock.cutOutSec
 
     // Packet assembly (input arrives in any sizes; TS packets are 188 bytes).
     private val pkt = ByteArray(PACKET)
@@ -64,6 +69,7 @@ class TsSegmenter(
     private var outFile: File? = null
     private var pieceStartPcr = -1L
     private var lastPcr = -1L
+    private val clock = StreamClock { onJump("at ${lengthLabel(totalSec + currentLengthSec())}: $it") }
     private var pieceStartWall = 0L
     private var pieceBytes = 0L
     private var pieceDiscontinuity = false
@@ -99,6 +105,7 @@ class TsSegmenter(
         synced = false
         pktFill = 0
         lastPcr = -1L
+        clock.reconnected()
         nextIsDiscontinuity = pieces.isNotEmpty()
     }
     private var nextIsDiscontinuity = false
@@ -143,9 +150,9 @@ class TsSegmenter(
         // identify a track there; don't count that discarded lead-in in the shared archive.
         if (pcr >= 0 && (!sharedLive || (pat != null && pmts.isNotEmpty())) && (pcrPid < 0 || pid == pcrPid)) {
             if (pcrPid < 0) pcrPid = pid
-            if (mediaClock && out != null && lastPcr >= 0 && clockStep(lastPcr, pcr) > CLOCK_JUMP) {
+            if (clock.step(pcr) && out != null && lastPcr >= 0) {
                 closePiece()
-                nextIsDiscontinuity = true
+                nextIsDiscontinuity = pieces.isNotEmpty()
             }
             // Tables can open the first piece before its clock arrives. Start measuring it
             // from that first PCR too, rather than timing a buffered download by wall clock.
@@ -173,7 +180,7 @@ class TsSegmenter(
     }
 
     private fun currentLengthSec(): Double {
-        if (mediaClock) return if (pieceStartPcr >= 0) clockStep(pieceStartPcr, lastPcr) / 90_000.0 else 0.0
+        if (mediaClock) return if (pieceStartPcr >= 0) StreamClock.signedStep(pieceStartPcr, lastPcr).coerceAtLeast(0L) / 90_000.0 else 0.0
         if (pieceStartPcr >= 0 && lastPcr >= pieceStartPcr) {
             val d = (lastPcr - pieceStartPcr) / 90_000.0
             if (d < 120) return d
@@ -293,7 +300,9 @@ class TsSegmenter(
     internal companion object {
         private const val PACKET = 188
         private const val SYNC: Byte = 0x47
-        private const val CLOCK_JUMP = 10 * 90_000L
+
+        /** "1:18:40" */
+        fun lengthLabel(sec: Double): String = sec.toLong().let { String.format(java.util.Locale.US, "%d:%02d:%02d", it / 3600, it / 60 % 60, it % 60) }
 
         /** The stream clock (PCR, 90 kHz) at [at] in [b]. */
         fun clockAt(b: ByteArray, at: Int): Long =

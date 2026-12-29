@@ -9,6 +9,7 @@ too. Typing in the box uses the box instead and leaves this file alone.
 -->
 
 ## Live TV
+- Fixed: a recording made while the provider's feed started over (often in an advert break) stopped playing properly there. Each restart is marked now, in live and catch-up recordings and in the pause buffer. Play across one, skip to just before and after it, and check the length.
 - Fixed: on the WebView page, each playlist has its groups together under its name, in the same order as on the TV; a playlist could stop part way and carry on after another one. Channels with catch-up have the same clock icon as on the TV.
 - New: the WebView page has Live TV and Recordings tabs. Recordings shows the same titles, episodes, times and progress as on the TV: play or resume on the TV (also with a channel or another recording on, and with the app on another page), stop, rename, delete, keep, mark as watched; change or cancel a scheduled one, or all of a repeating one; the options of a series; New recording. Check each on the TV as well. Playing a recording in the browser itself isn't there: play it on the TV and use Stream.
 - New: on the WebView page the remote can be put away with Hide, and brought back with Remote at the edge. The picture and everything beside it get its room, the keyboard still works as the remote, and the browser remembers it.

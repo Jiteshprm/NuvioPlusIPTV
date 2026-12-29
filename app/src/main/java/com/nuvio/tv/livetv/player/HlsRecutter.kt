@@ -10,12 +10,14 @@ import java.io.File
  *
  * The pieces are read back to back, so a packet split between two of them comes out whole.
  */
-internal class HlsRecutter private constructor(dir: File) {
-    private val segmenter = TsSegmenter(dir, namePrefix = "cut", mediaClock = true)
+internal class HlsRecutter private constructor(dir: File, onJump: (String) -> Unit) {
+    private val segmenter = TsSegmenter(dir, namePrefix = "cut", mediaClock = true, onJump = onJump)
     private var missed = 0
 
     /** Seconds in the pieces made so far. */
     val totalSec: Double get() = segmenter.totalSec
+    /** Seconds of video the provider left out. */
+    val missingSec: Double get() = segmenter.missingSec
 
     /**
      * Adds a piece [track] has just saved, and removes it. After a break (the provider's own mark, a lost
@@ -51,7 +53,7 @@ internal class HlsRecutter private constructor(dir: File) {
          * they are or can't be cut: not plain TS, scrambled, no tables or no clock to measure by. Shows with
          * the provider's own ad marks keep their pieces, since the marks go by them.
          */
-        fun forShow(media: HlsPieces.Media, piece: HlsPieces.Track.Saved, dir: File): HlsRecutter? {
+        fun forShow(media: HlsPieces.Media, piece: HlsPieces.Track.Saved, dir: File, onJump: (String) -> Unit = {}): HlsRecutter? {
             if (media.mapUri != null || media.encrypted || media.pieces.any { it.commercial }) return null
             val file = File(dir, piece.name)
             val head = file.inputStream().use { input ->
@@ -62,7 +64,7 @@ internal class HlsRecutter private constructor(dir: File) {
             }
             val tidy = head.isNotEmpty() && head[0] == 0x47.toByte() && file.length() % PACKET == 0L
             if (tidy && piece.dur <= LONG_SEC) return null
-            return if (measurable(head)) HlsRecutter(dir) else null
+            return if (measurable(head)) HlsRecutter(dir, onJump) else null
         }
 
         /** Plain TS with a program table and a clock that runs. */

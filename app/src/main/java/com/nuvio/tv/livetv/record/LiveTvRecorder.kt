@@ -970,7 +970,7 @@ class LiveTvRecorder @Inject constructor(
                             // (a new link starting there); one that never started gets a few tries.
                             if (++tries > (if (segmenter.totalSec > 0) 10 else 3)) break
                             if (segmenter.totalSec > 0) {
-                                url = resumeFrom?.invoke((segmenter.totalSec * 1000).toLong()) ?: break
+                                url = resumeFrom?.invoke((segmenter.coveredSec * 1000).toLong()) ?: break
                             }
                             segmenter.reconnected(); delay(3_000L * tries.coerceAtMost(5))
                         } else {
@@ -979,7 +979,7 @@ class LiveTvRecorder @Inject constructor(
                         }
                     }
                     first = false
-                    val hadSec = segmenter.totalSec
+                    val hadSec = segmenter.coveredSec
                     try {
                         if (refreshLink) resolveStream?.invoke()?.let { stream ->
                             if (stream.mimeType == StalkerMimeProbe.DASH || stream.mimeType == StalkerMimeProbe.HLS || looksHls(stream.url))
@@ -1046,7 +1046,8 @@ class LiveTvRecorder @Inject constructor(
                             // on the account, often the next catch-up download), and that looks
                             // the same. Short: carry on from where it got to, unless a carry-on
                             // link brought nothing new (the provider has no more of it).
-                            val got = segmenter.totalSec
+                            // (Video the provider's copy lacks can't come in: it counts as had.)
+                            val got = segmenter.coveredSec
                             val short = expectedSec != null && got < expectedSec - SHORT_SLACK_SEC
                             val nothingNew = tries > 0 && got - hadSec < 60.0
                             if (!short || nothingNew || rec.id in stopRequested) break
@@ -1244,6 +1245,7 @@ class LiveTvRecorder @Inject constructor(
         val audioUrl = choice?.audioUrl
         val video = com.nuvio.tv.livetv.player.HlsPieces.Track(videoUrl, dir, if (audioUrl != null) "v" else "", headers, connect)
         video.recordCommercialCues = true
+        video.clock = com.nuvio.tv.livetv.player.StreamClock()
         val audio = audioUrl?.let { com.nuvio.tv.livetv.player.HlsPieces.Track(it, dir, "a", headers, connect) }
         fun nothingYet() = canGiveUp && video.saved.isEmpty() && System.currentTimeMillis() - began > HLS_GIVE_UP_MS
         // A stop (or an HLS replay that's sent nothing) cuts a piece part way instead of waiting
@@ -1324,6 +1326,8 @@ class LiveTvRecorder @Inject constructor(
                 if (audio == null) {
                     if (video.saved.size == 1) recut = com.nuvio.tv.livetv.player.HlsRecutter.forShow(vm, video.saved.first(), dir)?.also {
                         com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Recording \"${rec.title}\": the provider's pieces are ${video.saved.first().dur.toInt()} s long; cutting them into short ones")
+                        // Followed as it's cut instead.
+                        video.clock = null
                     }
                     recut?.add(video, dir)
                 }

@@ -254,6 +254,9 @@ internal object HlsPieces {
         // Only the recording's picture track keeps ad cues. Pause buffers retain their usual manifest.
         var recordCommercialCues = false
 
+        /** Recordings: follows the pieces' own clock, and marks the breaks the provider's list left out. */
+        var clock: StreamClock? = null
+
         data class Saved(val dur: Double, val name: String, val disc: Boolean, val commercial: Boolean = false) {
             internal val playlistEntry = (if (commercial) COMMERCIAL_TAG + "\n" else "") +
                 LivePlaylistWriter.entry(dur, name, disc)
@@ -361,7 +364,9 @@ internal object HlsPieces {
                 }
                 if (got == null) { missed++; continue }
                 val dur = p.dur * got
-                savedPieces += Saved(dur, name, saved.isNotEmpty() && (gap || (p.disc && i > from)), recordCommercialCues && p.commercial)
+                val marked = gap || (p.disc && i > from)
+                val moved = clock?.let { c -> if (marked) c.reconnected(); c.follow(File(dir, name)) } == true
+                savedPieces += Saved(dur, name, saved.isNotEmpty() && (marked || moved), recordCommercialCues && p.commercial)
                 retainedSec += dur
                 gap = false
                 named++
