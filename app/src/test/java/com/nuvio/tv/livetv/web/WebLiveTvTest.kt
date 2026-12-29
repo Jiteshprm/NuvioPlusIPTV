@@ -36,6 +36,7 @@ class WebLiveTvTest {
     private val t = System.currentTimeMillis()
     private fun channel(n: Int, group: String = "News") = LiveChannel("c$n", "s", "S", "Channel $n", null, null, if (n == 1) "http://logo/$n.png" else null, group, group, n, "http://x/$n")
     private val channels = (1..30).map { channel(it) } + channel(31, "Adults")
+    private val shown = MutableStateFlow(channels)
     private val user = MutableStateFlow(LiveUserState(favorites = listOf("c3", "c1"), favoriteSeparators = listOf(FavoriteSeparator("x", "SPORTS", "sports", before = "c1"), FavoriteSeparator("y", "THE END"))))
     private val settings = MutableStateFlow(LiveTvSettings(parentalPin = "1234", lockAdultContent = true, channelSort = ChannelSort.PLAYLIST))
     private val playing = MutableStateFlow(LivePlaybackState())
@@ -44,7 +45,7 @@ class WebLiveTvTest {
         every { playlists } returns MutableStateFlow(listOf(PlaylistSource("s", "S", "http://x"))) }
     private val repository = mockk<LiveTvRepository>(relaxed = true) { every { programs } returns MutableStateFlow(mapOf("c1" to shows)); every { guideKeyFor(any()) } answers { firstArg() }
         coEvery { listingsBetween(any(), any(), any()) } returns shows }
-    private val store = mockk<LiveTvChannelStore>(relaxed = true) { every { displayChannels } returns MutableStateFlow(channels); every { displayedChannel(any()) } answers { channels.firstOrNull { it.key == firstArg<String>() } } }
+    private val store = mockk<LiveTvChannelStore>(relaxed = true) { every { displayChannels } returns shown; every { displayedChannel(any()) } answers { channels.firstOrNull { it.key == firstArg<String>() } } }
     private val context = mockk<android.content.Context>(relaxed = true) { every { getString(any()) } returns "Title" }
     private val playback = mockk<LiveTvPlaybackController>(relaxed = true) { every { state } returns playing }
     private val recorder = mockk<LiveTvRecorder>(relaxed = true) { every { recordings } returns MutableStateFlow(listOf(mockk<LiveTvRecording>(relaxed = true) { every { isRecording } returns true; every { channelKey } returns "c3" })) }
@@ -61,6 +62,24 @@ class WebLiveTvTest {
         assertTrue(groups.single { it.getString("title") == "Adults" }.getBoolean("locked"))
         assertEquals(2, groups.single { it.getString("id") == ChannelGroup.FAVORITES }.getInt("count"))
         assertFalse(groups.any { it.getString("id") == ChannelGroup.SEARCH })
+    }
+
+    @Test fun `each playlist's groups are together, whatever the saved order`() = runBlocking {
+        fun on(source: String, n: Int, group: String) = channel(n, "$source::$group").copy(sourceId = source, group = group)
+        shown.value = listOf(on("a", 1, "A1"), on("a", 2, "A2"), on("a", 3, "A3"), on("m", 4, "M1"), on("m", 5, "M2"))
+        every { prefs.playlists } returns MutableStateFlow(listOf(PlaylistSource("a", "8k", "http://a"), PlaylistSource("m", "MegaTv", "http://m")))
+        user.value = LiveUserState(groupOrder = listOf("a::A2", "m::M1", "m::M2", "a::A1", "a::A3"))
+        fun JSONObject.playlist() = list("groups").filter { it.has("section") }.map { it.getString("section") to it.getString("title") }
+        assertEquals(listOf("8k" to "A2", "8k" to "A1", "8k" to "A3", "MegaTv" to "M1", "MegaTv" to "M2"), live.groups().playlist())
+        // Without headings the TV lists them in the saved order, and so does the page.
+        settings.value = settings.value.copy(groupPlaylistHeadings = false)
+        val plain = live.groups().list("groups")
+        assertFalse(plain.any { it.has("section") }); assertEquals(listOf("A2", "M1", "M2", "A1", "A3"), plain.takeLast(5).map { it.getString("title") })
+    }
+
+    @Test fun `channels say whether they have catch-up`() = runBlocking {
+        shown.value = listOf(channel(1).copy(catchup = CatchupInfo("xc", null, 2)), channel(2))
+        assertEquals(listOf(true, false), live.channels("News", "", 0, 5).list("channels").map { it.getBoolean("catchup") })
     }
 
     @Test fun `channels come a part at a time, with their show`() = runBlocking {

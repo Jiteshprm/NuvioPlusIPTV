@@ -112,7 +112,11 @@ button.held { background: var(--focus) !important; color: #111 !important; }
 .channel .mid { flex: 1; min-width: 0; }
 .channel .name, .channel .now { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .channel .now { font-size: 13px; color: var(--dim); }
-.channel .star { color: var(--star); }
+.channel .title { display: flex; align-items: center; gap: 6px; }
+.channel .name { min-width: 0; }
+.channel .star { color: var(--star); flex: none; }
+.channel .catchup { flex: none; display: flex; color: var(--dim); }
+.channel .catchup svg { width: 15px; height: 15px; }
 .channel .tag { font-size: 11px; font-weight: 700; color: var(--accent); flex: none; }
 .channel .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--rec); flex: none; }
 .bar { height: 3px; border-radius: 2px; background: #45454b; margin-top: 5px; overflow: hidden; }

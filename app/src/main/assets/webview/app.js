@@ -481,12 +481,24 @@ function progress(p) {
   return bar;
 }
 
+/** The TV's sign for a channel whose past shows can be watched. */
+function catchupIcon() {
+  const e = el('span', 'catchup');
+  e.title = 'Catch-up';
+  e.setAttribute('role', 'img');
+  e.setAttribute('aria-label', 'Catch-up');
+  e.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8.5 8.5 0 1 0 2.6-6.1L4 8.4M4 4v4.4h4.4M12.5 8v4.6l3.2 1.9"/></svg>';
+  return e;
+}
+
 function fillChannel(row, c) {
   row.replaceChildren();
   row.append(el('span', 'num', c.number), logo(c));
   const mid = el('div', 'mid');
-  const name = el('div', 'name', c.name);
-  if (c.favorite) name.append(el('span', 'star', '  ★'));
+  const name = el('div', 'title');
+  name.append(el('span', 'name', c.name));
+  if (c.catchup) name.append(catchupIcon());
+  if (c.favorite) name.append(el('span', 'star', '★'));
   mid.append(name, el('div', 'now', c.now ? `${c.now.title} · ${clock(c.now.start)} – ${clock(c.now.stop)}` : 'No information'));
   if (c.now) mid.append(progress(c.now));
   row.append(mid);

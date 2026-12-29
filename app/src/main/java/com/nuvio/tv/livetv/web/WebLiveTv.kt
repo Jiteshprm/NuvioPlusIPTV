@@ -18,6 +18,7 @@ import com.nuvio.tv.livetv.model.FavoriteSeparators
 import com.nuvio.tv.livetv.model.LiveChannel
 import com.nuvio.tv.livetv.model.LiveTvSettings
 import com.nuvio.tv.livetv.model.LiveUserState
+import com.nuvio.tv.livetv.mui.muiGroupEntries
 import com.nuvio.tv.livetv.parental.ParentalControls
 import com.nuvio.tv.livetv.player.LiveTvPlaybackController
 import com.nuvio.tv.livetv.player.LiveTvPlayerHooks
@@ -77,13 +78,16 @@ class WebLiveTv @Inject constructor(
     }
 
     suspend fun groups(): JSONObject {
-        val (ui, _, _) = list(null)
+        val (ui, _, settings) = list(null)
         val names = prefs.playlists.first().associate { it.id to it.name }
-        val headed = ui.groups.mapNotNull { it.section }.distinct().size > 1
+        // Under a heading per playlist, all of its groups together, as on the TV: the saved order can have them mixed.
+        var section: String? = null
         return JSONObject().put("selected", ui.selectedGroupId).put("groups", JSONArray().apply {
-            ui.groups.filter { it.id != ChannelGroup.SEARCH }.forEach { g ->
-                put(JSONObject().put("id", g.id).put("title", g.title).put("count", g.count).put("locked", isLocked(g))
-                    .put("section", g.section?.takeIf { headed }?.let { names[it] }))
+            muiGroupEntries(ui.groups, settings.groupPlaylistHeadings, emptySet(), names).forEach { row ->
+                if (row.heading != null) section = row.headingName
+                row.group?.let { g ->
+                    put(JSONObject().put("id", g.id).put("title", g.title).put("count", g.count).put("locked", isLocked(g)).put("section", section))
+                }
             }
         })
     }
@@ -108,7 +112,7 @@ class WebLiveTv @Inject constructor(
             .put("end", json(separators[FavoriteSeparators.END]))
             .put("channels", JSONArray().apply {
                 shows.forEach { e ->
-                    put(json(e.channel).put("favorite", e.channel.key in favorites)
+                    put(json(e.channel).put("favorite", e.channel.key in favorites).put("catchup", e.channel.catchup != null)
                         .put("recording", ChannelPlacement.baseKeyOf(e.channel.key) in recording)
                         .put("now", e.now?.takeIf { !LiveTvRepository.isPlaceholderTitle(it.title) }?.let { json(it) })
                         .put("separators", json(separators[e.channel.key])))
