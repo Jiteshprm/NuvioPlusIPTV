@@ -928,6 +928,9 @@ class LiveTvRecorder @Inject constructor(
         fun looksHls(link: String) = link.lowercase().substringBefore('?').endsWith(".m3u8") || link.contains("m3u8", ignoreCase = true) ||
             com.nuvio.tv.livetv.model.PlaylistSource.asksForHls(link)
         var isHls = false
+        val log = RecordingLog(dir)
+        log.add("\"${start.title}\" on ${start.channelName}, " + (if (finite) "from catch-up" else "as it airs") +
+            (expectedSec?.let { ", ${(it / 60).toInt()} min expected" } ?: "") + " · app ${com.nuvio.tv.BuildConfig.VERSION_NAME}")
         // Catch-up saved as HLS: the plain (TS) form to switch to if the HLS one sends nothing,
         // as the player does when watching (some providers' HLS replays never deliver).
         try {
@@ -936,14 +939,17 @@ class LiveTvRecorder @Inject constructor(
             }
             if (streamMimeType == StalkerMimeProbe.DASH) throw java.io.IOException(StalkerMimeProbe.DASH_RECORDING_UNAVAILABLE)
             isHls = streamMimeType == StalkerMimeProbe.HLS || looksHls(url)
+            log.add((if (resolveStream != null) "Portal link" else if (live != null) "The connection that's playing, " + RecordingLog.link(url) else "Asking for: " + RecordingLog.link(url)) +
+                (if (isHls) " as HLS" else "") + (if (links.isNotEmpty()) "; ${links.size} other kinds to try" else ""))
             val tsLink = if (finite && isHls) links.firstOrNull { !looksHls(it) } else null
             if (isHls) {
                 val hlsOutcome = try {
-                    recordHls(rec, url, headers, dir, finite, tsLink != null, { dropped(it) }, resolveStream, policy) { d, size, missing -> rec = progress(rec, d, size, missing) }
+                    recordHls(rec, url, headers, dir, log, finite, tsLink != null, { dropped(it) }, resolveStream, policy) { d, size, missing -> rec = progress(rec, d, size, missing) }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     if (tsLink == null) throw e
+                    log.add("HLS didn't work: ${RecordingLog.clean(e.message ?: e.javaClass.simpleName)}")
                     HLS_SENT_NOTHING to null
                 }
                 problem = hlsOutcome.first
@@ -952,13 +958,14 @@ class LiveTvRecorder @Inject constructor(
                     com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Recording \"${rec.title}\": the HLS replay sent nothing in ${HLS_GIVE_UP_MS / 1000} s; saving the TS one instead")
                     links.remove(tsLink)
                     url = tsLink
+                    log.add("HLS sent nothing; asking for: ${RecordingLog.link(url)}")
                     isHls = false
                     problem = null
                     problemCode = null
                 }
             }
             if (!isHls) {
-                val segmenter = TsSegmenter(dir) { _ -> }
+                val segmenter = TsSegmenter(dir, onJump = log::add) { _ -> }
                 var first = true
                 var tries = 0
                 var opened = live
@@ -978,6 +985,7 @@ class LiveTvRecorder @Inject constructor(
                             segmenter.reconnected(); delay(3_000)
                         }
                     }
+                    if (!first) log.add("Connecting again, at ${TsSegmenter.lengthLabel(segmenter.totalSec)}" + if (finite) ": ${RecordingLog.link(url)}" else "")
                     first = false
                     val hadSec = segmenter.coveredSec
                     try {
@@ -992,6 +1000,7 @@ class LiveTvRecorder @Inject constructor(
                         opened = null
                         val c = if (lent == null) com.nuvio.tv.livetv.player.LiveHttp.open(url, headers, 30_000, policy) else null
                         if (c != null && c.responseCode !in 200..299) {
+                            log.add("The provider refused it (HTTP ${c.responseCode})")
                             problem = dropped(context.getString(R.string.iptv_rec_problem_http, c.responseCode))
                             problemCode = null
                             rec = noteProblem(rec, problem)
@@ -1038,6 +1047,7 @@ class LiveTvRecorder @Inject constructor(
                             // Finished with it: whoever is watching carries on with the connection.
                             lent?.handBack()
                         }
+                        log.add("The connection ended, at ${TsSegmenter.lengthLabel(segmenter.totalSec)}")
                         problem = null
                         problemCode = null
                         if (finite) {
@@ -1081,6 +1091,7 @@ class LiveTvRecorder @Inject constructor(
                         // Stalker drop is re-resolved, so it carries no code (it may come back).
                         problemCode = if (resolveStream != null) null else RecordingProblemCode.OFFLINE
                         rec = noteProblem(rec, problem, problemCode)
+                        log.add("The connection dropped, at ${TsSegmenter.lengthLabel(segmenter.totalSec)}: ${RecordingLog.clean(e.message ?: e.javaClass.simpleName)}")
                         Log.w(TAG, "Recording ${rec.id}: ${if (resolveStream != null) "Stalker connection failed" else e.message}")
                     }
                 }
@@ -1141,6 +1152,8 @@ class LiveTvRecorder @Inject constructor(
                 // Its final state is written whenever its folder is still there, even if the list
                 // lost it while it recorded: skipping that left info.json saying "recording", and the
                 // next start treated it as cut off by a crash. A recording deleted by hand stays gone.
+                log.end("Finished: ${done.status}, ${TsSegmenter.lengthLabel(done.durationSec)}, ${done.sizeBytes / 1_000_000} MB" +
+                    (if (done.missingSec >= 1) ", ${done.missingSec.toInt()} s missing" else "") + (if (byHand) ", stopped by hand" else "") + (done.problem?.let { " (${RecordingLog.clean(it)})" } ?: ""))
                 val listed = _recordings.value.any { it.id == done.id }
                 val keep = done.id !in deletedIds && File(done.dir).isDirectory
                 if (keep) {
@@ -1223,6 +1236,7 @@ class LiveTvRecorder @Inject constructor(
         url: String,
         headers: Map<String, String>,
         dir: File,
+        log: RecordingLog,
         finite: Boolean,
         /** There's another (TS) link to switch to: give up on HLS if it sends nothing in a while. */
         canGiveUp: Boolean,
@@ -1245,7 +1259,7 @@ class LiveTvRecorder @Inject constructor(
         val audioUrl = choice?.audioUrl
         val video = com.nuvio.tv.livetv.player.HlsPieces.Track(videoUrl, dir, if (audioUrl != null) "v" else "", headers, connect)
         video.recordCommercialCues = true
-        val clock = com.nuvio.tv.livetv.player.StreamClock()
+        val clock = com.nuvio.tv.livetv.player.StreamClock { log.add("at ${TsSegmenter.lengthLabel(video.totalSec)}: $it") }
         video.clock = clock
         val audio = audioUrl?.let { com.nuvio.tv.livetv.player.HlsPieces.Track(it, dir, "a", headers, connect) }
         fun nothingYet() = canGiveUp && video.saved.isEmpty() && System.currentTimeMillis() - began > HLS_GIVE_UP_MS
@@ -1261,6 +1275,8 @@ class LiveTvRecorder @Inject constructor(
         var vm = if (choice == null) hls.parseMedia(firstText, recordCommercialCues = true) else video.fetch()
         var am = audio?.fetch()
         if (vm.encrypted || am?.encrypted == true) return context.getString(R.string.iptv_rec_problem_encrypted) to null
+        log.add("HLS list: ${vm.pieces.size} pieces, ${TsSegmenter.lengthLabel(vm.pieces.sumOf { it.dur })}" + (if (vm.ended) ", complete" else "") + (if (audio != null) ", sound sent separately" else ""))
+        var missedPieces = 0
         var masterWritten = false
         var masterHasAudio = false
         // A catch-up show in long or untidy pieces is cut into short ones as it comes in; that writes its own playlist.
@@ -1326,8 +1342,9 @@ class LiveTvRecorder @Inject constructor(
             var shownAt = System.currentTimeMillis()
             val shown: (() -> Unit)? = if (!finite) null else ({
                 if (audio == null) {
-                    if (video.saved.size == 1) recut = com.nuvio.tv.livetv.player.HlsRecutter.forShow(vm, video.saved.first(), dir)?.also {
+                    if (video.saved.size == 1) recut = com.nuvio.tv.livetv.player.HlsRecutter.forShow(vm, video.saved.first(), dir, log::add)?.also {
                         com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Recording \"${rec.title}\": the provider's pieces are ${video.saved.first().dur.toInt()} s long; cutting them into short ones")
+                        log.add("Its pieces are ${video.saved.first().dur.toInt()} s long: cutting them into short ones")
                         // Followed as it's cut instead.
                         video.clock = null
                     }
@@ -1344,6 +1361,7 @@ class LiveTvRecorder @Inject constructor(
             if (audio != null && am != null) audio.saveNew(am!!, tries, shown) { a -> if (finite) 0 else hls.matchingStart(a.pieces, video) }
             writePlaylists(ended = false)
             onProgress(recut?.totalSec ?: video.totalSec, sizeSoFar(), missing())
+            if (video.missed > missedPieces) { log.add("${video.missed - missedPieces} pieces didn't come, by ${TsSegmenter.lengthLabel(video.totalSec)}"); missedPieces = video.missed }
             if (video.totalSec > lastProgressSec) { lastProgressSec = video.totalSec; lastProgressAt = System.currentTimeMillis() }
             else if (resolveStream != null && !finite && System.currentTimeMillis() - lastProgressAt > 20_000L) refreshPortalPlaylist()
             // A finished playlist (a catch-up show): everything's saved.
@@ -1355,6 +1373,7 @@ class LiveTvRecorder @Inject constructor(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                log.add("The list didn't come, at ${TsSegmenter.lengthLabel(video.totalSec)}: ${RecordingLog.clean(e.message ?: e.javaClass.simpleName)}")
                 problem = dropped(if (resolveStream != null) context.getString(R.string.iptv_rec_problem_stalker_dropped) else context.getString(R.string.iptv_rec_problem_connection_dropped, e.message ?: e.javaClass.simpleName)) + context.getString(R.string.iptv_rec_problem_reconnected)
                 // As in the TS loop: a plain drop with no link to refresh from is offline.
                 problemCode = if (resolveStream != null) null else RecordingProblemCode.OFFLINE

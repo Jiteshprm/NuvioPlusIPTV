@@ -9,6 +9,7 @@ too. Typing in the box uses the box instead and leaves this file alone.
 -->
 
 ## Live TV
+- New: each recording has a log.txt in its folder: what kind of link it was made from, connections lost and made again, feed restarts and missing video with where, and how it ended. No logins or addresses. It should come along when a recording is moved to another drive.
 - New: a recording says how much of the show the provider left out, for example "About 9 min missing: the provider didn't send it", in Recordings, in its menu and information, and on the WebView page. A few seconds are not mentioned. It only counts from recordings made with this version on.
 - Fixed: a recording made while the provider's feed started over (often in an advert break) stopped playing properly there. Each restart is marked now, in live and catch-up recordings and in the pause buffer. Play across one, skip to just before and after it, and check the length.
 - Fixed: on the WebView page, each playlist has its groups together under its name, in the same order as on the TV; a playlist could stop part way and carry on after another one. Channels with catch-up have the same clock icon as on the TV.

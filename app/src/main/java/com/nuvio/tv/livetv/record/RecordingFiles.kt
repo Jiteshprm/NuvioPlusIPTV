@@ -607,7 +607,7 @@ internal class RecordingFiles(
         // The part kept here.
         val tmp = File(root, ".moving-" + src.name)
         tmp.deleteRecursively(); tmp.mkdirs()
-        src.listFiles()?.filter { it.isFile && (it.name == "info.json" || it.name.endsWith(".m3u8")) }?.forEach { it.copyTo(File(tmp, it.name), overwrite = true) }
+        src.listFiles()?.filter { it.isFile && (it.name == "info.json" || it.name == RecordingLog.NAME || it.name.endsWith(".m3u8")) }?.forEach { it.copyTo(File(tmp, it.name), overwrite = true) }
         if (idx != null && newFiles != null) {
             JoinIndex.write(tmp, idx.mode, idx.base, newFiles, idx.pieces.values)
             File(tmp, JoinIndex.DONE_NAME).writeText("")
@@ -676,7 +676,7 @@ internal class RecordingFiles(
                     File(tmp, JoinIndex.DONE_NAME).writeText("")
                 }
             }
-            src.listFiles()?.filter { it.isFile && (it.name == "info.json" || it.name.endsWith(".m3u8")) }
+            src.listFiles()?.filter { it.isFile && (it.name == "info.json" || it.name == RecordingLog.NAME || it.name.endsWith(".m3u8")) }
                 ?.sortedBy { if (it.name == "info.json") 1 else 0 }
                 ?.forEach { it.copyTo(File(tmp, it.name), overwrite = true) }
             if (!tmp.renameTo(dst)) throw IllegalStateException("couldn't finish copying")
@@ -825,7 +825,7 @@ internal class RecordingFiles(
 
         fun isMeta(f: File): Boolean =
             f.name == "info.json" || f.name == NetworkMarker.NAME || f.name == JoinIndex.NAME || f.name == JoinIndex.DONE_NAME ||
-                f.name == RecordingHevcQueue.PENDING || f.name == "hevc-transaction.json" || f.name.endsWith(".hevc-tmp") ||
+                f.name == RecordingLog.NAME || f.name == RecordingHevcQueue.PENDING || f.name == "hevc-transaction.json" || f.name.endsWith(".hevc-tmp") ||
                 f.name.endsWith(".m3u8") || f.name.endsWith(".tmp") || f.name.endsWith(".part")
 
         /** Join index, then playlists, then info.json (it says the rest is complete). */

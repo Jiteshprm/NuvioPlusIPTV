@@ -108,6 +108,8 @@ class RecordingStopTimeTest {
         assertEquals(RecordingStatus.DONE, state(rec).status)
         assertNull(state(rec).problem)
         assertEquals(later, saved(rec).stopAtMs)
+        val log = java.io.File(rec.dir, "log.txt").readText()
+        assertTrue(log, log.contains("as it airs") && log.contains("Asking for: link") && log.trimEnd().contains("Finished: ") && !log.contains("://"))
     }
 
     @Test fun `an earlier stop time ends it sooner, and then it can't be changed`() {
