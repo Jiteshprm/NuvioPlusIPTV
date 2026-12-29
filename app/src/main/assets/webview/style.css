@@ -25,6 +25,11 @@ button.main:hover { background: #dcdce0; }
 header { display: flex; align-items: baseline; gap: 12px; padding: 14px 18px 0; max-width: 1680px; margin: 0 auto; }
 header h1 { font-size: 20px; margin: 0; }
 #playing-name { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tv { display: inline-flex; align-items: center; gap: 7px; align-self: center; font-size: 13px; white-space: nowrap; border-radius: 99px; padding: 3px 11px 3px 9px; background: var(--card); color: var(--dim); }
+#tv::before { content: ""; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--dim); }
+#tv.on { color: var(--text); }
+#tv.on::before { background: var(--good); border-color: var(--good); }
+#tv.off::before { background: #55555c; border-color: #55555c; }
 #link { font-size: 13px; color: var(--dim); white-space: nowrap; }
 #link.on { color: var(--good); }
 #link.off { color: var(--rec); }

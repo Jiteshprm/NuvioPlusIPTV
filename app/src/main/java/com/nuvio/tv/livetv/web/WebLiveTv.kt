@@ -22,6 +22,7 @@ import com.nuvio.tv.livetv.mui.muiGroupEntries
 import com.nuvio.tv.livetv.parental.ParentalControls
 import com.nuvio.tv.livetv.player.LiveTvPlaybackController
 import com.nuvio.tv.livetv.player.LiveTvPlayerHooks
+import com.nuvio.tv.livetv.power.TvPower
 import com.nuvio.tv.livetv.record.LiveTvRecorder
 import com.nuvio.tv.livetv.ui.LiveTvFullscreen
 import com.nuvio.tv.livetv.ui.LiveTvUiState
@@ -145,6 +146,7 @@ class WebLiveTv @Inject constructor(
             .put("title", s.catchupTitle)
             .put("paused", s.userPaused).put("buffering", s.isBuffering).put("error", s.error)
             .put("stream", stream(channel != null, s.userPaused))
+            .put("tv", TvPower.state.value.let { JSONObject().put("on", it.on).put("name", it.tv?.label).put("since", it.sinceMs) })
     }
 
     private fun stream(playing: Boolean, paused: Boolean): JSONObject {

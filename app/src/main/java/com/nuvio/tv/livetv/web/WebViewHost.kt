@@ -63,6 +63,8 @@ object WebViewHost {
         if (started) return
         started = true
         val app = context.applicationContext
+        // The page says whether the TV is on.
+        android.os.Handler(android.os.Looper.getMainLooper()).post { com.nuvio.tv.livetv.power.TvPower.start(app) }
         val entry = EntryPointAccessors.fromApplication(app, WebViewEntryPoint::class.java)
         scope.launch {
             entry.preferences().settings.map { Wanted(it.webView, it.webViewHost, it.webViewPort, it.webViewHttpsPort, it.webViewSecurity) }.distinctUntilChanged().collectLatest { w ->

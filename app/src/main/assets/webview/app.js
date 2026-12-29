@@ -606,6 +606,21 @@ async function loadInfo() {
 let skew = 0;
 let misses = 0;
 
+/** Whether the TV itself is on, as the box can tell from the HDMI connection. */
+function drawTv() {
+  const tv = state.tv;
+  $('tv').hidden = !tv;
+  if (!tv) return;
+  const known = tv.on === true || tv.on === false;
+  const day = (ms) => new Date(ms).toDateString();
+  const since = !known || !tv.since ? '' : day(tv.since) === day(state.time) ? clock(tv.since)
+    : `${new Date(tv.since).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}, ${clock(tv.since)}`;
+  $('tv').className = tv.on === true ? 'on' : tv.on === false ? 'off' : '';
+  const text = tv.on === true ? 'TV is on' : tv.on === false ? 'TV is off' : 'TV on or off: not known yet';
+  if ($('tv').textContent !== text) $('tv').textContent = text;
+  $('tv').title = !known ? 'The box has to see your TV turned off and on once. Some TVs never show it.' : since ? `Since ${since}` : '';
+}
+
 async function poll() {
   try {
     const before = state;
@@ -618,13 +633,14 @@ async function poll() {
     // Its own player goes along with another channel, but not with another kind of sound.
     if (player && player.native && state.stream.ready && player.format !== state.stream.video + state.stream.audio) connect();
     setLinks();
+    drawTv();
     const c = state.channel;
     $('playing-name').textContent = c ? c.name + (state.paused ? ' · paused' : state.buffering ? ' · loading' : '') : '';
     const changed = !before || (before.channel && before.channel.key) !== (c && c.key) || before.title !== state.title;
     if (changed) { markPlaying(); loadInfo().catch(() => {}); if (before) shotSoon(2500); }
     if (!before) { await loadGroups(); await loadChannels(true); takeShot(true); }
   } catch (e) {
-    if (++misses > 1) { $('link').textContent = 'Not connected'; $('link').className = 'off'; }
+    if (++misses > 1) { $('link').textContent = 'Not connected'; $('link').className = 'off'; $('tv').hidden = true; }
   }
 }
 

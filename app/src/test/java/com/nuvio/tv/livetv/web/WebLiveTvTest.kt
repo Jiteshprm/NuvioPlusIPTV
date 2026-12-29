@@ -64,6 +64,11 @@ class WebLiveTvTest {
         assertFalse(groups.any { it.getString("id") == ChannelGroup.SEARCH })
     }
 
+    @Test fun `the page is told about the TV, and that it isn't known`() = runBlocking {
+        val tv = live.state().getJSONObject("tv")
+        assertFalse(tv.has("on")); assertFalse(tv.has("name"))
+    }
+
     @Test fun `each playlist's groups are together, whatever the saved order`() = runBlocking {
         fun on(source: String, n: Int, group: String) = channel(n, "$source::$group").copy(sourceId = source, group = group)
         shown.value = listOf(on("a", 1, "A1"), on("a", 2, "A2"), on("a", 3, "A3"), on("m", 4, "M1"), on("m", 5, "M2"))
