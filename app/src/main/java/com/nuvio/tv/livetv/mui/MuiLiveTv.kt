@@ -186,7 +186,11 @@ internal fun MuiLiveTvScreen(
         if (k != null && pb.catchupTitle == null && pb.videoHeight > 0) vm.recordQuality(k, pb.videoHeight)
     }
 
-    var full by remember { mutableStateOf(false) }
+    // Opened for full screen, on what plays already (from Sports, Home): its window has its full size from the start.
+    // It used to begin as the 1 dp one of a page without a preview, and be stretched with the video moving to it: some
+    // boxes (Amlogic) then showed a black picture, sound fine. Recordings and replays get their own, see below.
+    var full by remember { mutableStateOf(LiveTvFullscreen.pending &&
+        !com.nuvio.tv.livetv.record.RecordingLaunch.waiting && !com.nuvio.tv.livetv.sports.SportsLaunch.catchupWaiting) }
     // A recording or replay opened straight into full screen gets a video surface of its own, made at
     // full size, and starts only once that's on screen, as in the classic player. Reusing the
     // hidden/mini picture's surface (resized to full screen just as a local recording's decoder opens

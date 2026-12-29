@@ -2104,7 +2104,10 @@ class LiveTvPlaybackController @Inject constructor(
         if (stallJob?.isActive == true) return
         stallJob = scope.launch {
             while (true) {
-                delay(2_000)
+                delay(1_000)
+                checkFirstPicture()
+                delay(1_000)
+                checkFirstPicture()
                 checkStall()
             }
         }
@@ -3009,25 +3012,68 @@ class LiveTvPlaybackController @Inject constructor(
                 // straight away, as before.
                 if (slowStarter() && p.playbackState == Player.STATE_BUFFERING && p.bufferedPosition > bufferedBefore) return@launch
             }
-            Log.w(TAG, "No picture after moving the video; restarting the stream")
-            restartOnNewScreen(p)
+            Log.w(TAG, "No picture after moving the video")
+            pictureStuck(p, "no picture after moving", sure = true)
         }
     }
 
-    /** Starts the stream again on the screen it's now on (what channel up/down did by hand). */
-    private fun restartOnNewScreen(p: ExoPlayer) {
+    private val stuckPicture = StuckPicture()
+    private val firstPicture = FirstPictureWatch()
+    private var cleanJob: Job? = null
+
+    /**
+     * The picture is stuck: starts it clean, once. When that doesn't help either, another copy of the channel is tried,
+     * as for one that keeps freezing; the same stream isn't started over and over, which can only make a video chip worse.
+     */
+    private fun pictureStuck(p: ExoPlayer, why: String, sure: Boolean) {
         motionJob?.cancel()
         if (fastLive != null) { bufferFailed(); return }
         if (_shiftStartedAt.value == null && watchSharedRecording("no picture on the new screen")) return
+        val ch = currentChannel ?: return
+        when (stuckPicture.next(ch.key, android.os.SystemClock.elapsedRealtime(), sure)) {
+            StuckPicture.Next.RESTART -> {
+                com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Picture stuck on ${ch.name} ($why): starting it clean, in a new window")
+                cleanRestart(p, ch.key)
+            }
+            StuckPicture.Next.BACKUP -> if (_state.value.catchupTitle != null || !tryChannelBackup(ch, "has no moving picture ($why)", allowStationBackup = !slowStarter() && !playingClip()))
+                com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Picture still stuck on ${ch.name} ($why) after a clean start")
+            StuckPicture.Next.LEAVE -> Unit
+        }
+    }
+
+    /** The decoder and the window go, and with them every picture they hold; a moment later both are made anew. */
+    private fun cleanRestart(p: ExoPlayer, key: String) {
         val archive = _state.value.catchupTitle != null
         val pos = p.currentPosition
         // A replay or highlight carries on where it was, as catch-up does.
         val ownAt = ownReplayResumeAt(p)
         p.stop()
         archiveStartPending = false
-        p.prepare()
-        if (archive && pos > 0) p.seekTo(pos) else if (ownAt != C_TIME_UNSET && ownAt > 0) p.seekTo(ownAt)
-        p.playWhenReady = true
+        LiveSurfaceReset.again(p)
+        cleanJob?.cancel()
+        cleanJob = scope.launch {
+            delay(CLEAN_RESTART_MS)
+            // Something else was picked meanwhile, or it was stopped.
+            if (_player !== p || currentChannel?.key != key || p.playbackState != Player.STATE_IDLE || _state.value.error != null) return@launch
+            p.prepare()
+            if (archive && pos > 0) p.seekTo(pos) else if (ownAt != C_TIME_UNSET && ownAt > 0) p.seekTo(ownAt)
+            if (!appInBackground) p.playWhenReady = true
+        }
+    }
+
+    /** A channel that comes in, but shows nothing: the decoder takes pictures and gives none back. */
+    private fun checkFirstPicture() {
+        val p = _player ?: return
+        val waiting = currentChannel != null && p.playWhenReady && !pausedForBackground && cleanJob?.isActive != true &&
+            !_state.value.hasRenderedVideoFrame && _state.value.error == null && _state.value.catchupTitle == null &&
+            savedRecordingId == null && _shiftStartedAt.value == null && _recordingPlayback.value == null &&
+            (p.playbackState == Player.STATE_BUFFERING || p.playbackState == Player.STATE_READY)
+        val fed = if (!waiting) 0 else p.videoDecoderCounters?.let { c ->
+            c.ensureUpdated()
+            if (c.renderedOutputBufferCount + c.skippedOutputBufferCount + c.droppedBufferCount > 0) 0 else c.queuedInputBufferCount
+        } ?: 0
+        val wait = FIRST_PICTURE_MS + if (slowStarter() || (p.videoFormat?.height ?: 0) > 1080) BIG_PICTURE_EXTRA_MS else 0L
+        if (firstPicture.stuck(fed, wait, android.os.SystemClock.elapsedRealtime())) pictureStuck(p, "it comes in, but shows nothing", sure = true)
     }
 
     private var motionJob: Job? = null
@@ -3056,15 +3102,15 @@ class LiveTvPlaybackController @Inject constructor(
                 val samePicture = picture != null && lastPicture != null && picture.contentEquals(lastPicture)
                 still = if (noNewFrames || samePicture) still + 1 else 0
                 if (still >= MOTION_STILL_CHECKS) {
-                    Log.w(TAG, "Picture stopped after moving the video; restarting the stream")
-                    com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Picture froze after moving ${currentChannel?.name}; restarted")
-                    restartOnNewScreen(p)
+                    Log.w(TAG, "Picture stopped after moving the video")
+                    pictureStuck(p, if (noNewFrames) "it stopped" else "it stands still", sure = noNewFrames)
                     return@launch
                 }
                 lastFrames = frames
                 lastPicture = picture
                 delay(MOTION_INTERVAL_MS)
             }
+            stuckPicture.moving()
         }
     }
 
@@ -3882,6 +3928,10 @@ class LiveTvPlaybackController @Inject constructor(
         )
         /** No picture this long after the video moved to a new screen = stuck. */
         private const val FRAME_TIMEOUT_MS = 2_500L
+        /** Between letting go of a stuck picture's decoder and window, and starting it again. */
+        private const val CLEAN_RESTART_MS = 700L
+        /** Pictures go into the decoder for this long and none comes out = stuck. */
+        private const val FIRST_PICTURE_MS = 5_000L
         /** Still loading this long after the video moved to a new screen = stuck. */
         private const val LOADING_AFTER_MOVE_MS = 7_000L
         /** After the first picture on a new screen: wait this long, then check it keeps moving. */

@@ -201,6 +201,7 @@ object SportsLaunch {
 
     @Volatile private var catchup: Catchup? = null
     fun catchup(c: Catchup) { catchup = c }
+    val catchupWaiting: Boolean get() = catchup != null
     fun takeCatchup(): Catchup? = catchup.also { catchup = null }
 }
 

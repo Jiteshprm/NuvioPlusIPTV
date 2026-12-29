@@ -758,8 +758,27 @@ private class AboveAnchor(private val anchor: androidx.compose.ui.geometry.Rect,
     }
 }
 
+/** A player's picture. Its window is made anew when the player's picture got stuck (see [com.nuvio.tv.livetv.player.LiveSurfaceReset]). */
 @Composable
 internal fun LivePlayerSurface(
+    player: Player?,
+    subtitleAppearance: LiveSubtitleAppearance,
+    modifier: Modifier = Modifier,
+    useSurfaceView: Boolean,
+    resizeMode: Int = AspectRatioFrameLayout.RESIZE_MODE_FIT,
+    aspectMode: com.nuvio.tv.ui.screens.player.AspectMode? = null,
+    onAttached: () -> Unit = {},
+    pictureShape: com.nuvio.tv.livetv.player.PictureShape = com.nuvio.tv.livetv.player.PictureShape.AUTO,
+    cornerRadiusPx: Float = 0f
+) {
+    val round by com.nuvio.tv.livetv.player.LiveSurfaceReset.round.collectAsState()
+    androidx.compose.runtime.key(round.of(player)) {
+        PlayerWindow(player, subtitleAppearance, modifier, useSurfaceView, resizeMode, aspectMode, onAttached, pictureShape, cornerRadiusPx)
+    }
+}
+
+@Composable
+private fun PlayerWindow(
     player: Player?,
     subtitleAppearance: LiveSubtitleAppearance,
     modifier: Modifier = Modifier,

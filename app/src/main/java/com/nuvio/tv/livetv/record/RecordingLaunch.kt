@@ -40,6 +40,8 @@ object RecordingLaunch {
     /** The recording whose channel was opened live, once; null when a recording itself was played. */
     fun takeLive(): String? = liveId.also { liveId = null }
 
+    val waiting: Boolean get() = request != null
+
     fun take(): Request? = request.also { request = null }
 
     /** Where Back goes (the screen the recording was picked on), once; null if not from there. */
