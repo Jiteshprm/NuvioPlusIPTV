@@ -131,11 +131,11 @@ class RecordingStopTimeTest {
 
     @Test fun `saving progress never brings the old stop time back`() {
         val rec = record(System.currentTimeMillis() + 3_600_000L)
-        val progress = LiveTvRecorder::class.java.getDeclaredMethod("progress", LiveTvRecording::class.java, Double::class.java, Long::class.java)
+        val progress = LiveTvRecorder::class.java.getDeclaredMethod("progress", LiveTvRecording::class.java, Double::class.java, Long::class.java, Double::class.java)
             .apply { isAccessible = true }
         var going = true
         var saves = 0
-        val saver = thread { while (going) { progress.invoke(recorder, rec, ++saves / 10.0, 1L) } }
+        val saver = thread { while (going) { progress.invoke(recorder, rec, ++saves / 10.0, 1L, 0.0) } }
         try {
             for (i in 1..200) {
                 val stop = System.currentTimeMillis() + 3_600_000L + i * 60_000L

@@ -93,7 +93,9 @@ data class LiveTvRecording(
     /** [stopAtMs] was changed by hand while it recorded (Change recording stop time). */
     val stopChanged: Boolean = false,
     /** Changed to "Until I stop it": [stopAtMs] is only the safety stop. */
-    val untilStopped: Boolean = false
+    val untilStopped: Boolean = false,
+    /** Seconds of video the provider left out along the way. */
+    val missingSec: Double = 0.0
 ) {
     val isRecording: Boolean get() = status == RecordingStatus.RECORDING
 
@@ -104,6 +106,16 @@ data class LiveTvRecording(
     /** The end time to show for it: the show's, unless another stop time was picked. */
     val shownStopMs: Long get() =
         if (stopChanged && !untilStopped) stopAtMs else programStopMs.takeIf { it > 0 } ?: stopAtMs
+
+    /** "About 9 min missing: the provider didn't send it"; null when it's all there, or as good as. */
+    fun missingNote(context: android.content.Context): String? = when {
+        missingSec < MISSING_WORTH_SAYING_SEC -> null
+        missingSec < 55 -> context.getString(com.nuvio.tv.R.string.iptv_rec_missing_seconds, missingSec.toInt())
+        else -> context.getString(com.nuvio.tv.R.string.iptv_rec_missing_minutes, Math.round(missingSec / 60).toInt().coerceAtLeast(1))
+    }
+
+    /** What went wrong with it, and what's missing from it. */
+    fun note(context: android.content.Context): String? = listOfNotNull(problem, missingNote(context)).joinToString(" · ").ifEmpty { null }
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id); put("channelKey", channelKey); put("channelName", channelName)
@@ -125,11 +137,15 @@ data class LiveTvRecording(
         if (commercialScanFailed) put("commercialScanFailed", true)
         if (stopChanged) put("stopChanged", true)
         if (untilStopped) put("untilStopped", true)
+        if (missingSec > 0) put("missingSec", missingSec)
     }
 
     companion object {
         /** The safety stop of a recording that runs until it's stopped by hand, so a forgotten one can't fill the drive. */
         const val UNTIL_STOPPED_MAX_MS = 12 * 60 * 60_000L
+
+        /** A few seconds here and there aren't worth a word. */
+        private const val MISSING_WORTH_SAYING_SEC = 10.0
 
         fun fromJson(o: JSONObject, dir: String, fallbackTitle: String = "Recording"): LiveTvRecording? = runCatching {
             LiveTvRecording(
@@ -161,7 +177,8 @@ data class LiveTvRecording(
                 commercialBreakCount = o.optInt("commercialBreakCount", -1).coerceAtLeast(-1),
                 commercialScanFailed = o.optBoolean("commercialScanFailed", false),
                 stopChanged = o.optBoolean("stopChanged", false),
-                untilStopped = o.optBoolean("untilStopped", false)
+                untilStopped = o.optBoolean("untilStopped", false),
+                missingSec = o.optDouble("missingSec", 0.0).takeIf { it.isFinite() && it > 0 } ?: 0.0
             )
         }.getOrNull()
     }

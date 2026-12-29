@@ -84,6 +84,15 @@ class WebRecordingsTest {
         verify(exactly = 0) { recorder.refreshLibrary() }; web.list(true); verify { recorder.refreshLibrary() }
     }
 
+    @Test fun `says how much the provider left out`() = runBlocking {
+        recordings.value = listOf(rec("a", "Gone", "S01E01").copy(missingSec = 535.0), rec("b", "Gone", "S01E02").copy(missingSec = 4.0), rec("c", "Gone", "S01E03").copy(missingSec = 30.0, problem = "Cut off"))
+        val e = web.list(false).list("shows").single().list("episodes").associateBy { it.getString("id") }
+        assertEquals("t${com.nuvio.tv.R.string.iptv_rec_missing_minutes}", e.getValue("a").getString("missing")); assertFalse(e.getValue("b").has("missing")); assertFalse(e.getValue("b").has("problem"))
+        assertEquals("Cut off · t${com.nuvio.tv.R.string.iptv_rec_missing_seconds}", e.getValue("c").getString("problem"))
+        val kept = LiveTvRecording.fromJson(recordings.value[0].toJson(), "/r/a")!!
+        assertEquals(535.0, kept.missingSec, 0.0); assertEquals(0.0, LiveTvRecording.fromJson(rec("z", "Old").toJson(), "/r/z")!!.missingSec, 0.0)
+    }
+
     @Test fun `posters come with a later answer`() = runBlocking {
         web.list(false)
         val until = System.currentTimeMillis() + 5_000

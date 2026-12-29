@@ -203,7 +203,7 @@ function drawTitle(s) {
 function episode(r) {
   const line = el('div', 'line');
   const mid = el('div', 'mid');
-  mid.append(el('div', 'name', r.episode || r.day), el('small', r.failed ? 'bad' : '', r.failed ? r.problem : dots(r.episode && r.day, r.length, r.size, seen(r), r.keep && 'Kept for good')));
+  mid.append(el('div', 'name', r.episode || r.day), el('small', r.failed ? 'bad' : '', r.failed ? r.problem : dots(r.episode && r.day, r.length, r.size, seen(r), r.keep && 'Kept for good', r.missing)));
   if (r.description) mid.append(el('small', '', r.description));
   if (r.resume && !r.watched) mid.append(bar(r.resume / 1000 / r.seconds));
   line.append(mid);

@@ -822,6 +822,8 @@
     <string name="iptv_rec_problem_stalker_dropped">The Stalker stream connection dropped</string>
     <string name="iptv_rec_problem_connection_dropped">The connection dropped (%1$s)</string>
     <string name="iptv_rec_problem_reconnected">; it reconnected where it could</string>
+    <string name="iptv_rec_missing_seconds">About %1$d s missing: the provider didn\'t send it</string>
+    <string name="iptv_rec_missing_minutes">About %1$d min missing: the provider didn\'t send it</string>
     <string name="iptv_rec_problem_archive_incomplete">The portal archive download ended before the whole programme was saved.</string>
     <string name="iptv_rec_problem_nothing_recorded">Nothing could be recorded from this channel</string>
     <string name="iptv_rec_problem_stream_unreadable">This channel\'s stream couldn\'t be read</string>

@@ -1538,7 +1538,7 @@ fun RecordingsScreen(
                 add(recContext.getString(R.string.iptv_od_fix_match) to { menuFor = null; fixMatchFor = rec.title to (if (rec.episode.isNullOrBlank()) null else true) })
             add(recContext.getString(R.string.action_delete) to { menuFor = null; confirmDelete = rec })
         }
-        RecordingActionDialog(title = rec.title, detail = rec.problem, actions = actions, onDismiss = { menuFor = null })
+        RecordingActionDialog(title = rec.title, detail = rec.note(recContext), actions = actions, onDismiss = { menuFor = null })
     }
     fixMatchFor?.let { (title, series) ->
         val fix = viewModel.fixFor(title)
@@ -2337,7 +2337,7 @@ internal fun RecordedCard(
                 resumeFraction?.takeIf { rec.durationSec > 0 && !watched }
                     ?.let { f -> context.getString(R.string.iptv_rec_minutes_left, (((1f - f) * rec.durationSec) / 60f).toInt().coerceAtLeast(1)) }
                     ?: durationLabel(context, rec.durationSec).takeIf { rec.durationSec > 0 }
-            ).joinToString(" · ") + (rec.problem?.let { " · $it" } ?: ""),
+            ).joinToString(" · ") + (rec.note(context)?.let { " · $it" } ?: ""),
             size = 12.sp,
             color = if (failed) colors.Error else colors.TextSecondary
         )
@@ -2408,7 +2408,7 @@ private fun RecordingInfoDialog(rec: LiveTvRecording, savedOn: String, playlist:
         }))
         add(context.getString(R.string.iptv_rec_info_saved_on) to savedOn)
         if (rec.keepForever) add(context.getString(R.string.iptv_rec_info_kept) to context.getString(R.string.iptv_rec_info_forever))
-        rec.problem?.let { add(context.getString(R.string.iptv_rec_info_note) to it) }
+        rec.note(context)?.let { add(context.getString(R.string.iptv_rec_info_note) to it) }
         commercials?.let { add(commercialsTitle to it) }
     }
     com.nuvio.tv.livetv.ui.LiveDialog(onDismiss = onDismiss, width = 520.dp) {

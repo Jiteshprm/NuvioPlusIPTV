@@ -515,6 +515,7 @@ internal fun MuiRecordedTab(
                             listOfNotNull(
                                 durationLabel(context, single.durationSec).takeIf { single.durationSec > 0 },
                                 resumeMs?.let { ms -> stringResource(R.string.iptv_rec_minutes_left, ((single.durationSec * 1000 - ms) / 60_000).toInt().coerceAtLeast(1)) },
+                                single.missingNote(context),
                             ).joinToString(" · "),
                             size = 12, color = Mui.Dim,
                         )
@@ -621,6 +622,7 @@ private fun MuiEpisodeRow(
                 if (!failed && about != null) {
                     com.nuvio.tv.livetv.ui.ScrollingDescription(about, color = Mui.Text.copy(alpha = 0.75f), size = 13.sp, maxLines = 3)
                 }
+                if (!failed) rec.missingNote(context)?.let { MuiText(it, size = 12, color = Mui.Dim) }
                 if (!failed && rec.channelName.isNotBlank()) {
                     MuiText(
                         listOf(rec.channelName, dateLabel(context, airedOf(rec))).joinToString(" · "),

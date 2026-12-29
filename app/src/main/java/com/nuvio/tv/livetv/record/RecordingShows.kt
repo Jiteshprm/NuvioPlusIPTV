@@ -527,7 +527,8 @@ private fun EpisodeRow(
                 else listOfNotNull(
                     dateLabel(LocalContext.current, airedMs(rec)),
                     durationLabel(LocalContext.current, rec.durationSec).takeIf { rec.durationSec > 0 },
-                    sizeLabel(rec.sizeBytes).takeIf { rec.sizeBytes > 0 }
+                    sizeLabel(rec.sizeBytes).takeIf { rec.sizeBytes > 0 },
+                    rec.missingNote(LocalContext.current)
                 ).joinToString(" · "),
                 size = 13.sp,
                 color = if (failed) colors.Error else colors.TextSecondary

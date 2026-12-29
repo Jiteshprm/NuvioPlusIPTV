@@ -939,7 +939,7 @@ class LiveTvRecorder @Inject constructor(
             val tsLink = if (finite && isHls) links.firstOrNull { !looksHls(it) } else null
             if (isHls) {
                 val hlsOutcome = try {
-                    recordHls(rec, url, headers, dir, finite, tsLink != null, { dropped(it) }, resolveStream, policy) { d, size -> rec = progress(rec, d, size) }
+                    recordHls(rec, url, headers, dir, finite, tsLink != null, { dropped(it) }, resolveStream, policy) { d, size, missing -> rec = progress(rec, d, size, missing) }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -1026,7 +1026,7 @@ class LiveTvRecorder @Inject constructor(
                                 val now = System.currentTimeMillis()
                                 if (now - lastSave > 5_000) {
                                     lastSave = now
-                                    rec = progress(rec, segmenter.totalSec, sizeNow)
+                                    rec = progress(rec, segmenter.totalSec, sizeNow, segmenter.missingSec)
                                     // Low three checks running (15 s), not one odd answer from the drive.
                                     if (ensureSpace(dir, protect = rec.id)) lowChecks = 0
                                     else if (++lowChecks >= 3) {
@@ -1088,7 +1088,7 @@ class LiveTvRecorder @Inject constructor(
                     // A manual stop cancels the coroutine while it reads. Close the buffered
                     // last piece on that path too, before the recording is marked finished.
                     segmenter.finish(ended = true)
-                    rec = progress(rec, segmenter.totalSec, dirSize(dir))
+                    rec = progress(rec, segmenter.totalSec, dirSize(dir), segmenter.missingSec)
                 }
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -1167,11 +1167,11 @@ class LiveTvRecorder @Inject constructor(
         latest.copy(problem = problem, problemCode = code).also { update(it) }
     }
 
-    private fun progress(rec: LiveTvRecording, durationSec: Double, size: Long): LiveTvRecording {
+    private fun progress(rec: LiveTvRecording, durationSec: Double, size: Long, missingSec: Double): LiveTvRecording {
         val r = synchronized(runningLock) {
             val latest = _recordings.value.firstOrNull { it.id == rec.id } ?: rec
             val advanced = durationSec > latest.durationSec
-            latest.copy(durationSec = durationSec, sizeBytes = size,
+            latest.copy(durationSec = durationSec, sizeBytes = size, missingSec = missingSec,
                 problem = if (advanced) null else latest.problem,
                 problemCode = if (advanced) null else latest.problemCode).also { save(it); update(it) }
         }
@@ -1229,7 +1229,7 @@ class LiveTvRecorder @Inject constructor(
         dropped: (String) -> String,
         resolveStream: (suspend () -> StalkerPlayback)? = null,
         initialPolicy: StalkerMediaPolicy? = null,
-        onProgress: (Double, Long) -> Unit
+        onProgress: (Double, Long, Double) -> Unit
     ): Pair<String?, RecordingProblemCode?> {
         val began = System.currentTimeMillis()
         var policy = initialPolicy
@@ -1245,7 +1245,8 @@ class LiveTvRecorder @Inject constructor(
         val audioUrl = choice?.audioUrl
         val video = com.nuvio.tv.livetv.player.HlsPieces.Track(videoUrl, dir, if (audioUrl != null) "v" else "", headers, connect)
         video.recordCommercialCues = true
-        video.clock = com.nuvio.tv.livetv.player.StreamClock()
+        val clock = com.nuvio.tv.livetv.player.StreamClock()
+        video.clock = clock
         val audio = audioUrl?.let { com.nuvio.tv.livetv.player.HlsPieces.Track(it, dir, "a", headers, connect) }
         fun nothingYet() = canGiveUp && video.saved.isEmpty() && System.currentTimeMillis() - began > HLS_GIVE_UP_MS
         // A stop (or an HLS replay that's sent nothing) cuts a piece part way instead of waiting
@@ -1264,6 +1265,7 @@ class LiveTvRecorder @Inject constructor(
         var masterHasAudio = false
         // A catch-up show in long or untidy pieces is cut into short ones as it comes in; that writes its own playlist.
         var recut: com.nuvio.tv.livetv.player.HlsRecutter? = null
+        fun missing() = recut?.missingSec ?: clock.missingSec
         fun writePlaylists(ended: Boolean) {
             if (recut != null) return
             if (audio == null) { video.write(playlist, ended); return }
@@ -1335,13 +1337,13 @@ class LiveTvRecorder @Inject constructor(
                 if (t - shownAt > 5_000) {
                     shownAt = t
                     writePlaylists(ended = false)
-                    onProgress(recut?.totalSec ?: video.totalSec, sizeSoFar())
+                    onProgress(recut?.totalSec ?: video.totalSec, sizeSoFar(), missing())
                 }
             })
             video.saveNew(vm, tries, shown) { m -> if (finite) 0 else hls.startIndex(m.pieces, LIVE_LEAD_MS) }
             if (audio != null && am != null) audio.saveNew(am!!, tries, shown) { a -> if (finite) 0 else hls.matchingStart(a.pieces, video) }
             writePlaylists(ended = false)
-            onProgress(recut?.totalSec ?: video.totalSec, sizeSoFar())
+            onProgress(recut?.totalSec ?: video.totalSec, sizeSoFar(), missing())
             if (video.totalSec > lastProgressSec) { lastProgressSec = video.totalSec; lastProgressAt = System.currentTimeMillis() }
             else if (resolveStream != null && !finite && System.currentTimeMillis() - lastProgressAt > 20_000L) refreshPortalPlaylist()
             // A finished playlist (a catch-up show): everything's saved.
@@ -1365,7 +1367,7 @@ class LiveTvRecorder @Inject constructor(
             }
         } } finally {
             // Also when it was stopped or broke off: what's in the last piece is kept.
-            recut?.let { if (dir.exists()) { it.finish(); onProgress(it.totalSec, dirSize(dir)) } }
+            recut?.let { if (dir.exists()) { it.finish(); onProgress(it.totalSec, dirSize(dir), it.missingSec) } }
         }
         if (nothingYet()) return HLS_SENT_NOTHING to null
         // The folder can be gone by now (the recording deleted while it was stopping).
