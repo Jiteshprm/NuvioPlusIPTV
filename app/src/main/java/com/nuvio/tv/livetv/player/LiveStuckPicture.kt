@@ -40,6 +40,11 @@ internal class StuckPicture(private val forgetAfterMs: Long = 60_000L) {
         return Next.BACKUP
     }
 
+    /** A clean start didn't last: the next step is another copy. */
+    fun startedCleanBefore(key: String, nowMs: Long) {
+        if (key != channel || nowMs - at > forgetAfterMs) { channel = key; tries = 1; at = nowMs }
+    }
+
     /** The picture moves: the next time counts as the first. */
     fun moving() { channel = null }
 }
@@ -58,4 +63,30 @@ internal class FirstPictureWatch {
     }
 
     private companion object { const val ENOUGH = 8 }
+}
+
+/**
+ * A picture that moved and then stands still while the sound goes on. The player doesn't notice: it goes by the sound.
+ * Seen on an Amlogic box whose deinterlacer had no room left, a second or two into an interlaced channel.
+ */
+internal class FrozenPictureWatch {
+    private var last = -1
+    private var sinceMs = 0L
+    private var moved = false
+
+    /** [shown]: how many pictures came out of the decoder so far; below 0 while nothing plays. Asked once a second. */
+    fun frozen(shown: Int, nowMs: Long): Boolean {
+        if (shown < 0 || last < 0 || shown < last) { last = shown; sinceMs = nowMs; moved = false; return false }
+        if (shown != last) {
+            // Some radio channels have a picture now and then: only one that really moved can freeze.
+            if (shown - last >= MOVES) moved = true
+            last = shown; sinceMs = nowMs
+            return false
+        }
+        if (!moved || nowMs - sinceMs < WAIT_MS) return false
+        last = -1
+        return true
+    }
+
+    private companion object { const val MOVES = 5; const val WAIT_MS = 6_000L }
 }

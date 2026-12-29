@@ -40,4 +40,26 @@ class LiveStuckPictureTest {
         assertTrue(r.of(one) > 0); assertEquals(0, r.of(other)); assertEquals(0, r.of(null))
         LiveSurfaceReset.again(one); assertEquals(r.of(one) + 1, LiveSurfaceReset.round.value.of(one))
     }
+
+    @Test fun `a picture that moved and stands still for a while is frozen`() {
+        val w = FrozenPictureWatch(); var t = 0L
+        fun ask(shown: Int) = w.frozen(shown, t).also { t += 1_000 }
+        assertFalse(ask(10)); assertFalse(ask(35)); repeat(5) { assertFalse("$it", ask(35)) }
+        assertTrue(ask(35)); assertFalse("Said once", ask(35))
+        // Paused, or loading: it starts over.
+        ask(60); repeat(4) { ask(60) }; ask(-1); repeat(20) { assertFalse(ask(60)) }
+    }
+
+    @Test fun `a picture now and then, as some radio channels have, isn't frozen`() {
+        val w = FrozenPictureWatch()
+        repeat(60) { assertFalse(w.frozen(1 + it / 10, it * 1_000L)) }
+    }
+
+    @Test fun `when a clean start didn't last, another copy is next`() {
+        val s = StuckPicture()
+        assertEquals(RESTART, s.next("a", 0, sure = true)); s.moving()
+        s.startedCleanBefore("a", 40_000); assertEquals(BACKUP, s.next("a", 40_000, sure = true)); assertEquals(LEAVE, s.next("a", 50_000, sure = true))
+        // In the middle of the steps, it changes nothing.
+        s.startedCleanBefore("a", 55_000); assertEquals(LEAVE, s.next("a", 55_000, sure = true))
+    }
 }

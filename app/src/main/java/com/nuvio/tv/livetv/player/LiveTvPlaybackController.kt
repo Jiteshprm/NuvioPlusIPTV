@@ -2106,8 +2106,10 @@ class LiveTvPlaybackController @Inject constructor(
             while (true) {
                 delay(1_000)
                 checkFirstPicture()
+                checkFrozenPicture()
                 delay(1_000)
                 checkFirstPicture()
+                checkFrozenPicture()
                 checkStall()
             }
         }
@@ -3076,6 +3078,28 @@ class LiveTvPlaybackController @Inject constructor(
         if (firstPicture.stuck(fed, wait, android.os.SystemClock.elapsedRealtime())) pictureStuck(p, "it comes in, but shows nothing", sure = true)
     }
 
+    private val frozenPicture = FrozenPictureWatch()
+    private var frozenBefore: String? = null
+    private var frozenAt = 0L
+
+    /** The picture stands still while the sound goes on. */
+    private fun checkFrozenPicture() {
+        val p = _player ?: return
+        val ch = currentChannel
+        val playing = ch != null && p.isPlaying && !pausedForBackground && cleanJob?.isActive != true && _state.value.error == null &&
+            _state.value.catchupTitle == null && savedRecordingId == null && _shiftStartedAt.value == null && _recordingPlayback.value == null
+        // Those shown, and those left out: with another page on the screen, all of them are.
+        val out = if (!playing) -1 else p.videoDecoderCounters?.let { c -> c.ensureUpdated(); c.renderedOutputBufferCount + c.skippedOutputBufferCount + c.droppedBufferCount } ?: -1
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!frozenPicture.frozen(out, now) || ch == null) return
+        // It went well for a while after a clean start, and froze again: that isn't going to help.
+        if (frozenBefore == ch.key && now - frozenAt < FROZEN_AGAIN_MS) stuckPicture.startedCleanBefore(ch.key, now)
+        frozenBefore = ch.key
+        frozenAt = now
+        Log.w(TAG, "Picture stopped while playing")
+        pictureStuck(p, "it stopped while the sound went on", sure = true)
+    }
+
     private var motionJob: Job? = null
 
     /**
@@ -3932,6 +3956,8 @@ class LiveTvPlaybackController @Inject constructor(
         private const val CLEAN_RESTART_MS = 700L
         /** Pictures go into the decoder for this long and none comes out = stuck. */
         private const val FIRST_PICTURE_MS = 5_000L
+        /** A picture that froze, was started clean, and freezes again within this time: another copy is tried at once. */
+        private const val FROZEN_AGAIN_MS = 600_000L
         /** Still loading this long after the video moved to a new screen = stuck. */
         private const val LOADING_AFTER_MOVE_MS = 7_000L
         /** After the first picture on a new screen: wait this long, then check it keeps moving. */
