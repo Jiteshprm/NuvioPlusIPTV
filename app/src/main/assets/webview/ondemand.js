@@ -1,0 +1,165 @@
+'use strict';
+// The On Demand tab: the movies and series of the playlists, by the same groups as on the TV, and played on the TV.
+
+const OD_PAGE = 60;
+let odKind = keptSetting('od-kind') === 'series' ? 'series' : 'movie';
+let odGroup = '';            // '' is what was added last
+let odGroups = null;
+let odQuery = '';
+let odCount = 0;
+let odEnd = false;
+let odTicket = 0;
+let odLoading = false;
+
+async function openOnDemand() {
+  if (odGroups) return;
+  for (const b of document.querySelectorAll('[data-od]')) b.setAttribute('aria-selected', String(b.dataset.od === odKind));
+  $('od-note').textContent = 'Loading…';
+  try {
+    const answer = await api('ondemand', { kind: odKind });
+    odGroups = answer.groups;
+    $('od-note').textContent = answer.count ? `${answer.count.toLocaleString()} ${odKind === 'series' ? 'series' : 'movies'}` : '';
+    if (!odGroups.some((g) => g.id === odGroup)) odGroup = '';
+    drawOdGroups();
+    if (!answer.count) { $('od-titles').replaceChildren(el('div', 'empty', `There are no ${odKind === 'series' ? 'series' : 'movies'} here. Playlists with On Demand turned on bring them.`)); return; }
+    loadTitles(true);
+  } catch (e) { $('od-note').textContent = ''; $('od-titles').replaceChildren(el('div', 'empty', e.message)); }
+}
+
+function drawOdGroups() {
+  const list = $('od-groups');
+  list.replaceChildren();
+  let section = null;
+  for (const g of [{ id: '', name: 'Recently added' }, ...odGroups]) {
+    if (g.section && g.section !== section) { list.append(el('div', 'section', g.section)); section = g.section; }
+    const row = el('button', `row group${g.id === odGroup && !odQuery ? ' on' : ''}`);
+    row.append(el('span', 'name', (g.locked ? '🔒 ' : '') + g.name), el('span', 'n', g.count));
+    row.onclick = () => {
+      if (g.locked) return toast('This group is locked. Open it on the TV with the PIN.');
+      odGroup = g.id; odQuery = ''; $('od-search').value = '';
+      for (const r of list.querySelectorAll('.row')) r.classList.toggle('on', r === row);
+      loadTitles(true);
+    };
+    list.append(row);
+  }
+}
+
+async function loadTitles(first) {
+  if (!first && (odLoading || odEnd)) return;
+  const ticket = ++odTicket;
+  odLoading = true;
+  if (first) { odCount = 0; odEnd = false; $('od-titles').scrollTop = 0; }
+  try {
+    const answer = await api('titles', { kind: odKind, group: odGroup, q: odQuery, offset: odCount, limit: OD_PAGE });
+    if (ticket !== odTicket) return;
+    const cards = answer.titles.map(titleCard);
+    if (first) $('od-titles').replaceChildren(...cards); else $('od-titles').append(...cards);
+    odCount += answer.read;
+    odEnd = answer.end;
+    if (first && !cards.length) $('od-titles').replaceChildren(el('div', 'empty', odQuery ? `Nothing found for “${odQuery}”.` : 'Nothing in this group.'));
+  } catch (e) {
+    if (ticket === odTicket) { if (first) $('od-titles').replaceChildren(el('div', 'empty', e.message)); else toast(e.message); }
+  } finally { if (ticket === odTicket) odLoading = false; }
+  if (ticket === odTicket) moreTitles();
+}
+
+/** The next ones, once the end is near. */
+function moreTitles() {
+  const box = $('od-titles');
+  if (tab === 'ondemand' && !odEnd && box.scrollHeight - box.scrollTop - box.clientHeight < 900) loadTitles(false);
+}
+
+function titleCard(t) {
+  const card = el('button', 'title-card');
+  card.append(picture(t, t.name), el('span', 'name', t.name), el('small', '', dots(t.year, t.rating && `★ ${t.rating}`)));
+  card.title = t.name;
+  card.onclick = () => openTitle(t);
+  return card;
+}
+
+async function openTitle(t) {
+  const ticket = ++titleTicket;
+  openDialog(t.name, 'Loading…');
+  dialog.classList.add('wide');
+  let x;
+  try { x = await api('title', { id: t.id }); } catch (e) { if (ticket === titleTicket) openDialog(t.name, e.message, closeRow()); return; }
+  if (ticket !== titleTicket || !dialog.open) return;
+  const head = el('div', 'detail');
+  const row = el('div', 'head');
+  const words = el('div', 'mid');
+  words.append(el('div', 'dim', dots(x.year, x.genre, x.duration, x.rating && `★ ${x.rating}`)), el('p', '', x.plot || ''));
+  row.append(picture({ poster: x.poster }, x.name), words);
+  head.append(row);
+  const rest = [];
+  if (x.episodes) rest.push(...episodesOf(x));
+  else {
+    const actions = el('div', 'actions');
+    let copy = x.copies[0];
+    actions.append(button('▶ Play on the TV', () => playTitle(copy ? copy.id : x.id, x.name), 'main'));
+    if (x.copies.length > 1) {
+      const pick = el('select');
+      pick.setAttribute('aria-label', 'Copy');
+      for (const c of x.copies) { const o = el('option', '', dots(c.label, c.detail)); o.value = c.id; pick.append(o); }
+      pick.onchange = () => { copy = x.copies.find((c) => c.id === pick.value); };
+      actions.append(pick);
+    }
+    words.append(actions);
+  }
+  openDialog(x.name, null, head, ...rest, closeRow());
+  dialog.classList.add('wide');
+}
+let titleTicket = 0;
+
+/** A series' seasons, and the episodes of the one picked. */
+function episodesOf(x) {
+  if (!x.episodes.length) return [el('div', 'empty', 'The provider sent no episodes for it.')];
+  const seasons = [...new Set(x.episodes.map((e) => e.season))];
+  const pills = el('div', 'pills seasons');
+  const list = el('div', 'episodes');
+  const show = (n) => {
+    for (const b of pills.children) b.setAttribute('aria-selected', String(+b.dataset.season === n));
+    list.replaceChildren(...x.episodes.filter((e) => e.season === n).map((e) => {
+      const line = el('div', 'line');
+      const mid = el('div', 'mid');
+      mid.append(el('div', 'name', `${e.episode}. ${e.title}`));
+      if (e.plot) mid.append(el('small', '', e.plot));
+      line.append(mid, button('▶ Play', () => playTitle(x.id, `${x.name}, season ${e.season} episode ${e.episode}`, e)));
+      return line;
+    }));
+    list.scrollTop = 0;
+  };
+  for (const n of seasons) { const b = button(`Season ${n}`, () => show(n)); b.dataset.season = n; pills.append(b); }
+  show(seasons[0]);
+  return [pills, list];
+}
+
+async function playTitle(id, name, episode) {
+  dialog.close();
+  try {
+    await api('watch', { id, season: episode ? episode.season : null, episode: episode ? episode.episode : null }, 'POST');
+    toast(`Playing ${name} on the TV`);
+    shotSoon(5000);
+    setTimeout(poll, 1500);
+  } catch (e) { toast(e.message); }
+}
+
+for (const b of document.querySelectorAll('[data-od]')) b.onclick = () => {
+  if (odKind === b.dataset.od) return;
+  odKind = b.dataset.od;
+  keepSetting('od-kind', odKind);
+  odGroup = ''; odGroups = null;
+  openOnDemand();
+};
+let odTimer = 0;
+$('od-search').oninput = () => {
+  clearTimeout(odTimer);
+  odTimer = setTimeout(() => {
+    const q = $('od-search').value.trim();
+    if (q === odQuery || q.length === 1) return;
+    odQuery = q;
+    for (const r of $('od-groups').querySelectorAll('.row')) r.classList.toggle('on', !q && r === $('od-groups').querySelector('.row'));
+    if (!q) odGroup = '';
+    if (odGroups) loadTitles(true);
+  }, 350);
+};
+$('od-titles').addEventListener('scroll', moreTitles, { passive: true });

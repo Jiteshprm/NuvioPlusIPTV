@@ -24,4 +24,5 @@
     <string name="web_view_note">"There is no password: anyone on your network who opens the page can see what\'s playing and use the remote. Don\'t open this port to the internet on your router."</string>
     <string name="web_view_notification">"WebView is on"</string>
     <string name="web_view_player_credit">"Plays the live stream on the WebView page. Licensed under the Apache License, Version 2.0."</string>
+    <string name="web_view_title_gone">"That title can't be played. The provider may have taken it out."</string>
 </resources>

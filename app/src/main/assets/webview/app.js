@@ -382,7 +382,7 @@ showRemote(false);
 const KEYBOARD = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', Backspace: 'back', PageUp: 'chup', PageDown: 'chdown' };
 const keyboardKey = (e) => (e.ctrlKey || e.metaKey || e.altKey ? null : KEYBOARD[e.key] || (/^[0-9]$/.test(e.key) ? e.key : null));
 /** Keys belong to the page itself in the search box, the lists and the video. */
-const ownKeys = (t) => t.closest && t.closest('input, select, .list, video, #stage-bar, #elsewhere, #remote-hide, #remote-show, #tabs, #recordings, dialog');
+const ownKeys = (t) => t.closest && t.closest('input, select, .list, video, #stage-bar, #elsewhere, #remote-hide, #remote-show, #tabs, #recordings, #ondemand, #sports, dialog');
 addEventListener('keydown', (e) => {
   const key = keyboardKey(e);
   if (!key || ownKeys(e.target)) return;

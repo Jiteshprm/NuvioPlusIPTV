@@ -9,19 +9,24 @@ let showKey = null;          // the title open on the right
 let recsOpen = false;
 let recsTicket = 0;
 
-// ---------------------------------------------------------------- Live TV | Recordings
+// ---------------------------------------------------------------- Live TV | Recordings | On Demand | Sports
+
+const PARTS = { live: 'panel', recordings: 'recordings', ondemand: 'ondemand', sports: 'sports' };
+let tab = 'live';
 
 function openTab(name) {
-  recsOpen = name === 'recordings';
-  $('panel').hidden = recsOpen;
-  $('recordings').hidden = !recsOpen;
-  $('tab-live').setAttribute('aria-selected', String(!recsOpen));
-  $('tab-recordings').setAttribute('aria-selected', String(recsOpen));
-  keepSetting('tab', name);
+  tab = PARTS[name] ? name : 'live';
+  recsOpen = tab === 'recordings';
+  for (const [t, part] of Object.entries(PARTS)) {
+    $(part).hidden = t !== tab;
+    $(`tab-${t}`).setAttribute('aria-selected', String(t === tab));
+  }
+  keepSetting('tab', tab);
   if (recsOpen) loadRecordings(true);
+  if (tab === 'ondemand') openOnDemand();
+  if (tab === 'sports') openSports();
 }
-$('tab-live').onclick = () => openTab('live');
-$('tab-recordings').onclick = () => openTab('recordings');
+for (const t of Object.keys(PARTS)) $(`tab-${t}`).onclick = () => openTab(t);
 
 async function loadRecordings(opened) {
   const ticket = ++recsTicket;
@@ -203,7 +208,7 @@ function drawTitle(s) {
 function episode(r) {
   const line = el('div', 'line');
   const mid = el('div', 'mid');
-  mid.append(el('div', 'name', r.episode || r.day), el('small', r.failed ? 'bad' : '', r.failed ? r.problem : dots(r.episode && r.day, r.length, r.size, seen(r), r.keep && 'Kept for good', r.missing)));
+  mid.append(el('div', 'name', r.episode || r.day), el('small', r.failed ? 'bad' : '', r.failed ? r.problem : dots(r.episode && r.day, r.length, r.size, seen(r), r.keep && 'Kept for good')));
   if (r.description) mid.append(el('small', '', r.description));
   if (r.resume && !r.watched) mid.append(bar(r.resume / 1000 / r.seconds));
   line.append(mid);
@@ -260,7 +265,10 @@ const dialog = $('dialog');
 // A press beside it closes it.
 dialog.addEventListener('mousedown', (e) => { if (e.target === dialog) { const b = dialog.getBoundingClientRect(); if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) dialog.close(); } });
 
+const closeRow = () => { const end = el('div', 'end'); end.append(button('Close', () => dialog.close())); return end; };
+
 function openDialog(title, detail, ...content) {
+  dialog.classList.remove('wide');
   const h = el('h2', '', title);
   h.id = 'dialog-title';
   dialog.replaceChildren(h);
@@ -429,12 +437,12 @@ function ruleMenu(id) {
   ]);
 }
 
-/** New Recording: a channel (what's on the TV, unless another is looked for), then its times. */
-$('rec-new').onclick = () => {
-  let channel = state && state.channel ? { key: state.channel.key, name: state.channel.name } : null;
+/** New Recording: a channel (what's on the TV, unless another is looked for), then its times. [show]: a game's, filled in. */
+function newRecording(show) {
+  let channel = show ? show.channel : state && state.channel ? { key: state.channel.key, name: state.channel.name } : null;
   const quarter = 15 * 60000;
-  const start = Math.ceil((Date.now() + skew) / quarter) * quarter;
-  const t = times({ title: '', start, stop: start + 4 * quarter });
+  const start = show ? show.start : Math.ceil((Date.now() + skew) / quarter) * quarter;
+  const t = times({ title: show ? show.title : '', start, stop: show ? show.stop : start + 4 * quarter });
   t.name.required = false;
   const search = input('search', channel ? channel.name : '');
   search.placeholder = 'Search channels';
@@ -470,13 +478,14 @@ $('rec-new').onclick = () => {
     toast(answer.message || 'Set to record');
     recTab = 'scheduled';
     keepSetting('rec-tab', recTab);
-    drawRecordings();
+    if (recs) drawRecordings();
   });
-};
+}
+$('rec-new').onclick = () => newRecording();
 
 setInterval(() => { if (!document.hidden && recsOpen) loadRecordings(); }, 5000);
 // The dot on the tab says when something is recording, also while Live TV is open.
 setInterval(() => { if (!document.hidden && !recsOpen) loadRecordings(); }, 30000);
 addEventListener('visibilitychange', () => { if (!document.hidden && recsOpen) loadRecordings(); });
-openTab(keptSetting('tab') === 'recordings' ? 'recordings' : 'live');
+openTab(keptSetting('tab'));
 if (!recsOpen) loadRecordings();

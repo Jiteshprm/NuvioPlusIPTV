@@ -9,6 +9,8 @@ uses the box instead and leaves this file alone.
 -->
 
 ## Live TV
+- New on the WebView page: a Sports tab. My Sports has your teams' games on now, today and in the next days, All games every sport of a day. A game opens with its score and the channels that show it: Watch puts one on the TV, Record records it. Compare with Sports on the TV, also with scores hidden there. Channels locked with the PIN should not be there.
+- New on the WebView page: an On Demand tab, with movies and series by the groups of the TV, search, and what each title is about. Play plays it on the TV where it was left, with a choice of copy, and series by season and episode. Hidden groups should not be there, and locked ones should not open. Try it with a channel on the TV, on another page, and with a film already playing.
 - New on the WebView page: whether the hard drive is awake or asleep, beside the TV sign. It needs the script of github.com/Jiteshprm/android-usb-disk-sleep on the device (root), which asks the drive without waking it; without that there is no sign.
 - Changed: the WebView page always opens with the remote put away. Remote at the edge brings it back, until the page is opened again.
 - Changed: Play/Pause on the Sports page, and on the menu at the left, goes back to the full screen picture instead of pausing. A remote with a Pause button of its own still pauses with that one on Sports. Try it with something playing and with nothing playing, with the modern and the old menu.

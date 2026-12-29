@@ -1,0 +1,134 @@
+package com.nuvio.tv.livetv.web
+
+import android.net.Uri
+import com.nuvio.tv.livetv.data.LiveTvPreferences
+import com.nuvio.tv.livetv.model.LiveTvSettings
+import com.nuvio.tv.livetv.model.LiveUserState
+import com.nuvio.tv.livetv.ondemand.OnDemandDatabase
+import com.nuvio.tv.livetv.ondemand.OnDemandRepository
+import com.nuvio.tv.livetv.ondemand.VodCategory
+import com.nuvio.tv.livetv.ondemand.VodGroupNames
+import com.nuvio.tv.livetv.ondemand.VodItem
+import com.nuvio.tv.livetv.ondemand.VodKind
+import com.nuvio.tv.livetv.ondemand.VodSort
+import com.nuvio.tv.livetv.parental.ParentalControls
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.flow.first
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * On Demand for the web page: the playlists' movies and series by the TV's groups, names and order, without what's hidden
+ * or locked there, and playing one on the TV. No link of the provider's is ever given to the page.
+ */
+@Singleton
+class WebOnDemand @Inject constructor(
+    private val repository: OnDemandRepository,
+    private val prefs: LiveTvPreferences,
+    private val liveTv: WebLiveTv,
+) {
+    /** What this profile sees of a kind: its groups, and those left out of everything. */
+    private class View(val groups: List<VodCategory>, val locked: Set<String>, val out: Set<String>, val playlist: String?, val user: LiveUserState, val settings: LiveTvSettings)
+
+    private class Kept(val version: Int, val unlocked: Any, val kind: VodKind, val view: View)
+    @Volatile private var kept: Kept? = null
+
+    private suspend fun view(kind: VodKind): View {
+        val user = prefs.userState.first()
+        val settings = prefs.currentSettings()
+        val version = repository.version.value
+        val unlocked = ParentalControls.unlocked.value to ParentalControls.adultLocked(settings)
+        kept?.takeIf { it.version == version && it.unlocked == unlocked && it.kind == kind && it.view.user == user && it.view.settings == settings }?.let { return it.view }
+        val all = repository.categories(kind)
+        val playlist = user.vodPlaylist?.takeIf { id -> id !in user.hiddenPlaylists && all.any { it.playlistId == id } }
+        val place = user.vodGroupOrder.withIndex().associate { (i, uid) -> uid to i }
+        val groups = all.withIndex().filter { (_, c) -> !user.hidesVodCategory(c.uid) && (playlist == null || c.playlistId == playlist) }
+            .sortedWith(compareBy({ place[it.value.uid] ?: Int.MAX_VALUE }, { it.index })).map { it.value }
+        val locked = groups.filter { ParentalControls.isLocked("vod:${it.uid}", it.name, settings, user.lockedGroups) }.mapTo(HashSet()) { it.uid }
+        val shown = groups.mapNotNullTo(HashSet()) { c -> c.uid.takeIf { it !in locked } }
+        return View(groups, locked, all.mapNotNull { c -> c.uid.takeIf { it !in shown } }.toSet(), playlist, user, settings).also { kept = Kept(version, unlocked, kind, it) }
+    }
+
+    suspend fun groups(kind: VodKind): JSONObject {
+        val v = view(kind)
+        val names = VodGroupNames.from(v.settings)
+        val playlists = prefs.playlists.first().associate { it.id to it.name }
+        val several = v.groups.distinctBy { it.playlistId }.size > 1
+        // Under its playlist's name, all of its groups together.
+        val ordered = v.groups.groupBy { it.playlistId }.values.flatten()
+        return JSONObject().put("count", v.groups.filter { it.uid !in v.locked }.sumOf { it.count }).put("groups", JSONArray().apply {
+            ordered.forEach { c ->
+                put(JSONObject().put("id", c.uid).put("name", names.display(c.name, v.user.vodGroupNames[c.uid])).put("count", c.count)
+                    .put("locked", c.uid in v.locked).put("section", if (several) playlists[c.playlistId] else null))
+            }
+        })
+    }
+
+    /** Titles [offset] on: of [group], or what was added last ("" for it), or those that match [query]. */
+    suspend fun titles(kind: VodKind, group: String, query: String, offset: Int, limit: Int): JSONObject {
+        val v = view(kind)
+        val merge = v.settings.vodMergeDuplicates
+        val category = if (query.isEmpty() && group.isNotEmpty()) v.groups.firstOrNull { it.uid == group } ?: refuse("That group isn't there any more.") else null
+        if (category != null && category.uid in v.locked) refuse("This group is locked. Open it on the TV with the PIN.")
+        val page = when {
+            query.isNotEmpty() -> repository.search(kind, query, v.out, merge = merge).filter { v.playlist == null || it.playlistId == v.playlist }.drop(offset).take(limit)
+            category != null -> {
+                val (sort, seed) = VodSort.parse(v.user.vodSorts[category.uid]) ?: VodSort.parse(v.settings.vodDefaultSort) ?: (VodSort.DEFAULT to 1L)
+                repository.items(kind, category, emptySet(), false, limit, offset, sort, merge = merge, seed = seed)
+            }
+            else -> repository.items(kind, null, v.out, true, limit, offset, merge = merge, playlist = v.playlist)
+        }
+        val adultLocked = ParentalControls.adultLocked(v.settings)
+        val shown = page.filter { !adultLocked || !ParentalControls.isAdultTitle(it.name, it.genre) }
+        val posters = if (v.settings.onDemandAddonPosters) repository.cachedPosters(shown) else emptyMap()
+        return JSONObject().put("read", page.size).put("end", page.size < limit).put("titles", JSONArray().apply {
+            shown.forEach { t ->
+                put(JSONObject().put("id", t.uid).put("name", OnDemandDatabase.displayTitle(t.name)).put("year", t.year).put("rating", rating(t.rating))
+                    .put("poster", web(posters[t.uid]) ?: web(t.icon)))
+            }
+        })
+    }
+
+    /** One title: what it's about, and its copies, or a series' episodes. */
+    suspend fun title(id: String): JSONObject {
+        val item = allowed(id)
+        val info = repository.info(item)
+        val match = repository.savedMatches(listOf(item))[item.uid]?.first?.meta
+        val series = item.kind == VodKind.SERIES
+        return JSONObject().put("id", item.uid).put("name", OnDemandDatabase.displayTitle(item.name))
+            .put("year", item.year ?: info?.releaseDate?.take(4)?.toIntOrNull()).put("genre", info?.genre ?: match?.genres?.joinToString(", ")?.takeIf { it.isNotBlank() })
+            .put("duration", info?.durationText).put("rating", rating(item.rating)).put("plot", info?.plot?.takeIf { it.isNotBlank() } ?: match?.description)
+            .put("poster", web(match?.poster) ?: web(item.icon) ?: web(info?.cover))
+            .put("copies", JSONArray().apply {
+                if (!series) repository.versions(item).filter { it.item.uid == item.uid || runCatching { allowed(it.item.uid) }.isSuccess }
+                    .forEach { put(JSONObject().put("id", it.item.uid).put("label", it.label).put("detail", it.detail)) }
+            })
+            .put("episodes", if (!series) null else JSONArray().apply {
+                info?.episodes.orEmpty().forEach { put(JSONObject().put("season", it.season).put("episode", it.episode).put("title", it.title).put("plot", it.plot)) }
+            })
+    }
+
+    /** Plays it on the TV, straight from the provider, where it was left. */
+    suspend fun watch(id: String, season: Int?, episode: Int?) {
+        val item = allowed(id)
+        if (item.kind == VodKind.SERIES && (season == null || episode == null)) refuse("Pick an episode.")
+        val link = Uri.Builder().scheme("nuvio").authority("livetv").appendPath("ondemand").appendPath(item.uid)
+            .apply { if (season != null && episode != null) appendQueryParameter("season", "$season").appendQueryParameter("episode", "$episode") }.build()
+        if (!liveTv.open(link)) refuse("Open the app on the TV first.")
+    }
+
+    /** Not one from a group that's hidden or locked, however it's asked for. */
+    private suspend fun allowed(id: String): VodItem {
+        val item = repository.itemByUid(id) ?: refuse("It isn't in the playlist any more.")
+        val v = view(item.kind)
+        val out = "${item.kind.key}:${item.playlistId}:${item.categoryId}" in v.out || item.playlistId in v.user.hiddenPlaylists
+        if (out || (ParentalControls.adultLocked(v.settings) && repository.isAdult(item))) refuse("This one is locked. Open it on the TV with the PIN.")
+        return item
+    }
+
+    private fun refuse(why: String): Nothing = throw WebRemote.Refused(why)
+    private fun web(address: String?) = address?.takeIf { it.startsWith("http") }
+    /** "7.834" is 7.8, and none is none. */
+    private fun rating(text: String?): String? = text?.trim()?.toDoubleOrNull()?.takeIf { it > 0 }?.let { "%.1f".format(java.util.Locale.US, it) }
+}

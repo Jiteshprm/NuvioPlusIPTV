@@ -21,8 +21,10 @@ import org.robolectric.annotation.Config
 class WebViewServerTest {
     private val live = mockk<WebLiveTv>()
     private val recordings = mockk<WebRecordings>()
+    private val sports = mockk<WebSports>()
+    private val onDemand = mockk<WebOnDemand>()
     private val port = ServerSocket(0).use { it.localPort }
-    private val server = WebViewServer(mockk(), "127.0.0.1", port, live, recordings)
+    private val server = WebViewServer(mockk(), "127.0.0.1", port, live, recordings, sports, onDemand)
 
     @Before fun open() {
         coEvery { live.state() } returns JSONObject().put("app", "TV")
@@ -48,6 +50,15 @@ class WebViewServerTest {
         for (path in listOf("/api/state", "/api/key?key=ok")) assertEquals(403, ask(path, fromPage = false).first)
         assertEquals(404, ask("/api/other").first)
         assertEquals(404, ask("/../databases/x").first)
+    }
+
+    @Test fun `a game's channel, and a film, go on the TV only when asked with a post`() {
+        coEvery { sports.watch("a", "g1") } returns true
+        coEvery { onDemand.watch("movie:p:1", null, null) } returns Unit
+        assertEquals(200, ask("/api/zap?channel=a&game=g1", "POST").first); assertEquals(200, ask("/api/watch?id=movie:p:1", "POST").first)
+        assertEquals(405, ask("/api/watch?id=movie:p:1").first)
+        coEvery { onDemand.titles(any(), any(), any(), any(), any()) } answers { JSONObject().put("asked", args.dropLast(1).joinToString("|")) }
+        assertEquals("SERIES|g|a b|0|200", ask("/api/titles?kind=series&group=g&q=a%20b&offset=-3&limit=999").second.getString("asked"))
     }
 
     @Test fun `every file of the page is there to be asked for`() {

@@ -21,6 +21,12 @@ import com.nuvio.tv.livetv.sports.SportsEntryPoint
 import com.nuvio.tv.livetv.sports.SportsLaunch
 import com.nuvio.tv.livetv.sports.openLiveTvFullscreen
 import com.nuvio.tv.livetv.startup.LiveTvStartupEntryPoint
+import com.nuvio.tv.livetv.ondemand.OnDemandDatabase
+import com.nuvio.tv.livetv.ondemand.OnDemandPlay
+import com.nuvio.tv.livetv.ondemand.OnDemandStreams
+import com.nuvio.tv.livetv.ondemand.VodHomeIds
+import com.nuvio.tv.livetv.ondemand.VodKind
+import com.nuvio.tv.livetv.ondemand.onDemandRepository
 import com.nuvio.tv.ui.navigation.Screen
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.CoroutineScope
@@ -385,7 +391,8 @@ object LiveTvLauncherRows {
      * Opens what a launcher item points at: nuvio://livetv (the guide), nuvio://livetv/channel/<key>
      * (plays that channel full screen) or nuvio://livetv/game/<event id> (the best channel for
      * that game, or its page in Sports if no channel is known yet). The web view's nuvio://livetv/recording/<id>
-     * plays a recording, with ?start=1 from its beginning; Back goes to Recordings.
+     * plays a recording, with ?start=1 from its beginning; Back goes to Recordings. Its nuvio://livetv/ondemand/<title>
+     * plays a movie, or with ?season= and ?episode= an episode, from the provider.
      */
     suspend fun open(context: Context, navController: NavController, url: String) {
         val app = context.applicationContext
@@ -402,6 +409,10 @@ object LiveTvLauncherRows {
             val there = withTimeoutOrNull(10_000) { entry.liveTvRecorder().recordings.first { list -> list.any { it.id == arg } } } != null
             if (there) com.nuvio.tv.livetv.record.RecordingLaunch.open(arg, uri.getQueryParameter("start") == "1", Screen.Recordings.route)
             navController.navigate(if (there) Screen.LiveTvPlayer.route else Screen.Recordings.route) { launchSingleTop = true }
+            return
+        }
+        if (kind == "ondemand") {
+            playOnDemand(app, navController, arg, uri.getQueryParameter("season")?.toIntOrNull(), uri.getQueryParameter("episode")?.toIntOrNull())
             return
         }
         val repo = entry.liveTvRepository()
@@ -437,6 +448,33 @@ object LiveTvLauncherRows {
             else -> navController.navigate(Screen.LiveTv.route) { launchSingleTop = true }
         }
     }
+}
+
+/** A provider's title in Nuvio's player, as Play on its page does: with the title's id, so it goes on where it was left. */
+private suspend fun playOnDemand(app: Context, navController: NavController, uid: String, season: Int?, episode: Int?) {
+    val repo = onDemandRepository(app)
+    val item = repo.itemByUid(uid)
+    // Links can come from any app: what the PIN keeps is only opened from its own page.
+    val locked = item != null && com.nuvio.tv.livetv.parental.ParentalControls.adultLocked(EntryPointAccessors.fromApplication(app, LiveTvStartupEntryPoint::class.java).liveTvPreferences().currentSettings()) && repo.isAdult(item)
+    val found = item?.takeIf { !locked }?.let { runCatching { OnDemandPlay.resolve(app, uid, season, episode, preferDownload = true) }.getOrNull() }
+    if (item == null || found == null) {
+        com.nuvio.tv.livetv.record.LiveTvNotice.show(app.getString(com.nuvio.tv.R.string.web_view_title_gone))
+        navController.navigate(Screen.OnDemand.route) { launchSingleTop = true }
+        return
+    }
+    val series = item.kind == VodKind.SERIES
+    val match = repo.savedMatches(listOf(item))[uid]?.first?.meta
+    // Adult titles are played without saving their place.
+    val id = if (repo.isAdult(item)) null else match?.id ?: VodHomeIds.metaId(uid)
+    navController.navigate(
+        Screen.Player.createRoute(
+            streamUrl = found.url, title = found.title, year = item.year?.toString(), contentId = id, contentType = if (series) "series" else "movie",
+            contentName = OnDemandDatabase.displayTitle(item.name), poster = match?.poster ?: found.poster, backdrop = match?.background, logo = match?.logo,
+            videoId = if (series) id?.let { "$it:$season:$episode" } else id, season = season, episode = episode,
+            episodeTitle = if (series) repo.info(item)?.episodes?.firstOrNull { it.season == season && it.episode == episode }?.title else null,
+            addonName = OnDemandStreams.GROUP_NAME, bingeGroup = OnDemandStreams.BINGE_GROUP,
+        )
+    ) { popUpTo(Screen.Player.route) { inclusive = true } }
 }
 
 /** Wakes the app to bring the launcher rows up to date (a new show, a new score). */

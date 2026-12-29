@@ -7,6 +7,7 @@ import android.system.Os
 import android.system.OsConstants
 import android.system.StructPollfd
 import android.util.Log
+import com.nuvio.tv.livetv.ondemand.VodKind
 import fi.iki.elonen.NanoHTTPD
 import java.io.IOException
 import java.io.InputStream
@@ -19,6 +20,7 @@ import org.json.JSONObject
 /** The web view's page and what it asks for. Only answers its own page (see [WebAccess]). */
 internal class WebViewServer(
     private val context: Context, host: String, port: Int, private val liveTv: WebLiveTv, private val recordings: WebRecordings,
+    private val sports: WebSports, private val onDemand: WebOnDemand,
     /** Every way the page is open, this one included. */
     private val doors: Doors = Doors(http = port),
     /** The certificate to install for https without warnings, or null without https. */
@@ -121,7 +123,14 @@ internal class WebViewServer(
                 newFixedLengthResponse(Response.Status.OK, "image/jpeg", bytes.inputStream(), bytes.size.toLong()).fresh()
             } ?: failed(Response.Status.CONFLICT, "Another app is on the TV, so there's no picture of it.")
             "key" -> { WebRemote.press(context, q["key"].orEmpty(), q["action"].orEmpty()); json(JSONObject()) }
-            "zap" -> if (liveTv.zap(q["channel"].orEmpty())) json(JSONObject()) else failed(Response.Status.CONFLICT, "Open the app on the TV first.")
+            "zap" -> if (q["game"].isNullOrEmpty()) zapped(liveTv.zap(q["channel"].orEmpty())) else zapped(sports.watch(q["channel"].orEmpty(), q["game"].orEmpty()))
+            "sports" -> json(sports.games(all = q["show"] == "all", day = q["day"]?.toIntOrNull() ?: 0, sport = q["sport"].orEmpty()))
+            "game" -> json(sports.game(q["id"].orEmpty()))
+            "ondemand" -> json(onDemand.groups(kind(q["kind"])))
+            "titles" -> json(onDemand.titles(kind(q["kind"]), q["group"].orEmpty(), q["q"].orEmpty().trim(),
+                (q["offset"]?.toIntOrNull() ?: 0).coerceAtLeast(0), (q["limit"]?.toIntOrNull() ?: 60).coerceIn(1, 200)))
+            "title" -> json(onDemand.title(q["id"].orEmpty()))
+            "watch" -> { onDemand.watch(q["id"].orEmpty(), q["season"]?.toIntOrNull(), q["episode"]?.toIntOrNull()); json(JSONObject()) }
             "recordings" -> json(recordings.list(opened = q["opened"] == "1"))
             "recording" -> said(recordings.recording(q["id"].orEmpty(), q["do"].orEmpty(), q["title"].orEmpty()))
             "schedule" -> said(recordings.schedule(q["id"].orEmpty(), q["do"].orEmpty(), q["title"].orEmpty(), time(q["start"]), time(q["stop"]), days(q["days"]), q["all"] == "1"))
@@ -131,6 +140,8 @@ internal class WebViewServer(
         }
     }
 
+    private fun zapped(done: Boolean) = if (done) json(JSONObject()) else failed(Response.Status.CONFLICT, "Open the app on the TV first.")
+    private fun kind(text: String?) = if (text == VodKind.SERIES.key) VodKind.SERIES else VodKind.MOVIE
     private fun said(message: String?) = json(JSONObject().put("message", message))
     private fun time(text: String?): Long = text?.toLongOrNull() ?: 0L
     /** "2,4,6": Monday, Wednesday and Friday. */
@@ -198,12 +209,13 @@ internal class WebViewServer(
         private const val TAG = "WebViewServer"
         private const val TS = "video/mp2t"
         /** What changes something: only on a POST. */
-        private val CHANGES = setOf("key", "zap", "recording", "schedule", "rule", "record")
+        private val CHANGES = setOf("key", "zap", "recording", "schedule", "rule", "record", "watch")
         private const val HLS = "application/vnd.apple.mpegurl"
         private val PIECE = Regex("/hls/(\\d+)/(\\d+)\\.ts")
         val FILES = mapOf(
             "index.html" to "text/html; charset=utf-8", "style.css" to "text/css; charset=utf-8",
-            "app.js" to "text/javascript; charset=utf-8", "recordings.js" to "text/javascript; charset=utf-8", "tidy.js" to "text/javascript; charset=utf-8", "mpegts.js" to "text/javascript; charset=utf-8",
+            "app.js" to "text/javascript; charset=utf-8", "recordings.js" to "text/javascript; charset=utf-8", "sports.js" to "text/javascript; charset=utf-8", "ondemand.js" to "text/javascript; charset=utf-8",
+            "tidy.js" to "text/javascript; charset=utf-8", "mpegts.js" to "text/javascript; charset=utf-8",
         )
     }
 }

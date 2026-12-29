@@ -164,6 +164,8 @@
   <div id="tabs" role="tablist" aria-label="Below the picture">
     <button role="tab" id="tab-live" aria-controls="panel" aria-selected="true">Live TV</button>
     <button role="tab" id="tab-recordings" aria-controls="recordings" aria-selected="false">Recordings <span id="rec-dot" class="dot" title="Recording now" hidden></span></button>
+    <button role="tab" id="tab-ondemand" aria-controls="ondemand" aria-selected="false">On Demand</button>
+    <button role="tab" id="tab-sports" aria-controls="sports" aria-selected="false">Sports</button>
   </div>
 
   <section id="panel" role="tabpanel" aria-labelledby="tab-live">
@@ -197,12 +199,44 @@
     <div id="rec-now"></div>
     <div id="rec-body"></div>
   </section>
+
+  <section id="ondemand" role="tabpanel" aria-labelledby="tab-ondemand" hidden>
+    <div class="rec-bar">
+      <div class="pills" role="tablist" aria-label="On Demand">
+        <button role="tab" data-od="movie" aria-selected="true">Movies</button>
+        <button role="tab" data-od="series" aria-selected="false">Series</button>
+      </div>
+      <span class="grow"></span>
+      <span id="od-note" class="dim"></span>
+      <input id="od-search" type="search" placeholder="Search" aria-label="Search On Demand">
+    </div>
+    <div id="od-body">
+      <div class="card col"><div class="col-head"><span>Groups</span></div><div class="list" id="od-groups"></div></div>
+      <div class="card" id="od-titles"></div>
+    </div>
+  </section>
+
+  <section id="sports" role="tabpanel" aria-labelledby="tab-sports" hidden>
+    <div class="rec-bar">
+      <div class="pills" role="tablist" aria-label="Sports">
+        <button role="tab" data-sports="mine" aria-selected="true">My Sports</button>
+        <button role="tab" data-sports="all" aria-selected="false">All games</button>
+      </div>
+      <select id="sports-day" aria-label="Day" hidden></select>
+      <select id="sports-kind" aria-label="Sport" hidden></select>
+      <span class="grow"></span>
+      <span id="sports-note" class="dim" role="status"></span>
+    </div>
+    <div id="sports-body"></div>
+  </section>
 </main>
 <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
 <div id="toast" role="status"></div>
 <script src="mpegts.js"></script>
 <script src="tidy.js"></script>
 <script src="app.js"></script>
+<script src="sports.js"></script>
+<script src="ondemand.js"></script>
 <script src="recordings.js"></script>
 </body>
 </html>

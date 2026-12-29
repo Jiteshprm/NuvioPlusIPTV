@@ -1,0 +1,73 @@
+package com.nuvio.tv.livetv.web
+
+import android.app.Application
+import android.net.Uri
+import com.nuvio.tv.livetv.data.LiveTvPreferences
+import com.nuvio.tv.livetv.model.*
+import com.nuvio.tv.livetv.ondemand.*
+import io.mockk.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** On Demand on the web view's page: the TV's groups and titles, and nothing that's hidden or locked there. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
+class WebOnDemandTest {
+    private fun cat(p: String, id: String, name: String, kind: VodKind = VodKind.MOVIE) = VodCategory(p, kind, id, name, 10)
+    private fun item(id: String, cat: String, name: String = "Film $id (2020)", kind: VodKind = VodKind.MOVIE) =
+        VodItem("p", kind, id, name, "http://i/$id.jpg", cat, "mkv", null, 2020, "7.834", 0L)
+    private val groups = listOf(cat("p", "1", "Action"), cat("p", "2", "Hidden"), cat("q", "3", "Drama"), cat("p", "4", "Adults"), cat("p", "5", "Kids"))
+    private val titles = listOf(item("a", "1"), item("h", "2"), item("x", "4"), item("s", "9", "Show", VodKind.SERIES))
+    private val user = MutableStateFlow(LiveUserState(vodHiddenCategories = setOf("movie:p:2"), vodGroupOrder = listOf("movie:p:5"), vodGroupNames = mapOf("movie:p:1" to "My action")))
+    private val prefs = mockk<LiveTvPreferences> { coEvery { currentSettings() } returns LiveTvSettings(parentalPin = "1234", lockAdultContent = true, vodDefaultSort = "NAME_AZ")
+        every { userState } returns user; every { playlists } returns MutableStateFlow(listOf(PlaylistSource("p", "8k", "http://p"), PlaylistSource("q", "Mega", "http://q"))) }
+    private val repo = mockk<OnDemandRepository>(relaxed = true) {
+        every { version } returns MutableStateFlow(1); coEvery { categories(VodKind.MOVIE) } returns groups; coEvery { categories(VodKind.SERIES) } returns listOf(cat("p", "9", "Shows", VodKind.SERIES))
+        coEvery { itemByUid(any()) } answers { titles.firstOrNull { it.uid == firstArg<String>() } }; coEvery { isAdult(any()) } returns false
+        coEvery { savedMatches(any()) } returns emptyMap(); coEvery { cachedPosters(any()) } returns mapOf("movie:p:a" to "http://better/a.jpg")
+        coEvery { versions(any(), any()) } answers { listOf(OnDemandRepository.Version(titles[0], "4K", "8k"), OnDemandRepository.Version(titles[2], "HD", "8k")) }
+        coEvery { info(any()) } returns null
+    }
+    private val live = mockk<WebLiveTv> { coEvery { open(any()) } returns true }
+    private val web = WebOnDemand(repo, prefs, live)
+
+    private fun JSONObject.list(name: String) = getJSONArray(name).let { a -> (0 until a.length()).map(a::getJSONObject) }
+    private fun refused(what: suspend () -> Unit) = assertTrue(runCatching { runBlocking { what() } }.exceptionOrNull() is WebRemote.Refused)
+
+    @Test fun `the groups as on the TV, by playlist, with their own names, the locked ones marked`() = runBlocking {
+        val g = web.groups(VodKind.MOVIE)
+        assertEquals(listOf("Kids", "My action", "Adults", "Drama"), g.list("groups").map { it.getString("name") })
+        assertEquals(listOf("8k", "8k", "8k", "Mega"), g.list("groups").map { it.getString("section") })
+        assertEquals(listOf(false, false, true, false), g.list("groups").map { it.getBoolean("locked") }); assertEquals("Without the locked one", 30, g.getInt("count"))
+    }
+
+    @Test fun `titles come from what's shown only, and without a link`() = runBlocking {
+        coEvery { repo.items(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns listOf(titles[0])
+        val t = web.titles(VodKind.MOVIE, "", "", 0, 60)
+        coVerify { repo.items(VodKind.MOVIE, null, setOf("movie:p:2", "movie:p:4"), true, 60, 0, any(), any(), any(), any(), any(), any()) }
+        t.list("titles").single().let { assertEquals("http://better/a.jpg", it.getString("poster")); assertEquals("7.8", it.getString("rating")) }; assertTrue(t.getBoolean("end"))
+        web.titles(VodKind.MOVIE, "movie:p:1", "", 60, 60)
+        coVerify { repo.items(VodKind.MOVIE, groups[0], emptySet(), false, 60, 60, VodSort.NAME_AZ, any(), any(), any(), any(), any()) }
+        refused { web.titles(VodKind.MOVIE, "movie:p:4", "", 0, 60) }; refused { web.titles(VodKind.MOVIE, "movie:p:2", "", 0, 60) }
+    }
+
+    @Test fun `a title from a hidden or locked group can't be opened or played, nor offered as a copy`() = runBlocking {
+        assertEquals(listOf("movie:p:a"), web.title("movie:p:a").list("copies").map { it.getString("id") })
+        for (id in listOf("movie:p:h", "movie:p:x", "movie:p:none")) { refused { web.title(id) }; refused { web.watch(id, null, null) } }
+        coEvery { repo.isAdult(any()) } returns true; refused { web.watch("movie:p:a", null, null) }
+        coVerify(exactly = 0) { live.open(any()) }
+    }
+
+    @Test fun `it plays on the TV through the app's own link`() = runBlocking {
+        web.watch("movie:p:a", null, null); refused { web.watch("series:p:s", null, null) }; web.watch("series:p:s", 2, 5)
+        val links = mutableListOf<Uri>(); coVerify { live.open(capture(links)) }
+        assertEquals(listOf("ondemand", "movie:p:a"), links[0].pathSegments); assertEquals("2", links[1].getQueryParameter("season")); assertEquals("5", links[1].getQueryParameter("episode"))
+        coEvery { live.open(any()) } returns false; refused { web.watch("movie:p:a", null, null) }
+    }
+}
