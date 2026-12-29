@@ -412,10 +412,12 @@ internal fun MuiSportsScreen(
         // for the card rows: they run to the edge of the screen so you can see there is more to scroll to.
         Column(Modifier.fillMaxSize().muiKeySound().muiScreenBackground().muiTopBarInset(reserveNavPill, 27.dp, 50.dp).padding(start = MuiMargin).muiHoldLeftStopsAtEdge()
             .onPreviewKeyEvent { e ->
-                // Play / Pause (as on the classic page): pauses or resumes what plays in the video window.
+                // Play / Pause: full screen on what plays in the video window, as in the guide. A Pause button of its own pauses.
                 if (e.key == Key.MediaPlayPause || e.key == Key.MediaPlay || e.key == Key.MediaPause) {
                     if (!settings.videoWindow || window == null) return@onPreviewKeyEvent false
-                    if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) vm.togglePreviewPause()
+                    if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) {
+                        if (e.key == Key.MediaPause) vm.togglePreviewPause() else backToFullscreen()
+                    }
                     return@onPreviewKeyEvent true
                 }
                 if (e.key != Key.Back) return@onPreviewKeyEvent false

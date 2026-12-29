@@ -9,6 +9,7 @@ too. Typing in the box uses the box instead and leaves this file alone.
 -->
 
 ## Live TV
+- Changed: Play/Pause on the Sports page, and on the menu at the left, goes back to the full screen picture instead of pausing. A remote with a Pause button of its own still pauses with that one on Sports. Try it with something playing and with nothing playing, with the modern and the old menu.
 - Fixed: full screen from Sports could be black with the sound playing until another page was opened, on Amlogic boxes. Go back and forth between Sports with its small picture and full screen a few times, also on an interlaced channel such as PT| RTP 1.
 - Changed: when the picture freezes after moving, or a channel comes in but shows nothing for 5 seconds (8 for 4K), it is started once from scratch, in a new window, then another copy of the channel is tried; it used to be restarted over and over, after which some boxes showed no channel at all. Channels that show one still picture should stay as they are.
 - New: Settings, Live TV, Playback, "Stop when the TV is off", off at first, with how many minutes. Turn it on with 1 minute, play a channel and turn the TV off: the channel stops after about a minute, and the WebView page shows a sleeping TV with "TV is off, turn it on". It should not stop while something records or while the page is streaming, and nothing should start again by itself. Try it in full screen, in the guide's preview and in Multiview. The setting needs the TV to be known as off, see "Your TV" there.

@@ -1998,6 +1998,7 @@ private fun LegacySidebarScaffold(
     onToggleLiveTvGroup: () -> Unit = {},
     onSidebarExpandedChange: (Boolean) -> Unit = {}
 ) {
+    val sidebarContext = LocalContext.current
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val drawerItemFocusRequesters = rememberDrawerItemFocusRequesters(drawerItems)
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
@@ -2128,6 +2129,12 @@ private fun LegacySidebarScaffold(
                         .onPreviewKeyEvent { keyEvent ->
                             if (keyEvent.type == KeyEventType.KeyDown) {
                                 legacyDrawerInteractionVersion++
+                            }
+                            // Live TV fork: Play / Pause goes back to the channel, full screen.
+                            if (com.nuvio.tv.livetv.ui.playPauseToFullscreen(keyEvent, sidebarContext, navController, currentRoute)) {
+                                pendingContentFocusTransfer = false
+                                drawerState.setValue(DrawerValue.Closed)
+                                return@onPreviewKeyEvent true
                             }
                             val closeKey = if (isRtl) Key.DirectionLeft else Key.DirectionRight
                             if (keyEvent.key == closeKey && keyEvent.type == KeyEventType.KeyDown) {
@@ -2580,6 +2587,7 @@ private fun ModernSidebarScaffold(
     onToggleLiveTvGroup: () -> Unit = {},
     onSidebarExpandedChange: (Boolean) -> Unit = {}
 ) {
+    val sidebarContext = LocalContext.current
     // Live TV fork: full screen now happens inside the Live TV screen (one video view that just
     // grows), which is one of the menu's pages, so the menu has to step aside for it.
     val liveTvFullscreen by com.nuvio.tv.livetv.ui.LiveTvFullscreen.active.collectAsState()
@@ -2920,6 +2928,12 @@ private fun ModernSidebarScaffold(
                     .selectableGroup()
                     .onFocusChanged { sidebarHasFocus = it.hasFocus }
                     .onPreviewKeyEvent { keyEvent ->
+                        // Live TV fork: Play / Pause goes back to the channel, full screen.
+                        if (com.nuvio.tv.livetv.ui.playPauseToFullscreen(keyEvent, sidebarContext, navController, currentRoute)) {
+                            pendingSidebarFocusRequest = false
+                            sidebarCollapsePending = true
+                            return@onPreviewKeyEvent true
+                        }
                         if (!isSidebarExpanded || keyEvent.type != KeyEventType.KeyDown) {
                             return@onPreviewKeyEvent false
                         }
