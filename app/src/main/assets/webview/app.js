@@ -368,16 +368,16 @@ for (const button of document.querySelectorAll('[data-key]')) {
   button.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 
-/** The remote put away, or back beside the picture; remembered in this browser. The keyboard works either way. */
+/** The remote put away, or back beside the picture. Put away whenever the page is opened. The keyboard works either way. */
 function showRemote(on, focus) {
   document.body.classList.toggle('no-remote', !on);
   $('remote').hidden = !on;
   $('remote-show').hidden = on;
   if (focus) $(on ? 'remote-hide' : 'remote-show').focus();
 }
-$('remote-hide').onclick = () => { keepSetting('remote', 'hidden'); showRemote(false, true); };
-$('remote-show').onclick = () => { keepSetting('remote', 'shown'); showRemote(true, true); };
-showRemote(keptSetting('remote') !== 'hidden');
+$('remote-hide').onclick = () => showRemote(false, true);
+$('remote-show').onclick = () => showRemote(true, true);
+showRemote(false);
 
 const KEYBOARD = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', Backspace: 'back', PageUp: 'chup', PageDown: 'chdown' };
 const keyboardKey = (e) => (e.ctrlKey || e.metaKey || e.altKey ? null : KEYBOARD[e.key] || (/^[0-9]$/.test(e.key) ? e.key : null));
@@ -618,7 +618,7 @@ function drawTv() {
   const day = (ms) => new Date(ms).toDateString();
   const since = !known || !tv.since ? '' : day(tv.since) === day(state.time) ? clock(tv.since)
     : `${new Date(tv.since).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}, ${clock(tv.since)}`;
-  $('tv').className = tv.on === true ? 'on' : tv.on === false ? 'off' : '';
+  $('tv').className = `sign ${tv.on === true ? 'on' : tv.on === false ? 'off' : ''}`;
   const text = tv.on === true ? 'TV is on' : tv.on === false ? 'TV is off' : 'TV on or off: not known yet';
   if ($('tv').textContent !== text) $('tv').textContent = text;
   $('tv').title = !known ? 'The box has to see your TV turned off and on once. Some TVs never show it.' : since ? `Since ${since}` : '';
@@ -639,6 +639,17 @@ function drawAsleep() {
 /** The remote is used, or a picture asked for: show what the box shows. */
 function peek() { peeking = true; drawAsleep(); }
 
+/** Whether the hard drive is turning. The box tells it without waking the drive; where it can't, there's no sign. */
+function drawDrive() {
+  const drive = state.drive;
+  $('drive').hidden = !drive;
+  if (!drive) return;
+  $('drive').className = `sign ${drive.asleep ? 'off' : 'on'}`;
+  const text = drive.asleep ? 'Drive asleep' : 'Drive awake';
+  if ($('drive').textContent !== text) $('drive').textContent = text;
+  $('drive').title = drive.asleep ? 'The hard drive has stopped. It starts by itself when it\'s needed, in a few seconds.' : 'The hard drive is turning. It stops by itself when it hasn\'t been used for a while.';
+}
+
 async function poll() {
   try {
     const before = state;
@@ -652,6 +663,7 @@ async function poll() {
     if (player && player.native && state.stream.ready && player.format !== state.stream.video + state.stream.audio) connect();
     setLinks();
     drawTv();
+    drawDrive();
     drawAsleep();
     const c = state.channel;
     $('playing-name').textContent = c ? c.name + (state.paused ? ' · paused' : state.buffering ? ' · loading' : '') : '';
@@ -659,7 +671,7 @@ async function poll() {
     if (changed) { markPlaying(); loadInfo().catch(() => {}); if (before) shotSoon(2500); }
     if (!before) { await loadGroups(); await loadChannels(true); takeShot(true); }
   } catch (e) {
-    if (++misses > 1) { $('link').textContent = 'Not connected'; $('link').className = 'off'; $('tv').hidden = true; }
+    if (++misses > 1) { $('link').textContent = 'Not connected'; $('link').className = 'off'; $('tv').hidden = $('drive').hidden = true; }
   }
 }
 

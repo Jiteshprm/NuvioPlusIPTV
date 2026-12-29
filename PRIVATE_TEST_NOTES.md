@@ -9,6 +9,8 @@ uses the box instead and leaves this file alone.
 -->
 
 ## Live TV
+- New on the WebView page: whether the hard drive is awake or asleep, beside the TV sign. It needs the script of github.com/Jiteshprm/android-usb-disk-sleep on the device (root), which asks the drive without waking it; without that there is no sign.
+- Changed: the WebView page always opens with the remote put away. Remote at the edge brings it back, until the page is opened again.
 - Changed: Play/Pause on the Sports page, and on the menu at the left, goes back to the full screen picture instead of pausing. A remote with a Pause button of its own still pauses with that one on Sports. Try it with something playing and with nothing playing, with the modern and the old menu.
 - Fixed: full screen from Sports could be black with the sound playing until another page was opened, on Amlogic boxes. Go back and forth between Sports with its small picture and full screen a few times, also on an interlaced channel such as PT| RTP 1.
 - Changed: when the picture freezes after moving, or a channel comes in but shows nothing for 5 seconds (8 for 4K), it is started once from scratch, in a new window, then another copy of the channel is tried; it used to be restarted over and over, after which some boxes showed no channel at all. Channels that show one still picture should stay as they are.
