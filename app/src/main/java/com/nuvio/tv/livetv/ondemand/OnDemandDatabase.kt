@@ -1101,12 +1101,9 @@ class OnDemandDatabase @Inject constructor(@ApplicationContext private val appCo
             where.append(" AND pl = ? AND cat = ?")
             args += category.playlistId; args += category.id
         }
-        excludeCategories.sorted().forEach { uid ->
-            val parts = uid.split(':', limit = 3)
-            if (parts.size == 3 && parts[0] == kind.key) {
-                where.append(" AND NOT (pl = ? AND cat = ?)")
-                args += parts[1]; args += parts[2]
-            }
+        VodGroupFilter.without(kind, excludeCategories) { if (category == null) groupsOf(kind, signal) else null }?.let { (text, values) ->
+            where.append(text)
+            args += values
         }
         val group = if (merge) " GROUP BY $DUP_KEY" else ""
         val trendFirst = when {
@@ -1400,6 +1397,15 @@ class OnDemandDatabase @Inject constructor(@ApplicationContext private val appCo
             signal?.throwIfCanceled()
             out += c.toItem()
         } }
+        return out
+    }
+
+    /** Every group that has titles, as playlist and category; read from the index alone. */
+    private fun groupsOf(kind: VodKind, signal: android.os.CancellationSignal?): List<Pair<String, String>> {
+        val out = ArrayList<Pair<String, String>>()
+        readableDatabase.rawQuery("SELECT DISTINCT pl, cat FROM items WHERE kind = ?", arrayOf(kind.key), signal).use { c ->
+            while (c.moveToNext()) out += c.getString(0) to c.getString(1)
+        }
         return out
     }
 
