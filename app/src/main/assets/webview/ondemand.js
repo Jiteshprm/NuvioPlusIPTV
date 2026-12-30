@@ -1,8 +1,13 @@
 'use strict';
-// The On Demand tab: the movies and series of the playlists, by the same groups as on the TV, and played on the TV.
+// The On Demand tab: the movies and series of the playlists, by the same groups as on the TV, and played on the TV. The
+// groups that are hidden on the TV have tabs of their own ("other-movie", "other-series").
 
 const OD_PAGE = 60;
-let odKind = keptSetting('od-kind') === 'series' ? 'series' : 'movie';
+let odKind = document.querySelector(`[data-od="${keptSetting('od-kind') || ''}"]`) ? keptSetting('od-kind') : 'movie';
+const odOther = () => odKind.startsWith('other-');
+const odSeries = () => odKind.endsWith('series');
+/** What the box is asked for: the kind, and whether of the hidden groups. */
+const odAsk = (more) => ({ kind: odSeries() ? 'series' : 'movie', others: odOther() ? 1 : null, ...more });
 let odGroup = '';            // '' is what was added last
 let odGroups = null;
 let odQuery = '';
@@ -15,15 +20,18 @@ async function openOnDemand() {
   if (odGroups) return;
   for (const b of document.querySelectorAll('[data-od]')) b.setAttribute('aria-selected', String(b.dataset.od === odKind));
   $('od-note').textContent = 'Loading…';
+  const kind = odKind;
   try {
-    const answer = await api('ondemand', { kind: odKind });
+    const answer = await api('ondemand', odAsk());
+    if (kind !== odKind) return;
     odGroups = answer.groups;
-    $('od-note').textContent = answer.count ? `${answer.count.toLocaleString()} ${odKind === 'series' ? 'series' : 'movies'}` : '';
+    $('od-note').textContent = answer.count ? `${answer.count.toLocaleString()} ${odSeries() ? 'series' : 'movies'}` : '';
     if (!odGroups.some((g) => g.id === odGroup)) odGroup = '';
     drawOdGroups();
-    if (!answer.count) { $('od-titles').replaceChildren(el('div', 'empty', `There are no ${odKind === 'series' ? 'series' : 'movies'} here. Playlists with On Demand turned on bring them.`)); return; }
+    if (!answer.count) { $('od-titles').replaceChildren(el('div', 'empty', odOther() ? `No ${odSeries() ? 'series' : 'movies'} here: this is for the groups that are hidden on the TV.`
+      : `There are no ${odSeries() ? 'series' : 'movies'} here. Playlists with On Demand turned on bring them.`)); return; }
     loadTitles(true);
-  } catch (e) { $('od-note').textContent = ''; $('od-titles').replaceChildren(el('div', 'empty', e.message)); }
+  } catch (e) { if (kind !== odKind) return; $('od-note').textContent = ''; $('od-titles').replaceChildren(el('div', 'empty', e.message)); }
 }
 
 function drawOdGroups() {
@@ -50,7 +58,7 @@ async function loadTitles(first) {
   odLoading = true;
   if (first) { odCount = 0; odEnd = false; $('od-titles').scrollTop = 0; }
   try {
-    const answer = await api('titles', { kind: odKind, group: odGroup, q: odQuery, offset: odCount, limit: OD_PAGE });
+    const answer = await api('titles', odAsk({ group: odGroup, q: odQuery, offset: odCount, limit: OD_PAGE }));
     if (ticket !== odTicket) return;
     const cards = answer.titles.map(titleCard);
     if (first) $('od-titles').replaceChildren(...cards); else $('od-titles').append(...cards);
@@ -157,7 +165,8 @@ for (const b of document.querySelectorAll('[data-od]')) b.onclick = () => {
   if (odKind === b.dataset.od) return;
   odKind = b.dataset.od;
   keepSetting('od-kind', odKind);
-  odGroup = ''; odGroups = null;
+  odGroup = ''; odGroups = null; odTicket++; odLoading = false; odEnd = true;
+  $('od-groups').replaceChildren(); $('od-titles').replaceChildren(el('div', 'empty', 'Loading…'));
   openOnDemand();
 };
 let odTimer = 0;

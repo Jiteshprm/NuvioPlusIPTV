@@ -128,9 +128,9 @@ internal class WebViewServer(
             "zap" -> if (q["game"].isNullOrEmpty()) zapped(liveTv.zap(q["channel"].orEmpty())) else zapped(sports.watch(q["channel"].orEmpty(), q["game"].orEmpty()))
             "sports" -> json(sports.games(all = q["show"] == "all", day = q["day"]?.toIntOrNull() ?: 0, sport = q["sport"].orEmpty()))
             "game" -> json(sports.game(q["id"].orEmpty()))
-            "ondemand" -> json(onDemand.groups(kind(q["kind"])))
+            "ondemand" -> json(onDemand.groups(kind(q["kind"]), others = q["others"] == "1"))
             "titles" -> json(onDemand.titles(kind(q["kind"]), q["group"].orEmpty(), q["q"].orEmpty().trim(),
-                (q["offset"]?.toIntOrNull() ?: 0).coerceAtLeast(0), (q["limit"]?.toIntOrNull() ?: 60).coerceIn(1, 200)))
+                (q["offset"]?.toIntOrNull() ?: 0).coerceAtLeast(0), (q["limit"]?.toIntOrNull() ?: 60).coerceIn(1, 200), others = q["others"] == "1"))
             "title" -> json(onDemand.title(q["id"].orEmpty()))
             "watch" -> if (q["page"] == "1") { onDemand.page(q["id"].orEmpty()); json(JSONObject()) } else { onDemand.watch(q["id"].orEmpty(), q["season"]?.toIntOrNull(), q["episode"]?.toIntOrNull()); json(JSONObject()) }
             "trouble" -> { trouble(session); json(JSONObject()) }

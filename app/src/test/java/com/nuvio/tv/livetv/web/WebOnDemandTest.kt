@@ -59,9 +59,24 @@ class WebOnDemandTest {
         refused { web.titles(VodKind.MOVIE, "movie:p:4", "", 0, 60) }; refused { web.titles(VodKind.MOVIE, "movie:p:2", "", 0, 60) }
     }
 
-    @Test fun `a title from a hidden or locked group can't be opened or played, nor offered as a copy`() = runBlocking {
+    @Test fun `the groups hidden on the TV have a place of their own, but not a locked one or a playlist that isn't shown`() = runBlocking {
+        user.value = user.value.copy(vodHiddenCategories = setOf("movie:p:2", "movie:p:4", "movie:q:3"), hiddenPlaylists = setOf("q"), vodPlaylist = "p")
+        val g = web.groups(VodKind.MOVIE, others = true)
+        assertEquals(listOf("Hidden", "Adults"), g.list("groups").map { it.getString("name") }); assertEquals(listOf(false, true), g.list("groups").map { it.getBoolean("locked") }); assertEquals(10, g.getInt("count"))
+        assertEquals(listOf("Kids", "My action"), web.groups(VodKind.MOVIE).list("groups").map { it.getString("name") })
+        coEvery { repo.items(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns listOf(titles[1])
+        web.titles(VodKind.MOVIE, "", "", 0, 60, others = true)
+        coVerify { repo.items(VodKind.MOVIE, null, setOf("movie:p:1", "movie:p:4", "movie:p:5", "movie:q:3"), true, 60, 0, any(), any(), any(), any(), any(), any()) }
+        web.titles(VodKind.MOVIE, "movie:p:2", "", 0, 60, others = true); refused { web.titles(VodKind.MOVIE, "movie:p:1", "", 0, 60, others = true) }; refused { web.titles(VodKind.MOVIE, "movie:p:4", "", 0, 60, others = true) }
+        coEvery { repo.versions(any(), any()) } returns listOf(OnDemandRepository.Version(titles[1], "HD", "8k"), OnDemandRepository.Version(titles[0], "4K", "8k"), OnDemandRepository.Version(titles[2], "SD", "8k"))
+        assertEquals("One of them can have a copy in a group that's shown", listOf("movie:p:h", "movie:p:a"), web.title("movie:p:h").list("copies").map { it.getString("id") })
+        assertEquals("And one that's shown has none of theirs", listOf("movie:p:a"), web.title("movie:p:a").list("copies").map { it.getString("id") })
+        web.watch("movie:p:h", null, null); refused { web.watch("movie:p:x", null, null) }
+    }
+
+    @Test fun `a title from a locked group can't be opened or played, nor offered as a copy`() = runBlocking {
         assertEquals(listOf("movie:p:a"), web.title("movie:p:a").list("copies").map { it.getString("id") })
-        for (id in listOf("movie:p:h", "movie:p:x", "movie:p:none")) { refused { web.title(id) }; refused { web.watch(id, null, null) } }
+        for (id in listOf("movie:p:x", "movie:p:none")) { refused { web.title(id) }; refused { web.watch(id, null, null) } }
         coEvery { repo.isAdult(any()) } returns true; refused { web.watch("movie:p:a", null, null) }
         coVerify(exactly = 0) { live.open(any()) }
     }
@@ -78,6 +93,6 @@ class WebOnDemandTest {
         refused { web.page("movie:p:a") }; assertTrue(links.isEmpty())
         coEvery { posters.matchFor(any(), any(), any(), any(), any()) } returns com.nuvio.tv.livetv.data.LiveTvPosterResolver.Hit(mockk(relaxed = true) { every { id } returns "tt1"; every { rawType } returns "movie" }, "http://addon", "movie")
         web.page("movie:p:a"); links.last().let { assertEquals(listOf("title", "tt1"), it.pathSegments); assertEquals("movie:p:a", it.getQueryParameter("copy")); assertEquals("http://addon", it.getQueryParameter("addon")) }
-        refused { web.page("movie:p:h") }; refused { web.page("movie:p:x") }
+        web.page("movie:p:h"); refused { web.page("movie:p:x") }
     }
 }

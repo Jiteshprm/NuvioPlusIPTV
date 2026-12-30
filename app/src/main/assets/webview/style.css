@@ -157,6 +157,7 @@ button.held { background: var(--focus) !important; color: #111 !important; }
 #guide-head .logo { width: 60px; height: 45px; }
 #guide-head .mid { flex: 1; min-width: 120px; }
 #guide-head h2 { font-size: 17px; line-height: 1.25; margin: 0; overflow-wrap: anywhere; }
+#guide-head h2 .catchup { display: inline-flex; vertical-align: -2px; margin-left: 7px; color: var(--dim); } #guide-head h2 .catchup svg { width: 17px; height: 17px; }
 #guide-head small { display: block; font-size: 13px; color: var(--dim); }
 #guide-head .on-now { width: 100%; display: flex; align-items: baseline; gap: 8px; font-size: 14px; }
 #guide-head .on-now b { font-size: 11px; color: var(--accent); flex: none; } #guide-head .on-now span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -198,7 +199,7 @@ button.held { background: var(--focus) !important; color: #111 !important; }
 .rec-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .pills { display: flex; gap: 4px; background: var(--card); border-radius: 999px; padding: 4px; }
 .pills button { padding: 6px 14px; font-size: 14px; }
-.pills [aria-selected=true] { background: var(--focus); color: #111; }
+.pills button[aria-selected=true] { background: var(--focus); color: #111; }
 .pills .n { font-weight: 400; opacity: .7; }
 #rec-free { font-size: 14px; }
 #rec-now { display: flex; flex-direction: column; gap: 8px; }

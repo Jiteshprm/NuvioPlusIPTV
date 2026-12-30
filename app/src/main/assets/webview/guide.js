@@ -61,7 +61,9 @@ function drawGuide(g, title, fresh) {
   head.hidden = false;
   const mid = el('div', 'mid');
   const on = g.key === playingKey() || guideKey === null;
-  mid.append(el('h2', '', g.name), el('small', '', on ? (title ? `On the TV: ${title}` : 'On the TV') : dots(g.number && String(g.number), g.group)));
+  const name = el('h2', '', g.name);
+  if (g.catchup) name.append(catchupIcon());
+  mid.append(name, el('small', '', on ? (title ? `On the TV: ${title}` : 'On the TV') : dots(g.number && String(g.number), g.group)));
   const buttons = el('div', 'buttons');
   if (!on) buttons.append(button('▶ Watch', () => zap(g), 'main'));
   head.replaceChildren(logo(g), mid, buttons);

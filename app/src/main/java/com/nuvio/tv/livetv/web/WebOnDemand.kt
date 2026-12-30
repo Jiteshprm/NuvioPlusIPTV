@@ -15,6 +15,7 @@ import com.nuvio.tv.livetv.ondemand.VodKind
 import com.nuvio.tv.livetv.ondemand.VodMatchJson
 import com.nuvio.tv.livetv.ondemand.VodSort
 import com.nuvio.tv.livetv.parental.ParentalControls
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.first
@@ -23,8 +24,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * On Demand for the web page: the playlists' movies and series by the TV's groups, names and order, without what's hidden
- * or locked there, and playing one on the TV. No link of the provider's is ever given to the page.
+ * On Demand for the web page: the playlists' movies and series by the TV's groups, names and order, and playing one on the
+ * TV. The groups that are hidden there are apart ("others"); what's locked, or in a playlist this profile doesn't show,
+ * isn't there at all. No link of the provider's is ever given to the page.
  */
 @Singleton
 class WebOnDemand @Inject constructor(
@@ -37,27 +39,30 @@ class WebOnDemand @Inject constructor(
     /** What this profile sees of a kind: its groups, and those left out of everything. */
     private class View(val groups: List<VodCategory>, val locked: Set<String>, val out: Set<String>, val playlist: String?, val user: LiveUserState, val settings: LiveTvSettings)
 
-    private class Kept(val version: Int, val unlocked: Any, val kind: VodKind, val view: View)
-    @Volatile private var kept: Kept? = null
+    private class Kept(val version: Int, val unlocked: Any, val view: View)
+    private val kept = ConcurrentHashMap<Pair<VodKind, Boolean>, Kept>()
 
-    private suspend fun view(kind: VodKind): View {
+    private fun LiveUserState.leavesOut(uid: String) = uid in vodHiddenCategories && uid.split(':').getOrNull(1) !in hiddenPlaylists
+
+    /** The groups the TV shows, or with [others] those that are hidden there one by one. */
+    private suspend fun view(kind: VodKind, others: Boolean = false): View {
         val user = prefs.userState.first()
         val settings = prefs.currentSettings()
         val version = repository.version.value
         val unlocked = ParentalControls.unlocked.value to ParentalControls.adultLocked(settings)
-        kept?.takeIf { it.version == version && it.unlocked == unlocked && it.kind == kind && it.view.user == user && it.view.settings == settings }?.let { return it.view }
+        kept[kind to others]?.takeIf { it.version == version && it.unlocked == unlocked && it.view.user == user && it.view.settings == settings }?.let { return it.view }
         val all = repository.categories(kind)
-        val playlist = user.vodPlaylist?.takeIf { id -> id !in user.hiddenPlaylists && all.any { it.playlistId == id } }
+        val playlist = user.vodPlaylist?.takeIf { id -> !others && id !in user.hiddenPlaylists && all.any { it.playlistId == id } }
         val place = user.vodGroupOrder.withIndex().associate { (i, uid) -> uid to i }
-        val groups = all.withIndex().filter { (_, c) -> !user.hidesVodCategory(c.uid) && (playlist == null || c.playlistId == playlist) }
+        val groups = all.withIndex().filter { (_, c) -> (if (others) user.leavesOut(c.uid) else !user.hidesVodCategory(c.uid)) && (playlist == null || c.playlistId == playlist) }
             .sortedWith(compareBy({ place[it.value.uid] ?: Int.MAX_VALUE }, { it.index })).map { it.value }
         val locked = groups.filter { ParentalControls.isLocked("vod:${it.uid}", it.name, settings, user.lockedGroups) }.mapTo(HashSet()) { it.uid }
         val shown = groups.mapNotNullTo(HashSet()) { c -> c.uid.takeIf { it !in locked } }
-        return View(groups, locked, all.mapNotNull { c -> c.uid.takeIf { it !in shown } }.toSet(), playlist, user, settings).also { kept = Kept(version, unlocked, kind, it) }
+        return View(groups, locked, all.mapNotNull { c -> c.uid.takeIf { it !in shown } }.toSet(), playlist, user, settings).also { kept[kind to others] = Kept(version, unlocked, it) }
     }
 
-    suspend fun groups(kind: VodKind): JSONObject {
-        val v = view(kind)
+    suspend fun groups(kind: VodKind, others: Boolean = false): JSONObject {
+        val v = view(kind, others)
         val names = VodGroupNames.from(v.settings)
         val playlists = prefs.playlists.first().associate { it.id to it.name }
         val several = v.groups.distinctBy { it.playlistId }.size > 1
@@ -72,8 +77,8 @@ class WebOnDemand @Inject constructor(
     }
 
     /** Titles [offset] on: of [group], or what was added last ("" for it), or those that match [query]. */
-    suspend fun titles(kind: VodKind, group: String, query: String, offset: Int, limit: Int): JSONObject {
-        val v = view(kind)
+    suspend fun titles(kind: VodKind, group: String, query: String, offset: Int, limit: Int, others: Boolean = false): JSONObject {
+        val v = view(kind, others)
         val merge = v.settings.vodMergeDuplicates
         val category = if (query.isEmpty() && group.isNotEmpty()) v.groups.firstOrNull { it.uid == group } ?: refuse("That group isn't there any more.") else null
         if (category != null && category.uid in v.locked) refuse("This group is locked. Open it on the TV with the PIN.")
@@ -102,12 +107,14 @@ class WebOnDemand @Inject constructor(
         val info = repository.info(item)
         val match = repository.savedMatches(listOf(item))[item.uid]?.first?.meta
         val series = item.kind == VodKind.SERIES
+        // One of the TV's own groups doesn't offer the copies that were hidden.
+        val others = prefs.userState.first().leavesOut(item.group)
         return JSONObject().put("id", item.uid).put("name", OnDemandDatabase.displayTitle(item.name))
             .put("year", item.year ?: info?.releaseDate?.take(4)?.toIntOrNull()).put("genre", info?.genre ?: match?.genres?.joinToString(", ")?.takeIf { it.isNotBlank() })
             .put("duration", info?.durationText).put("rating", rating(item.rating)).put("plot", info?.plot?.takeIf { it.isNotBlank() } ?: match?.description)
             .put("poster", web(match?.poster) ?: web(item.icon) ?: web(info?.cover))
             .put("copies", JSONArray().apply {
-                if (!series) repository.versions(item).filter { it.item.uid == item.uid || runCatching { allowed(it.item.uid) }.isSuccess }
+                if (!series) repository.versions(item).filter { it.item.uid == item.uid || runCatching { allowed(it.item.uid, others) }.isSuccess }
                     .forEach { put(JSONObject().put("id", it.item.uid).put("label", it.label).put("detail", it.detail)) }
             })
             .put("episodes", if (!series) null else JSONArray().apply {
@@ -141,15 +148,16 @@ class WebOnDemand @Inject constructor(
         if (!liveTv.open(link)) refuse("Open the app on the TV first.")
     }
 
-    /** Not one from a group that's hidden or locked, however it's asked for. */
-    private suspend fun allowed(id: String): VodItem {
+    /** Not one from a group that's locked, however it's asked for, nor from a hidden one unless [others] may be. */
+    private suspend fun allowed(id: String, others: Boolean = true): VodItem {
         val item = repository.itemByUid(id) ?: refuse("It isn't in the playlist any more.")
-        val v = view(item.kind)
-        val out = "${item.kind.key}:${item.playlistId}:${item.categoryId}" in v.out || item.playlistId in v.user.hiddenPlaylists
+        val v = view(item.kind, others && prefs.userState.first().leavesOut(item.group))
+        val out = item.group in v.out || item.playlistId in v.user.hiddenPlaylists
         if (out || (ParentalControls.adultLocked(v.settings) && repository.isAdult(item))) refuse("This one is locked. Open it on the TV with the PIN.")
         return item
     }
 
+    private val VodItem.group get() = "${kind.key}:$playlistId:$categoryId"
     private fun refuse(why: String): Nothing = throw WebRemote.Refused(why)
     private fun web(address: String?) = address?.takeIf { it.startsWith("http") }
     /** "7.834" is 7.8, and none is none. */

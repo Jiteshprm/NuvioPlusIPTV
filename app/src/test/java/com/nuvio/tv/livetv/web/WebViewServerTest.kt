@@ -60,8 +60,9 @@ class WebViewServerTest {
         assertEquals(200, ask("/api/zap?channel=a&game=g1", "POST").first); assertEquals(200, ask("/api/watch?id=movie:p:1", "POST").first)
         assertEquals(405, ask("/api/watch?id=movie:p:1").first)
         coEvery { onDemand.page("movie:p:1") } throws WebRemote.Refused("No page"); assertEquals("No page", ask("/api/watch?id=movie:p:1&page=1", "POST").second.getString("error"))
-        coEvery { onDemand.titles(any(), any(), any(), any(), any()) } answers { JSONObject().put("asked", args.dropLast(1).joinToString("|")) }
-        assertEquals("SERIES|g|a b|0|200", ask("/api/titles?kind=series&group=g&q=a%20b&offset=-3&limit=999").second.getString("asked"))
+        coEvery { onDemand.titles(any(), any(), any(), any(), any(), any()) } answers { JSONObject().put("asked", args.dropLast(1).joinToString("|")) }
+        assertEquals("SERIES|g|a b|0|200|false", ask("/api/titles?kind=series&group=g&q=a%20b&offset=-3&limit=999").second.getString("asked"))
+        assertEquals("MOVIE|||0|60|true", ask("/api/titles?kind=movie&others=1").second.getString("asked"))
     }
 
     @Test fun `what's done with a show is only done with a post`() {

@@ -9,6 +9,7 @@ uses the box instead and leaves this file alone.
 -->
 
 ## Live TV
+- WebView: On Demand has two more tabs, Other Movies and Other Series, with the groups that are hidden on the TV. Titles there play as the others do. Locked groups stay locked. The channel's name above its guide has the catch-up sign when it has catch-up.
 - After a recording or a movie that was started from the web page while a channel was on full screen, Back to Live TV selects that channel, the one in the small picture. Try it from another group than the channel's own. Looking around in the guide and going to another menu and back should still keep the channel you were on.
 - WebView: channels that come from a receiver on your network (a satellite or antenna box) can now all be streamed on the page, not only the first one of its frequency. Try a few channels of such a group, one after the other.
 - New: Stream info has the average bitrate of about the last minute, sound included. It shows after some seconds and goes on while it is looked at. Compare an HD channel with an SD one, and with a recording.
