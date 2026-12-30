@@ -7,6 +7,7 @@ import com.nuvio.tv.livetv.model.LiveTvLoadReport
 import com.nuvio.tv.livetv.player.LiveTvPlaybackController
 import com.nuvio.tv.livetv.record.LiveTvRecorder
 import com.nuvio.tv.livetv.web.WebStream
+import com.nuvio.tv.livetv.web.WebUse
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -43,14 +44,14 @@ object TvSleep {
         val entry = EntryPointAccessors.fromApplication(context.applicationContext, TvSleepEntryPoint::class.java)
         scope.launch {
             val playback = entry.playback()
-            follow(playback, entry.preferences()) { WebStream.relay.watching > 0 || entry.recorder().recordings.value.any { it.isRecording && !it.fromOtherTv } }
+            follow(playback, entry.preferences()) { WebStream.relay.watching > 0 || WebUse.now() || entry.recorder().recordings.value.any { it.isRecording && !it.fromOtherTv } }
         }
     }
 
     internal suspend fun follow(
         playback: LiveTvPlaybackController, prefs: LiveTvPreferences,
         now: () -> Long = SystemClock::elapsedRealtime, tv: Flow<Boolean?> = TvPower.state.map { it.on },
-        /** Someone watches on the web page, or something is being recorded. */
+        /** Someone watches or uses the web page, or something is being recorded. */
         inUse: () -> Boolean,
     ) {
         combine(prefs.settings.map { if (it.stopWhenTvOff) it.tvOffMinutes else 0 }.distinctUntilChanged(), tv.distinctUntilChanged()) { minutes, on -> minutes to on }

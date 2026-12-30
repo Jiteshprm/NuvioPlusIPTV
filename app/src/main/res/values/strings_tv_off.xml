@@ -2,7 +2,7 @@
 <resources>
     <string name="tv_off_heading">"When the TV is off"</string>
     <string name="tv_off_stop">"Stop when the TV is off"</string>
-    <string name="tv_off_stop_desc">"The channel stops once the TV has been off for a while, which saves data and frees the provider's connection. Not while something is recording, or while someone watches on the web page."</string>
+    <string name="tv_off_stop_desc">"The channel stops once the TV has been off for a while, which saves data and frees the provider's connection. Not while something is recording, or while someone uses or watches on the web page: then the time starts when they\'re done."</string>
     <string name="tv_off_after">"Stop after"</string>
     <string name="tv_off_after_desc">"How long the TV has to be off"</string>
     <string name="tv_off_minutes">"%1$d min"</string>

@@ -55,6 +55,11 @@ let shotBusy = false;
 let shotAgain = false;
 let shotUrl = null;
 
+// Whether someone is here: with the TV off, a channel goes on for as long as this page is used or plays it.
+let usedAt = Date.now();
+for (const what of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchmove', 'input']) addEventListener(what, () => { usedAt = Date.now(); }, { capture: true, passive: true });
+const idleSeconds = () => (streaming && !$('video').paused ? 0 : Math.round((Date.now() - usedAt) / 1000));
+
 /** A new picture of the TV. Asked for again while one is on its way: one more follows it. */
 async function takeShot(quiet) {
   if (streaming || (quiet && !$('asleep').hidden)) return;
@@ -292,7 +297,7 @@ setInterval(() => {
   if (v.currentTime < v.buffered.start(last) - 0.1) v.currentTime = v.buffered.start(last) + 0.1;
 }, 1500);
 
-$('stream').onclick = () => (streaming ? stopStream() : startStream());
+$('stream').onclick = () => { const last = goOn(); if (streaming) stopStream(); else if (last) zap(last); else startStream(); };
 $('refresh').onclick = () => { peek(); takeShot(false); };
 
 // ---------------------------------------------------------------- other apps
@@ -559,7 +564,7 @@ function fillChannel(row, c) {
 /** Changing the TV's channel is a button of its own: a click on the channel only opens its guide. */
 function watchButton(c) {
   const b = el('button', 'watch');
-  b.title = `Watch ${c.name} on the TV`;
+  b.title = `Watch ${c.name}`;
   b.setAttribute('aria-label', b.title);
   b.append(el('span', '', '▶'), el('span', 'word', ' Watch'));
   b.onclick = () => zap(c);
@@ -574,11 +579,18 @@ function addChannel(c) {
   $('channels').append(row);
 }
 
+/** Nothing is on, with the TV off: the channel that was, to go on with here. */
+const goOn = () => (state && state.asleep && state.last && kind() ? state.last : null);
+const tvOff = () => !!(state && state.tv && state.tv.on === false);
+/** With the TV off, what's picked here is to be watched here. */
+function hereToo() { if (tvOff() && !streaming && kind()) startStream(); }
+
 async function zap(c) {
   markPlaying(c.key);
   try {
     await api('zap', { channel: c.key }, 'POST');
-    toast(`Switching to ${c.name}`);
+    toast(tvOff() ? `Starting ${c.name} here, as the TV is off` : `Switching to ${c.name}`);
+    hereToo();
     followTv();
     shotSoon(3000);
     setTimeout(poll, 700);
@@ -653,9 +665,10 @@ let peeking = false;    // the box's own picture is wanted, although the TV is a
 function drawAsleep() {
   if (!state || !state.asleep) peeking = false;
   const show = !!state && state.asleep === true && !streaming && !peeking;
+  if (!streaming) { const text = goOn() ? `▶ Watch ${state.last.name} here` : 'Stream'; if ($('stream').textContent !== text) $('stream').textContent = text; }
   if (show === !$('asleep').hidden) return;
   $('asleep').hidden = !show;
-  if (show) stageStatus('The TV was off for a while, so the box stopped the channel. You can still pick one below and watch it here.');
+  if (show) stageStatus('The TV was off for a while, so the box stopped the channel. You can still watch here: go on with it, or pick another one below.');
   else if (!streaming) { stageStatus(''); takeShot(true); }
 }
 
@@ -684,7 +697,7 @@ function drawDrive() {
 async function poll() {
   try {
     const before = state;
-    state = await api('state');
+    state = await api('state', { idle: idleSeconds() });
     skew = state.time - Date.now();
     misses = 0;
     $('link').textContent = state.front ? 'Connected' : 'Connected · another app is on the TV';

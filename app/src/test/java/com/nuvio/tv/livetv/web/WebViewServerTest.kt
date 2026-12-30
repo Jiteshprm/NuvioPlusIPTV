@@ -10,6 +10,7 @@ import java.net.URL
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -65,6 +66,11 @@ class WebViewServerTest {
         coEvery { onDemand.titles(any(), any(), any(), any(), any(), any()) } answers { JSONObject().put("asked", args.dropLast(1).joinToString("|")) }
         assertEquals("SERIES|g|a b|0|200|false", ask("/api/titles?kind=series&group=g&q=a%20b&offset=-3&limit=999").second.getString("asked"))
         assertEquals("MOVIE|||0|60|true", ask("/api/titles?kind=movie&others=1").second.getString("asked"))
+    }
+
+    @Test fun `the page tells whether it's used, and a press is use as well`() {
+        WebUse.forget(); ask("/api/state"); assertFalse(WebUse.now()); ask("/api/state?idle=500"); assertFalse(WebUse.now())
+        ask("/api/state?idle=3"); assertTrue(WebUse.now()); WebUse.forget(); ask("/api/zap?channel=a%7Cb%20c", "POST"); assertTrue(WebUse.now()); WebUse.forget()
     }
 
     @Test fun `what's done with a show is only done with a post`() {

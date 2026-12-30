@@ -132,9 +132,11 @@ class WebLiveTvTest {
     }
 
     @Test fun `what's playing`() = runBlocking {
-        assertFalse(live.state().has("channel"))
+        assertFalse(live.state().has("channel")); assertFalse(live.state().has("last"))
+        user.value = user.value.copy(lastChannelKey = "c2"); assertEquals("What was on before", "Channel 2", live.state().getJSONObject("last").getString("name"))
+        user.value = user.value.copy(lastChannelKey = "c31"); assertFalse("Not a locked one", live.state().has("last"))
         playing.value = LivePlaybackState(channelKey = "c1")
         val s = live.state()
-        assertEquals("c1", s.getJSONObject("channel").getString("key")); assertFalse(s.getJSONObject("stream").getBoolean("ready")); assertTrue(s.getJSONObject("stream").has("why"))
+        assertFalse(s.has("last")); assertEquals("c1", s.getJSONObject("channel").getString("key")); assertFalse(s.getJSONObject("stream").getBoolean("ready")); assertTrue(s.getJSONObject("stream").has("why"))
     }
 }

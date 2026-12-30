@@ -9,6 +9,7 @@ too. Typing in the box uses the box instead and leaves this file alone.
 -->
 
 ## Live TV
+- With the TV off, the WebView page is for watching there: Watch beside a channel starts it on the page by itself, and after the box has stopped the channel the Stream button says "Watch (channel) here". With "Stop when the TV is off" on, nothing stops while the page plays it or is used (pressed, scrolled, typed in); the time starts when that's over. A page that's only left open doesn't count.
 - Settings, Live TV, WebView has "Links for the tablet app", off at first. On, the Nuvio Recordings app (1.2) can play On Demand on the tablet straight from the provider. Off, it says where to turn it on. Titles of locked groups are never given.
 - WebView: the Live TV panel has a tab Other Channels, with the groups and channels that are hidden on the TV. Search and watch some of them. They have no guide, since the app doesn't keep one for hidden channels. Locked groups stay locked.
 - With the guide open on the TV and a channel in its small picture, play a recording from the web page, and a past show with Watch from the start: that is what should come on, not the channel on full screen. Then pick another channel on the page: it should come on, and Back from it goes to the guide.

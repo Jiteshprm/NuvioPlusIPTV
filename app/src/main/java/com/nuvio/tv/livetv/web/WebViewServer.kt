@@ -113,8 +113,10 @@ internal class WebViewServer(
         val q = session.parms
         val changes = what in CHANGES
         if (session.method != if (changes) Method.POST else Method.GET) return@runBlocking failed(Response.Status.METHOD_NOT_ALLOWED, "Not allowed")
+        // What's asked for by pressing something. The tablet app's own playing has nothing to do with the TV's.
+        if (changes && what != "trouble" && what != "link") WebUse.seen(0)
         when (what) {
-            "state" -> json(liveTv.state().put("http", doors.http).put("https", doors.https))
+            "state" -> { q["idle"]?.toLongOrNull()?.let { WebUse.seen(it) }; json(liveTv.state().put("http", doors.http).put("https", doors.https)) }
             "groups" -> json(if (q["others"] == "1") liveTv.otherGroups() else liveTv.groups())
             "channels" -> {
                 val offset = (q["offset"]?.toIntOrNull() ?: 0).coerceAtLeast(0)

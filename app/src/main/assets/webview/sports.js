@@ -127,6 +127,7 @@ async function watchGame(g, c) {
   try {
     await api('zap', { channel: c.key, game: g.id }, 'POST');
     toast(`Switching to ${c.name}`);
+    hereToo();
     shotSoon(3000);
     setTimeout(poll, 700);
     setTimeout(loadSports, 2500);

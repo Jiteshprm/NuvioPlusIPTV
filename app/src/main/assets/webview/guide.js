@@ -151,14 +151,14 @@ function more(g, s, x) {
   };
   const now = (what, more, done) => () => act(what, more, done).catch((e) => toast(e.message));
   const plays = (what, more) => async () => {
-    try { await act(what, more, `Playing ${more && more.title ? more.title : s.title} on the TV`); followTv(); shotSoon(4000); setTimeout(poll, 900); } catch (e) { toast(e.message); }
+    try { await act(what, more, `Playing ${more && more.title ? more.title : s.title} on the TV`); followTv(); hereToo(); shotSoon(4000); setTimeout(poll, 900); } catch (e) { toast(e.message); }
   };
   const ask = (heading, yes, what, canRepeat) => () => {
     const t = times({ title: s.title, start: s.start, stop: s.stop, canRepeat });
     form(heading, when, t.fields, yes, async () => {
       const picked = t.read();
       await act(what, { title: picked.title, from: picked.start, to: picked.stop, days: picked.days }, what === 'playbetween' ? `Playing ${picked.title} on the TV` : null);
-      if (what === 'playbetween') { followTv(); shotSoon(4000); setTimeout(poll, 900); }
+      if (what === 'playbetween') { followTv(); hereToo(); shotSoon(4000); setTimeout(poll, 900); }
     });
   };
   const own = (id, what) => async () => {

@@ -180,10 +180,18 @@ class WebLiveTv @Inject constructor(
 
     fun playingName(): String = playing()?.name.orEmpty()
 
+    /** What was on before nothing was, to go on with; not when it's locked. */
+    private suspend fun last(): LiveChannel? {
+        val user = prefs.userState.first()
+        val c = user.lastChannelKey?.let { channelStore.displayedChannel(it) ?: channelStore.displayedChannel(ChannelPlacement.baseKeyOf(it)) } ?: return null
+        return c.takeIf { !user.hidesPlaylistOf(it) && !ParentalControls.isLocked(it.groupId, it.group, prefs.currentSettings(), user.lockedGroups) }
+    }
+
     suspend fun state(): JSONObject {
         val s = playback.state.value
         val channel = playing()
         return JSONObject()
+            .put("last", if (channel == null) last()?.let { JSONObject().put("key", it.key).put("name", it.name) } else null)
             .put("app", context.getString(R.string.app_name))
             .put("front", WebScreen.inFront())
             .put("time", System.currentTimeMillis())
