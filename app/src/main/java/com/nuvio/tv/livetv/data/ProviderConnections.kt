@@ -47,6 +47,25 @@ object ProviderConnections {
     /** Changes whenever a connection is held or let go, or the limits change (for screens showing counts). */
     val version: StateFlow<Long> = _version.asStateFlow()
 
+    /** What let go of a connection: on which account, and when. One for each token and account, so a channel change counts once. */
+    private val letGo = HashMap<Pair<String, Any>, Long>()
+    @androidx.annotation.VisibleForTesting
+    internal var clock: () -> Long = { System.nanoTime() / 1_000_000 }
+
+    private fun noteLetGo(token: String, use: Use) {
+        val now = clock()
+        letGo.values.removeAll { now - it >= COUNTED_AFTER_MS }
+        letGo[token to accountKey(use.sourceId)] = now
+    }
+
+    /** How many connections of [sourceId]'s account this TV has let go of so lately that the provider may still count them. */
+    @Synchronized
+    fun justLetGo(sourceId: String): Int {
+        val key = accountKey(sourceId)
+        val now = clock()
+        return letGo.count { (who, at) -> who.second == key && now - at < COUNTED_AFTER_MS }
+    }
+
     private val following = AtomicBoolean(false)
 
     /** Settings: refuse new connections at the limit. Off: count only, refuse nothing. */
@@ -155,7 +174,7 @@ object ProviderConnections {
     fun tryHold(token: String, sourceId: String?, label: () -> String): Denied? {
         if (sourceId == null) { release(token); return null }
         check(token, sourceId)?.let { return it }
-        uses[token] = Use(sourceId, label)
+        uses.put(token, Use(sourceId, label))?.let { noteLetGo(token, it) }
         _version.value++
         return null
     }
@@ -164,13 +183,13 @@ object ProviderConnections {
     @Synchronized
     fun hold(token: String, sourceId: String?, label: () -> String) {
         if (sourceId == null) { release(token); return }
-        uses[token] = Use(sourceId, label)
+        uses.put(token, Use(sourceId, label))?.let { noteLetGo(token, it) }
         _version.value++
     }
 
     @Synchronized
     fun release(token: String) {
-        if (uses.remove(token) != null) _version.value++
+        uses.remove(token)?.let { noteLetGo(token, it); _version.value++ }
     }
 
     /** "No free connection on X: 2 of 2 in use (Watching A, Recording B)." */
@@ -188,6 +207,8 @@ object ProviderConnections {
     @Synchronized
     internal fun resetForTests() {
         uses.clear()
+        letGo.clear()
+        clock = { System.nanoTime() / 1_000_000 }
         accountOf = emptyMap()
         limits = emptyMap()
         names = emptyMap()
@@ -195,6 +216,9 @@ object ProviderConnections {
         recordingFirst = false
         _version.value++
     }
+
+    /** Providers go on reporting a connection for a while after it's closed (5 minutes, measured), though they take a new one. */
+    const val COUNTED_AFTER_MS = 6 * 60_000L
 
     /** Token for the full-screen / preview player (one per app). */
     const val PLAYER = "player"

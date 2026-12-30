@@ -9,6 +9,7 @@ uses the box instead and leaves this file alone.
 -->
 
 ## Live TV
+- A provider goes on reporting a stream for about 5 minutes after it ends. Play a movie on the tablet, stop it, and play another from the same provider: it plays at once, also when the provider allows a single connection. The same after changing the TV from that provider's channel to another provider's.
 - On Demand says which provider a group is from. On the TV its name is beside the group's. On the WebView page each provider has a colour: on its groups, on the posters and on a title.
 - With "Links for the tablet app" on, Nuvio Recordings (1.3) can only start a movie while its provider has a connection left. Play channels or recordings on the TV until a provider is full, then play a movie from it on the tablet: it says which provider is full and what's using it, and offers another provider's copy.
 - With the TV off, the WebView page is for watching there: Watch beside a channel starts it on the page by itself, and after the box has stopped the channel the Stream button says "Watch (channel) here". With "Stop when the TV is off" on, nothing stops while the page plays it or is used (pressed, scrolled, typed in); the time starts when that's over. A page that's only left open doesn't count.

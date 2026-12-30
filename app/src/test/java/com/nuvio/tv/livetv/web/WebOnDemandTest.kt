@@ -111,16 +111,20 @@ class WebOnDemandTest {
         try {
             coEvery { prefs.currentSettings() } returns LiveTvSettings(webViewLinks = true); coEvery { repo.movieUrl(any()) } returns "http://line/a.mkv"
             fun told(active: Int, max: Int) = coEvery { channels.readPlaylistConnectionUsage(any()) } returns com.nuvio.tv.livetv.data.PlaylistConnectionUsage(active, max, 0)
-            suspend fun full(before: Boolean = false) = runCatching { web.link("movie:p:a", null, null, before) }.exceptionOrNull() as WebOnDemand.NoConnection?
+            suspend fun full(before: Int = 0) = runCatching { web.link("movie:p:a", null, null, before) }.exceptionOrNull() as WebOnDemand.NoConnection?
             assertNull("Not known", full()); told(1, 2); assertNull(full())
             told(2, 2); full()!!.let { assertEquals("8k", it.provider); assertEquals(2, it.used); assertTrue(it.message!!.contains("Choose another provider")) }
-            assertNull("What it stopped a moment ago is still counted there", full(before = true)); told(3, 2); assertNotNull(full(before = true))
+            assertNull("What it stopped a moment ago is still counted there", full(before = 1)); told(3, 2); assertNotNull(full(before = 1)); assertNull("Two of them", full(before = 2))
             assertEquals("http://line/a.mkv", web.link("movie:p:a", null, null, anyway = true).getString("url"))
             // What the TV itself has open counts at once, also with nothing refused on the TV for it.
             connections.configure(listOf(PlaylistSource("p", "8k", "http://p", maxConnections = 2), PlaylistSource("q", "Mega", "http://q", maxConnections = 1)), emptyMap())
             told(0, 2); connections.hold("a", "p") { "Watching BBC One" }; assertNull(full()); connections.hold("b", "p") { "Recording ITV" }
-            assertEquals(listOf("Watching BBC One", "Recording ITV"), full(before = true)!!.uses); assertEquals("""{"provider":"8k","used":2,"max":2,"uses":["Watching BBC One","Recording ITV"]}""", full()!!.json().toString())
+            assertEquals(listOf("Watching BBC One", "Recording ITV"), full(before = 1)!!.uses); assertEquals("""{"provider":"8k","used":2,"max":2,"uses":["Watching BBC One","Recording ITV"]}""", full()!!.json().toString())
             connections.release("a"); assertNull(full()); connections.hold("c", "q") { "x" }; assertNull("Another provider's", full())
+            // The TV's own that has just ended is still in what the provider says; two that are on count whatever was stopped.
+            told(2, 2); assertNull("A was let go of a moment ago", full()); told(3, 2); assertNotNull(full())
+            connections.hold("d", "p") { "Watching Film4" }; told(3, 2); assertNotNull("B and D", full(before = 3)); connections.release("d")
+            val soon = connections.clock() + connections.COUNTED_AFTER_MS; connections.release("b"); connections.clock = { soon + 60_000 }; told(2, 2); assertNotNull("Long over: someone else's", full())
         } finally { connections.resetForTests() }
     }
 

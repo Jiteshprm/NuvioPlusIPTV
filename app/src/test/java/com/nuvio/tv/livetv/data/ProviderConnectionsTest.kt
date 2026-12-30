@@ -209,4 +209,18 @@ class ProviderConnectionsTest {
         pc.release(player); pc.tryHold(rec("0"), plain.id, label("Recording B"))
         assertNotNull("A recording holds it", pc.check(rec("1"), plain.id, without = player))
     }
+
+    @Test fun `what was let go of lately is known, as the provider goes on counting it`() {
+        var now = 1_000L
+        pc.clock = { now }
+        pc.configure(listOf(xtream, sameLoginM3u, plain), emptyMap())
+        pc.tryHold(player, xtream.id, label("Watching A")); assertEquals(0, pc.justLetGo(xtream.id))
+        repeat(3) { pc.hold(player, xtream.id, label("Watching B")) }
+        assertEquals("Changing channel, however often: one", 1, pc.justLetGo(xtream.id))
+        pc.hold(rec("1"), sameLoginM3u.id, label("Recording")); pc.release(rec("1")); pc.release("nothing")
+        assertEquals("The same login", 2, pc.justLetGo(xtream.id)); assertEquals(0, pc.justLetGo(plain.id))
+        now += 60_000; pc.tryHold(player, plain.id, label("Watching C")); assertEquals("Gone to another account", 2, pc.justLetGo(xtream.id))
+        now += ProviderConnections.COUNTED_AFTER_MS - 60_000; assertEquals("The recording's is over", 1, pc.justLetGo(xtream.id))
+        now += 60_000; assertEquals(0, pc.justLetGo(xtream.id))
+    }
 }

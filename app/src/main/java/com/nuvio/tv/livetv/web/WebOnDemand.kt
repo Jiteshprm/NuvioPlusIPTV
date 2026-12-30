@@ -47,15 +47,15 @@ class WebOnDemand @Inject constructor(
 
     /**
      * Whether [playlistId]'s provider has a connection left for another device: by what this TV counts itself, and by what
-     * the provider says, which knows of the other devices and of movies as well. Not known: yes. [before]: the device asking
-     * has just stopped something from there, which providers go on counting for a while.
+     * the provider says, which knows of the other devices and of movies as well. Not known: yes. What was stopped lately is
+     * taken off that, as providers go on counting it for a while: here, and [before] by the device asking.
      */
-    private suspend fun checkConnection(playlistId: String, before: Boolean) {
+    private suspend fun checkConnection(playlistId: String, before: Int) {
         val source = prefs.playlists.first().firstOrNull { it.id == playlistId } ?: return
         ProviderConnections.busy(playlistId)?.let { throw NoConnection(source.name, it.inUse, it.max, it.uses.filter { u -> u.isNotBlank() }) }
         val told = runCatching { liveRepository.readPlaylistConnectionUsage(source) }.getOrNull() ?: return
         val here = ProviderConnections.inUse(playlistId)
-        val used = maxOf(here, told.activeConnections - if (before) 1 else 0)
+        val used = maxOf(here, told.activeConnections - ProviderConnections.justLetGo(playlistId) - before)
         if (used >= told.maxConnections) throw NoConnection(source.name, used, told.maxConnections, ProviderConnections.usesOf(playlistId))
     }
 
@@ -166,7 +166,7 @@ class WebOnDemand @Inject constructor(
      * with its setting on. The TV has no part in the playing, but the provider has to have a connection left for it
      * ([anyway]: not looked at; [before]: see [checkConnection]).
      */
-    suspend fun link(id: String, season: Int?, episode: Int?, before: Boolean = false, anyway: Boolean = false): JSONObject {
+    suspend fun link(id: String, season: Int?, episode: Int?, before: Int = 0, anyway: Boolean = false): JSONObject {
         if (!prefs.currentSettings().webViewLinks) refuse("Links for the tablet app are off. On the TV: Settings, Live TV, WebView, Links for the tablet app.")
         val item = allowed(id)
         val name = OnDemandDatabase.displayTitle(item.name)

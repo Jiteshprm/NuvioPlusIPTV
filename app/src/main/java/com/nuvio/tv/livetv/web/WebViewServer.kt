@@ -142,7 +142,7 @@ internal class WebViewServer(
                 (q["offset"]?.toIntOrNull() ?: 0).coerceAtLeast(0), (q["limit"]?.toIntOrNull() ?: 60).coerceIn(1, 200), others = q["others"] == "1"))
             "title" -> json(onDemand.title(q["id"].orEmpty()))
             "watch" -> if (q["page"] == "1") { onDemand.page(q["id"].orEmpty()); json(JSONObject()) } else { onDemand.watch(q["id"].orEmpty(), q["season"]?.toIntOrNull(), q["episode"]?.toIntOrNull()); json(JSONObject()) }
-            "link" -> json(onDemand.link(q["id"].orEmpty(), q["season"]?.toIntOrNull(), q["episode"]?.toIntOrNull(), before = q["before"] == "1", anyway = q["anyway"] == "1"))
+            "link" -> json(onDemand.link(q["id"].orEmpty(), q["season"]?.toIntOrNull(), q["episode"]?.toIntOrNull(), before = q["before"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0, anyway = q["anyway"] == "1"))
             "trouble" -> { trouble(session); json(JSONObject()) }
             "recordings" -> json(recordings.list(opened = q["opened"] == "1"))
             "recording" -> said(recordings.recording(q["id"].orEmpty(), q["do"].orEmpty(), q["title"].orEmpty()))
