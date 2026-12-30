@@ -112,7 +112,7 @@ button.held { background: var(--focus) !important; color: #111 !important; }
 .hint { margin: 0; font-size: 12px; color: var(--dim); }
 
 /* ---- Live TV panel */
-#panel { grid-column: 1 / -1; display: grid; grid-template-columns: 250px minmax(0, 1fr) minmax(280px, 380px); gap: 14px; height: 620px; }
+#panel { grid-column: 1 / -1; display: grid; grid-template-columns: 250px minmax(0, 1fr) minmax(320px, 440px); gap: 14px; height: 620px; }
 .col { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .col-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px 8px; font-weight: 600; }
 .col-head #group-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -145,16 +145,33 @@ button.held { background: var(--focus) !important; color: #111 !important; }
 .bar b { display: block; height: 100%; background: #cfcfd4; }
 .empty { padding: 20px 12px; color: var(--dim); }
 
-#info { padding: 16px; overflow-y: auto; }
-#info .head { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; }
-#info .logo { width: 72px; height: 54px; }
-#info .where { font-size: 13px; color: var(--dim); }
-#info h2 { font-size: 20px; line-height: 1.25; margin: 2px 0; text-wrap: balance; }
-#info .when { color: var(--dim); font-size: 14px; }
-#info p { margin: 12px 0; font-size: 14px; color: #cfcfd4; }
-#info h3 { margin: 16px 0 6px; font-size: 13px; color: var(--dim); }
-#info .next { display: flex; gap: 12px; padding: 5px 0; font-size: 14px; }
-#info .next time { color: var(--dim); width: 48px; flex: none; font-variant-numeric: tabular-nums; }
+/* ---- a channel's guide */
+.channel { padding: 0 8px 0 0; }
+.channel .pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 8px 0 8px 10px; background: transparent; text-align: left; }
+.channel .pick:hover, .channel .pick:active { background: transparent; color: inherit; }
+.channel .watch { flex: none; padding: 6px 12px; font-size: 14px; background: var(--raised); }
+.channel:hover .watch { background: #414147; } .channel .watch:hover { background: var(--focus); color: #111; }
+.channel.picked { border-color: #6b6b73; }
+#guide-head { padding: 14px 16px 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; border-bottom: 1px solid var(--line); }
+#guide-head .logo { width: 60px; height: 45px; }
+#guide-head .mid { flex: 1; min-width: 120px; }
+#guide-head h2 { font-size: 17px; line-height: 1.25; margin: 0; overflow-wrap: anywhere; }
+#guide-head small { display: block; font-size: 13px; color: var(--dim); }
+#guide-head .buttons { display: flex; gap: 6px; } #guide-head button { padding: 6px 12px; font-size: 14px; }
+#guide { position: relative; padding-top: 0; }
+#guide .date { position: sticky; top: 0; z-index: 1; padding: 10px 10px 6px; background: var(--card); font-size: 13px; font-weight: 700; }
+.showing { align-items: flex-start; }
+.showing time { width: 48px; flex: none; color: var(--dim); font-variant-numeric: tabular-nums; }
+.showing .mid { flex: 1; min-width: 0; }
+.showing .name { overflow-wrap: anywhere; }
+.showing small { color: var(--dim); font-size: 13px; }
+.showing.gone { color: var(--dim); }
+.showing.live { background: var(--raised); align-items: flex-start; margin: 4px 0; } .showing.live .name { font-weight: 600; }
+.showing.live p { margin: 6px 0 0; font-size: 13px; color: #cfcfd4; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.showing .catchup { flex: none; display: flex; color: var(--dim); padding-top: 3px; } .showing .catchup svg { width: 15px; height: 15px; }
+.showing .mark { flex: none; font-size: 12px; font-weight: 600; color: var(--dim); padding-top: 2px; } .showing .mark.rec { color: var(--rec); }
+.showing .badge { background: #55555c; color: var(--text); font-size: 11px; }
+.menu .red { color: #ff8c90; }
 
 /* ---- Live TV | Recordings */
 #tabs { grid-column: 1 / -1; display: flex; gap: 8px; margin-bottom: -2px; }
@@ -262,7 +279,7 @@ dialog .actions select { width: auto; max-width: 100%; }
 @media (max-width: 1080px) {
   #panel { grid-template-columns: 200px minmax(0, 1fr); height: auto; }
   #groups-col, #channels-col { height: 560px; }
-  #info-col { grid-column: 1 / -1; }
+  #info-col { grid-column: 1 / -1; height: 560px; }
   #rec-body.two { grid-template-columns: 260px minmax(0, 1fr); }
   #od-body { grid-template-columns: 200px minmax(0, 1fr); }
 }
@@ -283,6 +300,7 @@ dialog .actions select { width: auto; max-width: 100%; }
   #tabs { overflow-x: auto; scrollbar-width: none; } #tabs button { white-space: nowrap; padding: 8px 14px; }
   #od-body { grid-template-columns: minmax(0, 1fr); height: auto; } #od-body .col { height: 230px; } #od-titles { max-height: 70vh; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); padding: 10px; }
   .games { grid-template-columns: minmax(0, 1fr); }
+  .channel .num { display: none; } .channel .watch { min-width: 44px; min-height: 40px; } .channel .watch .word { display: none; }
   .channels-of .line { flex-wrap: wrap; } .channels-of .mid { min-width: calc(100% - 60px); }
   #rec-body .card.detail { padding: 14px; }
 }

@@ -925,7 +925,7 @@ private fun LiveTvGuideScreenBody(
         }
         // Sports: a replay asked for while the guide was already open.
         com.nuvio.tv.livetv.sports.SportsLaunch.takeCatchup()?.let { c ->
-            viewModel.sportsChannelByKey(c.channelKey)?.let { ch -> viewModel.playCatchup(ch, c.program) }
+            viewModel.sportsChannelByKey(c.channelKey)?.let { ch -> viewModel.playReplay(ch, c.program, c.between) }
         }
     }
     LaunchedEffect(focusGroupsOnOpen) {
@@ -957,7 +957,7 @@ private fun LiveTvGuideScreenBody(
         // Sports: "Watch from the start" on a game (a replay through the channel's catch-up).
         com.nuvio.tv.livetv.sports.SportsLaunch.takeCatchup()?.let { c ->
             val ch = viewModel.sportsChannelByKey(c.channelKey)
-            if (ch != null && viewModel.playCatchup(ch, c.program)) {
+            if (ch != null && viewModel.playReplay(ch, c.program, c.between)) {
                 goFullscreen()
                 return@LaunchedEffect
             }

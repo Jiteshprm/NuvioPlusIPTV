@@ -154,8 +154,8 @@ object SportsLaunch {
     fun peekOpenEvent(): String? = openEvent
     fun takeOpenFrom(): Origin? = openFrom.also { openFrom = null }
 
-    /** A replay from the start, for Live TV to start when it opens. */
-    data class Catchup(val channelKey: String, val program: com.nuvio.tv.livetv.model.EpgProgram)
+    /** A replay from the start, for Live TV to start when it opens. [between]: a stretch of catch-up, picked by its times. */
+    data class Catchup(val channelKey: String, val program: com.nuvio.tv.livetv.model.EpgProgram, val between: Boolean = false)
 
     /** A network channel can return to Sports without having an associated game. */
     private data class SportsReturn(val eventId: String?)

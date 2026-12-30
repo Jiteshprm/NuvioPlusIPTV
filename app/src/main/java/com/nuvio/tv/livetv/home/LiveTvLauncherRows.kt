@@ -392,7 +392,9 @@ object LiveTvLauncherRows {
      * (plays that channel full screen) or nuvio://livetv/game/<event id> (the best channel for
      * that game, or its page in Sports if no channel is known yet). The web view's nuvio://livetv/recording/<id>
      * plays a recording, with ?start=1 from its beginning; Back goes to Recordings. Its nuvio://livetv/ondemand/<title>
-     * plays a movie, or with ?season= and ?episode= an episode, from the provider.
+     * plays a movie, or with ?season= and ?episode= an episode, from the provider. nuvio://livetv/replay/now is the past show
+     * it has just been given (see [SportsLaunch.catchup]); nuvio://livetv/title/<id> and nuvio://livetv/search/<name> find a
+     * show in Nuvio.
      */
     suspend fun open(context: Context, navController: NavController, url: String) {
         val app = context.applicationContext
@@ -409,6 +411,22 @@ object LiveTvLauncherRows {
             val there = withTimeoutOrNull(10_000) { entry.liveTvRecorder().recordings.first { list -> list.any { it.id == arg } } } != null
             if (there) com.nuvio.tv.livetv.record.RecordingLaunch.open(arg, uri.getQueryParameter("start") == "1", Screen.Recordings.route)
             navController.navigate(if (there) Screen.LiveTvPlayer.route else Screen.Recordings.route) { launchSingleTop = true }
+            return
+        }
+        if (kind == "replay") {
+            navController.navigate(if (SportsLaunch.catchupWaiting) Screen.LiveTvPlayer.route else Screen.LiveTv.route) { launchSingleTop = true }
+            return
+        }
+        if (kind == "title") {
+            navController.navigate(Screen.Detail.createRoute(
+                itemId = arg, itemType = uri.getQueryParameter("type") ?: "movie", addonBaseUrl = uri.getQueryParameter("addon")?.takeIf { it.isNotBlank() },
+                returnFocusSeason = uri.getQueryParameter("season")?.toIntOrNull(), returnFocusEpisode = uri.getQueryParameter("episode")?.toIntOrNull(),
+            )) { launchSingleTop = true }
+            return
+        }
+        if (kind == "search") {
+            com.nuvio.tv.livetv.ui.LiveTvSearchBridge.request(arg)
+            navController.navigate(Screen.Search.route) { launchSingleTop = true }
             return
         }
         if (kind == "ondemand") {

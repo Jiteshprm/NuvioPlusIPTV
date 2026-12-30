@@ -38,6 +38,7 @@ internal interface WebViewEntryPoint {
     fun webRecordings(): WebRecordings
     fun webSports(): WebSports
     fun webOnDemand(): WebOnDemand
+    fun webGuide(): WebGuide
 }
 
 /** Opens and closes the web view's server as Settings › Live TV › WebView says. */
@@ -104,10 +105,10 @@ object WebViewHost {
             try {
                 val at = addresses(w.host)
                 val issuer = if (doors.https != null) ({ certificate.issuer().encoded }) else null
-                doors.http?.let { servers += WebViewServer(app, w.host, it, entry.webLiveTv(), entry.webRecordings(), entry.webSports(), entry.webOnDemand(), doors, issuer) }
+                doors.http?.let { servers += WebViewServer(app, w.host, it, entry.webLiveTv(), entry.webRecordings(), entry.webSports(), entry.webOnDemand(), entry.webGuide(), doors, issuer) }
                 val shown = doors.https?.let { port ->
                     val (sockets, mine) = certificate.open(at)
-                    servers += WebViewServer(app, w.host, port, entry.webLiveTv(), entry.webRecordings(), entry.webSports(), entry.webOnDemand(), doors, issuer, sockets)
+                    servers += WebViewServer(app, w.host, port, entry.webLiveTv(), entry.webRecordings(), entry.webSports(), entry.webOnDemand(), entry.webGuide(), doors, issuer, sockets)
                     mine
                 }
                 servers.forEach { it.start(READ_TIMEOUT_MS, true) }

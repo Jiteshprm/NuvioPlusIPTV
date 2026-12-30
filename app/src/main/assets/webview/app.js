@@ -382,7 +382,7 @@ showRemote(false);
 const KEYBOARD = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', Backspace: 'back', PageUp: 'chup', PageDown: 'chdown' };
 const keyboardKey = (e) => (e.ctrlKey || e.metaKey || e.altKey ? null : KEYBOARD[e.key] || (/^[0-9]$/.test(e.key) ? e.key : null));
 /** Keys belong to the page itself in the search box, the lists and the video. */
-const ownKeys = (t) => t.closest && t.closest('input, select, .list, video, #stage-bar, #elsewhere, #remote-hide, #remote-show, #tabs, #recordings, #ondemand, #sports, dialog');
+const ownKeys = (t) => t.closest && t.closest('input, select, .list, video, #stage-bar, #elsewhere, #remote-hide, #remote-show, #tabs, #guide-head, #recordings, #ondemand, #sports, dialog');
 addEventListener('keydown', (e) => {
   const key = keyboardKey(e);
   if (!key || ownKeys(e.target)) return;
@@ -496,7 +496,9 @@ function catchupIcon() {
 
 function fillChannel(row, c) {
   row.replaceChildren();
-  row.append(el('span', 'num', c.number), logo(c));
+  const pick = el('button', 'pick');
+  pick.onclick = () => pickGuide(c.key);
+  pick.append(el('span', 'num', c.number), logo(c));
   const mid = el('div', 'mid');
   const name = el('div', 'title');
   name.append(el('span', 'name', c.name));
@@ -504,17 +506,26 @@ function fillChannel(row, c) {
   if (c.favorite) name.append(el('span', 'star', '★'));
   mid.append(name, el('div', 'now', c.now ? `${c.now.title} · ${clock(c.now.start)} – ${clock(c.now.stop)}` : 'No information'));
   if (c.now) mid.append(progress(c.now));
-  row.append(mid);
-  if (c.recording) { const d = el('span', 'dot'); d.title = 'Recording'; row.append(d); }
-  row.append(el('span', 'tag'));
+  pick.append(mid);
+  if (c.recording) { const d = el('span', 'dot'); d.title = 'Recording'; pick.append(d); }
+  row.append(pick, el('span', 'tag'), watchButton(c));
+}
+
+/** Changing the TV's channel is a button of its own: a click on the channel only opens its guide. */
+function watchButton(c) {
+  const b = el('button', 'watch');
+  b.title = `Watch ${c.name} on the TV`;
+  b.setAttribute('aria-label', b.title);
+  b.append(el('span', '', '▶'), el('span', 'word', ' Watch'));
+  b.onclick = () => zap(c);
+  return b;
 }
 
 function addChannel(c) {
   for (const s of c.separators || []) $('channels').append(separator(s));
-  const row = el('button', 'row channel');
+  const row = el('div', 'row channel');
   row.channelKey = c.key;
   fillChannel(row, c);
-  row.onclick = () => zap(c);
   $('channels').append(row);
 }
 
@@ -523,6 +534,7 @@ async function zap(c) {
   try {
     await api('zap', { channel: c.key }, 'POST');
     toast(`Switching to ${c.name}`);
+    followTv();
     shotSoon(3000);
     setTimeout(poll, 700);
   } catch (e) { markPlaying(); toast(e.message); }
@@ -534,6 +546,8 @@ function markPlaying(key) {
     const on = row.channelKey === playing;
     row.classList.toggle('on', on);
     row.querySelector('.tag').textContent = on ? 'PLAYING' : '';
+    row.querySelector('.watch').hidden = on;
+    row.classList.toggle('picked', row.channelKey === guideKey);
   }
 }
 
@@ -566,42 +580,6 @@ async function refreshShows() {
     });
     markPlaying();
   } catch (e) { /* the next time */ }
-}
-
-// ---------------------------------------------------------------- what's on
-
-let infoText = '';
-
-async function loadInfo() {
-  const answer = await api('info');
-  const text = JSON.stringify(answer) + Math.floor(Date.now() / 60000);
-  if (text === infoText) return;
-  infoText = text;
-  const box = $('info');
-  box.replaceChildren();
-  const c = answer.channel;
-  if (!c) { box.append(el('div', 'empty', 'Nothing is playing. Pick a channel from the list.')); return; }
-  const head = el('div', 'head');
-  const words = el('div');
-  const show = answer.now;
-  words.append(el('div', 'where', `${c.number ? c.number + ' · ' : ''}${c.name}${answer.title ? '' : ' · On now'}`));
-  words.append(el('h2', '', answer.title || (show ? show.title : 'No information')));
-  if (!answer.title && show) {
-    const left = Math.max(0, Math.round((show.stop - Date.now() - skew) / 60000));
-    words.append(el('div', 'when', `${show.episode ? show.episode + ' · ' : ''}${clock(show.start)} – ${clock(show.stop)} · ${left} min left`));
-  }
-  head.append(logo(c), words);
-  box.append(head);
-  if (!answer.title && show) box.append(progress(show));
-  if (!answer.title && show && show.description) box.append(el('p', '', show.description));
-  if (answer.next && answer.next.length && !answer.title) {
-    box.append(el('h3', '', 'Next'));
-    for (const n of answer.next) {
-      const line = el('div', 'next');
-      line.append(el('time', '', clock(n.start)), el('span', '', n.title));
-      box.append(line);
-    }
-  }
 }
 
 // ---------------------------------------------------------------- keeping up
@@ -668,7 +646,7 @@ async function poll() {
     const c = state.channel;
     $('playing-name').textContent = c ? c.name + (state.paused ? ' · paused' : state.buffering ? ' · loading' : '') : '';
     const changed = !before || (before.channel && before.channel.key) !== (c && c.key) || before.title !== state.title;
-    if (changed) { markPlaying(); loadInfo().catch(() => {}); if (before) shotSoon(2500); }
+    if (changed) { markPlaying(); loadGuide(); if (before) shotSoon(2500); }
     if (!before) { await loadGroups(); await loadChannels(true); takeShot(true); }
   } catch (e) {
     if (++misses > 1) { $('link').textContent = 'Not connected'; $('link').className = 'off'; $('tv').hidden = $('drive').hidden = true; }
@@ -676,7 +654,8 @@ async function poll() {
 }
 
 setInterval(() => { if (!document.hidden) poll(); }, 2000);
-setInterval(() => { if (!document.hidden) { loadInfo().catch(() => {}); refreshShows(); } }, 30000);
+setInterval(() => { if (!document.hidden) { loadGuide(); refreshShows(); } }, 30000);
 setInterval(() => { if (!document.hidden && state) loadGroups().catch(() => {}); }, 60000);
 addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
-poll();
+// The other scripts are there by then.
+addEventListener('DOMContentLoaded', poll);

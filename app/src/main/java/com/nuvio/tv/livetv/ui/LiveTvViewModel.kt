@@ -562,6 +562,19 @@ class LiveTvViewModel @Inject constructor(
         return true
     }
 
+    override fun onWebReplay(channel: LiveChannel, program: EpgProgram, between: Boolean): Boolean {
+        _catchup.value?.takeIf { it.recordingId != null && _recordingEnded.value == null }?.let { saveRecordingSpot(it) }
+        if (!playReplay(channel, program, between)) return false
+        com.nuvio.tv.livetv.record.RecordingLaunch.clearReturn()
+        return true
+    }
+
+    override fun onWebSavePast(channel: LiveChannel, program: EpgProgram, times: com.nuvio.tv.livetv.record.PickedTimes?): Boolean = recordPast(channel, program, times)
+
+    /** A past show from its start or, with [between], a stretch of catch-up that goes back to live at its end. */
+    fun playReplay(channel: LiveChannel, program: EpgProgram, between: Boolean): Boolean =
+        if (between) playBetween(channel, com.nuvio.tv.livetv.record.PickedTimes(program.title, program.startMs, program.stopMs)) else playCatchup(channel, program)
+
     /** A replay that stopped: start it again from where it got to. */
     override fun onCatchupStalled(): Boolean {
         val s = _catchup.value

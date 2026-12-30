@@ -114,12 +114,9 @@ class WebLiveTvTest {
         assertFalse(live.zap("no such channel"))
     }
 
-    @Test fun `what's playing, with what's next`() = runBlocking {
-        assertFalse(live.info().has("channel")); assertFalse(live.state().has("channel"))
+    @Test fun `what's playing`() = runBlocking {
+        assertFalse(live.state().has("channel"))
         playing.value = LivePlaybackState(channelKey = "c1")
-        val i = live.info()
-        assertEquals("Channel 1", i.getJSONObject("channel").getString("name")); assertEquals("All of it", i.getJSONObject("now").getString("description"))
-        assertEquals("Weather", i.list("next").single().getString("title"))
         val s = live.state()
         assertEquals("c1", s.getJSONObject("channel").getString("key")); assertFalse(s.getJSONObject("stream").getBoolean("ready")); assertTrue(s.getJSONObject("stream").has("why"))
     }

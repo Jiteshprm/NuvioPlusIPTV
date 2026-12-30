@@ -23,8 +23,9 @@ class WebViewServerTest {
     private val recordings = mockk<WebRecordings>()
     private val sports = mockk<WebSports>()
     private val onDemand = mockk<WebOnDemand>()
+    private val guide = mockk<WebGuide>()
     private val port = ServerSocket(0).use { it.localPort }
-    private val server = WebViewServer(mockk(), "127.0.0.1", port, live, recordings, sports, onDemand)
+    private val server = WebViewServer(mockk(), "127.0.0.1", port, live, recordings, sports, onDemand, guide)
 
     @Before fun open() {
         coEvery { live.state() } returns JSONObject().put("app", "TV")
@@ -32,7 +33,6 @@ class WebViewServerTest {
         coEvery { live.zap("a|b c") } returns true
         coEvery { live.zap("gone") } returns false
         coEvery { live.zap("locked") } throws WebRemote.Refused("Locked")
-        coEvery { live.info() } throws IllegalStateException("broken")
         server.start(5_000, true)
     }
 
@@ -59,6 +59,13 @@ class WebViewServerTest {
         assertEquals(405, ask("/api/watch?id=movie:p:1").first)
         coEvery { onDemand.titles(any(), any(), any(), any(), any()) } answers { JSONObject().put("asked", args.dropLast(1).joinToString("|")) }
         assertEquals("SERIES|g|a b|0|200", ask("/api/titles?kind=series&group=g&q=a%20b&offset=-3&limit=999").second.getString("asked"))
+    }
+
+    @Test fun `what's done with a show is only done with a post`() {
+        coEvery { guide.act("a", 5L, "record", "A b", 6L, 7L, setOf(2, 3)) } returns "Saving"
+        assertEquals("Saving", ask("/api/act?channel=a&start=5&do=record&title=A%20b&from=6&to=7&days=2,3", "POST").second.getString("message"))
+        assertEquals(405, ask("/api/act?channel=a&start=5&do=play").first)
+        coEvery { guide.show("a", 5L) } returns JSONObject().put("title", "x"); assertEquals("x", ask("/api/show?channel=a&start=5").second.getString("title"))
     }
 
     @Test fun `every file of the page is there to be asked for`() {
@@ -103,6 +110,7 @@ class WebViewServerTest {
         assertEquals(409, ask("/api/zap?channel=gone", "POST").first)
         assertEquals("Locked", ask("/api/zap?channel=locked", "POST").second.getString("error"))
         assertEquals("Unknown key", ask("/api/key?key=reboot;rm&action=down", "POST").second.getString("error"))
-        assertEquals(500, ask("/api/info").first)
+        coEvery { guide.channelShows("a") } throws IllegalStateException("broken")
+        assertEquals(500, ask("/api/guide?channel=a").first)
     }
 }

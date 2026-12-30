@@ -9,6 +9,8 @@ uses the box instead and leaves this file alone.
 -->
 
 ## Live TV
+- Changed on the WebView page: a click on a channel opens its guide on the right instead of changing the channel of the TV; Watch at the end of the row does that. The guide goes back as far as the provider keeps shows on channels with catch-up, and begins with what is on now on the others. Now goes back to what is on.
+- New on the WebView page: a click on a show in the guide has the same choices as OK on it in the list over full screen: Watch from the start, Record, Play between and Record between for past ones, Watch now and Backups for the one on now, Find in Nuvio, Record, Remind me and the Calendar for those to come. Try them with a channel in full screen, with a recording playing, and with another page of the app on the TV; also a past show with the provider's only connection in use by the TV.
 - New: Stream info says whether the picture is interlaced, as 1080i or 1080p, and has a Stream ID: the end of the link, such as 234.ts, without the login. Check it on an interlaced channel such as PT| RTP 1, on an ordinary one, and with a past show and a recording playing.
 - New: in Assign EPG (hold OK on a channel), Left goes to the top of the list and Right to its end. Try it with a big guide, more than once, and after Search, Next channel and picking one: the highlight should go back to the channel in use then, as before.
 - Fixed: a channel whose picture froze while its sound went on was left like that. After 6 seconds it is started once from scratch, and if it freezes again within 10 minutes another copy of the channel is tried. Seen on Amlogic boxes with interlaced channels. Radio channels with a still picture, and a paused channel, should be left alone.

@@ -20,7 +20,7 @@ import org.json.JSONObject
 /** The web view's page and what it asks for. Only answers its own page (see [WebAccess]). */
 internal class WebViewServer(
     private val context: Context, host: String, port: Int, private val liveTv: WebLiveTv, private val recordings: WebRecordings,
-    private val sports: WebSports, private val onDemand: WebOnDemand,
+    private val sports: WebSports, private val onDemand: WebOnDemand, private val guide: WebGuide,
     /** Every way the page is open, this one included. */
     private val doors: Doors = Doors(http = port),
     /** The certificate to install for https without warnings, or null without https. */
@@ -118,7 +118,9 @@ internal class WebViewServer(
             "groups" -> json(liveTv.groups())
             "channels" -> json(liveTv.channels(q["group"].orEmpty(), q["q"].orEmpty().trim(),
                 (q["offset"]?.toIntOrNull() ?: 0).coerceAtLeast(0), (q["limit"]?.toIntOrNull() ?: 100).coerceIn(1, 200)))
-            "info" -> json(liveTv.info())
+            "guide" -> json(guide.channelShows(q["channel"].orEmpty()))
+            "show" -> json(guide.show(q["channel"].orEmpty(), time(q["start"])))
+            "act" -> said(guide.act(q["channel"].orEmpty(), time(q["start"]), q["do"].orEmpty(), q["title"].orEmpty(), time(q["from"]), time(q["to"]), days(q["days"])))
             "shot.jpg" -> WebScreen.picture(context)?.let { bytes ->
                 newFixedLengthResponse(Response.Status.OK, "image/jpeg", bytes.inputStream(), bytes.size.toLong()).fresh()
             } ?: failed(Response.Status.CONFLICT, "Another app is on the TV, so there's no picture of it.")
@@ -209,12 +211,12 @@ internal class WebViewServer(
         private const val TAG = "WebViewServer"
         private const val TS = "video/mp2t"
         /** What changes something: only on a POST. */
-        private val CHANGES = setOf("key", "zap", "recording", "schedule", "rule", "record", "watch")
+        private val CHANGES = setOf("key", "zap", "recording", "schedule", "rule", "record", "watch", "act")
         private const val HLS = "application/vnd.apple.mpegurl"
         private val PIECE = Regex("/hls/(\\d+)/(\\d+)\\.ts")
         val FILES = mapOf(
             "index.html" to "text/html; charset=utf-8", "style.css" to "text/css; charset=utf-8",
-            "app.js" to "text/javascript; charset=utf-8", "recordings.js" to "text/javascript; charset=utf-8", "sports.js" to "text/javascript; charset=utf-8", "ondemand.js" to "text/javascript; charset=utf-8",
+            "app.js" to "text/javascript; charset=utf-8", "guide.js" to "text/javascript; charset=utf-8", "recordings.js" to "text/javascript; charset=utf-8", "sports.js" to "text/javascript; charset=utf-8", "ondemand.js" to "text/javascript; charset=utf-8",
             "tidy.js" to "text/javascript; charset=utf-8", "mpegts.js" to "text/javascript; charset=utf-8",
         )
     }

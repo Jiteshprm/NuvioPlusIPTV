@@ -457,7 +457,7 @@ internal fun MuiLiveTvScreen(
             com.nuvio.tv.livetv.sports.SportsLaunch.takeCatchup()?.let { c ->
                 vm.sportsChannelByKey(c.channelKey)?.let { ch ->
                     openArchiveFullScreen()
-                    vm.playCatchup(ch, c.program)
+                    vm.playReplay(ch, c.program, c.between)
                 }
             }
             listWasShown = false // straight into full screen: no earlier list position to keep
@@ -468,7 +468,7 @@ internal fun MuiLiveTvScreen(
             val ch = vm.sportsChannelByKey(c.channelKey)
             if (ch != null) {
                 openArchiveFullScreen()
-                if (vm.playCatchup(ch, c.program)) return@LaunchedEffect
+                if (vm.playReplay(ch, c.program, c.between)) return@LaunchedEffect
                 full = false
             }
         }

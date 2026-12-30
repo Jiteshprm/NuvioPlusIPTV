@@ -66,7 +66,7 @@ class WebCertificateTest {
 
     @Test fun `a browser with it installed gets the page over https, one without it doesn't`() {
         val w = made(); val port = ServerSocket(0).use { it.localPort }
-        val server = WebViewServer(mockk(), "127.0.0.1", port, mockk(), mockk(), mockk(), mockk(), WebViewServer.Doors(https = port), { w.issuer().encoded }, w.open(home).first, firstByte = { 0x16 })
+        val server = WebViewServer(mockk(), "127.0.0.1", port, mockk(), mockk(), mockk(), mockk(), mockk(), WebViewServer.Doors(https = port), { w.issuer().encoded }, w.open(home).first, firstByte = { 0x16 })
         server.start(5_000, true)
         try {
             val url = URL("https://127.0.0.1:$port/certificate.crt")
@@ -80,7 +80,7 @@ class WebCertificateTest {
 
     @Test fun `someone who leaves out https is sent there`() {
         val port = ServerSocket(0).use { it.localPort }
-        val server = WebViewServer(mockk(), "127.0.0.1", port, mockk(), mockk(), mockk(), mockk(), WebViewServer.Doors(https = port), null, made().open(home).first, firstByte = { 'G'.code })
+        val server = WebViewServer(mockk(), "127.0.0.1", port, mockk(), mockk(), mockk(), mockk(), mockk(), WebViewServer.Doors(https = port), null, made().open(home).first, firstByte = { 'G'.code })
         server.start(5_000, true)
         try {
             val c = (URL("http://127.0.0.1:$port/a?b=c").openConnection() as java.net.HttpURLConnection).apply { instanceFollowRedirects = false }

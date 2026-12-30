@@ -162,21 +162,6 @@ class WebLiveTv @Inject constructor(
         })
     }
 
-    /** What's playing: its show with the description, and the ones after it. */
-    suspend fun info(): JSONObject {
-        val channel = playing() ?: return JSONObject()
-        val out = JSONObject().put("channel", json(channel)).put("title", playback.state.value.catchupTitle)
-        val shift = prefs.currentSettings().epgOffsetMinutes * 60_000L
-        val now = System.currentTimeMillis() - shift
-        val list = repository.listingsBetween(channel.key, now, now + NEXT_MS).sortedBy { it.startMs }
-        fun shown(p: EpgProgram) = json(p.copy(startMs = p.startMs + shift, stopMs = p.stopMs + shift))
-        list.firstOrNull { it.isLive(now) && !LiveTvRepository.isPlaceholderTitle(it.title) }?.let { p ->
-            val about = p.description ?: repository.programDetails(channel.key, p.startMs)?.description
-            out.put("now", shown(p).put("description", about))
-        }
-        return out.put("next", JSONArray().apply { list.filter { it.startMs > now }.take(6).forEach { put(shown(it)) } })
-    }
-
     /** Plays [key] on the TV. False when the app isn't on it and can't be brought there. */
     suspend fun zap(key: String): Boolean {
         val channel = channelStore.displayedChannel(key) ?: channelStore.displayedChannel(ChannelPlacement.baseKeyOf(key)) ?: return false
@@ -199,6 +184,5 @@ class WebLiveTv @Inject constructor(
 
     private companion object {
         const val KEPT = 4
-        const val NEXT_MS = 12 * 60 * 60_000L
     }
 }

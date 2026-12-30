@@ -58,6 +58,10 @@ class LiveTvPlayerHooks @Inject constructor(
         fun onWebZap(channel: LiveChannel): Boolean = false
         /** A recording picked in the web view, with this screen on the TV. False: it can't play it. */
         fun onWebRecording(recordingId: String, fromStart: Boolean, poster: String?): Boolean = false
+        /** A past show, or with [between] a stretch of catch-up, picked in the web view with this screen on the TV. False: it can't play it. */
+        fun onWebReplay(channel: LiveChannel, program: com.nuvio.tv.livetv.model.EpgProgram, between: Boolean): Boolean = false
+        /** Record on a past show in the web view, while what plays here holds the provider's last connection. True: this screen stopped that and shows the download. */
+        fun onWebSavePast(channel: LiveChannel, program: com.nuvio.tv.livetv.model.EpgProgram, times: com.nuvio.tv.livetv.record.PickedTimes?): Boolean = false
     }
 
     /** Main thread. */
@@ -66,6 +70,14 @@ class LiveTvPlayerHooks @Inject constructor(
     /** Main thread. */
     internal fun playRecordingFromWeb(recordingId: String, fromStart: Boolean, poster: String?): Boolean =
         newestOwner()?.onWebRecording(recordingId, fromStart, poster) == true
+
+    /** Main thread. */
+    internal fun replayFromWeb(channel: LiveChannel, program: com.nuvio.tv.livetv.model.EpgProgram, between: Boolean): Boolean =
+        newestOwner()?.onWebReplay(channel, program, between) == true
+
+    /** Main thread. */
+    internal fun savePastFromWeb(channel: LiveChannel, program: com.nuvio.tv.livetv.model.EpgProgram, times: com.nuvio.tv.livetv.record.PickedTimes?): Boolean =
+        newestOwner()?.onWebSavePast(channel, program, times) == true
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val owners = ArrayList<Owner>()
