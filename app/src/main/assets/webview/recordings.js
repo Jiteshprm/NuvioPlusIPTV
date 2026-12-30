@@ -56,6 +56,8 @@ async function act(path, params, done) {
 }
 
 async function play(r, what) {
+  // Its file is on the box: the page has nothing to stream while it plays.
+  if (what !== 'live' && streaming) stopStream('The TV plays a recording now.');
   if (await act('recording', { id: r.id, do: what }, what === 'live' ? `Switching to ${r.channel}` : `Playing ${r.title} on the TV`)) { shotSoon(3500); setTimeout(poll, 900); }
 }
 

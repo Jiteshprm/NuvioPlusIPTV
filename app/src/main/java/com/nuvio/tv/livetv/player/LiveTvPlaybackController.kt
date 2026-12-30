@@ -822,6 +822,7 @@ class LiveTvPlaybackController @Inject constructor(
         }
         savedRecordingId = recordingId
         savedRecordingPlaylist = playlist
+        com.nuvio.tv.livetv.web.WebStream.playsFile(playlist) { p.currentPosition }
         replayLocal = true
         archiveStartPending = false
         leadSeekMs = 0L
@@ -960,6 +961,7 @@ class LiveTvPlaybackController @Inject constructor(
                 return@launch
             }
             val source = localRecordingSource(android.net.Uri.fromFile(playlist), RECORDING_LIVE_OFFSET_MS)
+            com.nuvio.tv.livetv.web.WebStream.playsFile(playlist) { p.currentPosition }
             // (A start of exactly 0 is read as "none given" and opens at the newest piece.)
             if (from != null) p.setMediaSource(source, ((savedSec() * 1000).toLong() - savedPast(from)).coerceAtLeast(1_000L))
             else p.setMediaSource(source)
@@ -2072,6 +2074,7 @@ class LiveTvPlaybackController @Inject constructor(
         // from carries on; only watching it stops).
         if (_shiftStartedAt.value != null || timeshift.session != null) stopShift()
         if (_recordingPlayback.value != null) { _recordingPlayback.value = null; shiftJob?.cancel() }
+        com.nuvio.tv.livetv.web.WebStream.nothing()
         _player?.stop()
         _player?.clearMediaItems()
         guidePreview = null

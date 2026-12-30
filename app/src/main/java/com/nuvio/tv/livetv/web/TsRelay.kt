@@ -81,6 +81,9 @@ internal class TsRelay(private val maxQueue: Int = 12 shl 20, private val maxGro
         restart()
     }
 
+    /** What's played doesn't come by here: nothing is on, whatever still arrives of streams before [id]. */
+    @Synchronized fun leave(id: Long) { source = maxOf(source, id); reset() }
+
     /** The bytes that follow don't carry on from the last ones packet by packet (another piece of the same stream). */
     @Synchronized fun newPiece() { fill = 0; synced = false }
 

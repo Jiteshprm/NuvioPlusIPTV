@@ -153,10 +153,12 @@ class WebLiveTv @Inject constructor(
 
     private fun stream(playing: Boolean, paused: Boolean): JSONObject {
         val format = WebStream.relay.format
-        val ready = playing && format != null && !paused
-        return JSONObject().put("ready", ready).put("video", format?.video).put("audio", format?.audio).put("aac", WebSound.can(format?.audio)).put("why", when {
+        val local = WebStream.local != null
+        val ready = playing && format != null && !paused && !local
+        return JSONObject().put("ready", ready).put("recording", playing && local).put("video", format?.video).put("audio", format?.audio).put("aac", WebSound.can(format?.audio)).put("why", when {
             ready -> null
             !playing -> "Nothing is playing on the TV. Pick a channel below."
+            local -> "The TV is playing a recording from its drive, and that can't be streamed here."
             paused -> "The TV is paused."
             else -> "Waiting for this channel. If it stays like this, its stream isn't one that can be copied."
         })

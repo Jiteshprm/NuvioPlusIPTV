@@ -73,7 +73,11 @@ internal object WebScreen {
             val videos = surfaces(w)
             for (v in videos) {
                 val copy = copyOf(v)
-                val picture = copy ?: withContext(Dispatchers.IO) { withTimeoutOrNull(6_000) { WebStream.still(context, WIDTH, WIDTH * 9 / 16) } } ?: continue
+                val local = WebStream.local
+                val at = local?.positionMs?.invoke() ?: 0L
+                val picture = copy ?: withContext(Dispatchers.IO) {
+                    withTimeoutOrNull(6_000) { if (local != null) WebStream.still(local.playlist, at, WIDTH, WIDTH * 9 / 16) else WebStream.still(context, WIDTH, WIDTH * 9 / 16) }
+                } ?: continue
                 canvas.drawBitmap(picture, null, fitted(picture, place(v, scale), keepShape = copy == null), smooth)
             }
             val face = copyOf(w, scale) ?: continue

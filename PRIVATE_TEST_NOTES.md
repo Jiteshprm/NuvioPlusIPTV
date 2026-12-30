@@ -9,6 +9,7 @@ uses the box instead and leaves this file alone.
 -->
 
 ## Live TV
+- Fixed: with a recording playing on the TV, the WebView page still had the channel that was on before it: Stream played its last seconds, and the picture was its last one. Stream is off while a recording plays, a stream that is on stops, and the picture is of the recording. Play one with the page streaming a channel, then go back to a channel and stream again.
 - Fixed: Play on the TV on the On Demand tab of the WebView page did nothing. A film or an episode should start within seconds, from any page of the app and with a channel on. New beside it: Show on the TV, which opens the title's own page there, with Play on it.
 - Changed on the WebView page: a click on a channel opens its guide on the right instead of changing the channel of the TV; Watch at the end of the row does that. The guide goes back as far as the provider keeps shows on channels with catch-up, and begins with what is on now on the others. Now goes back to what is on.
 - New on the WebView page: a click on a show in the guide has the same choices as OK on it in the list over full screen: Watch from the start, Record, Play between and Record between for past ones, Watch now and Backups for the one on now, Find in Nuvio, Record, Remind me and the Calendar for those to come. Try them with a channel in full screen, with a recording playing, and with another page of the app on the TV; also a past show with the provider's only connection in use by the TV.

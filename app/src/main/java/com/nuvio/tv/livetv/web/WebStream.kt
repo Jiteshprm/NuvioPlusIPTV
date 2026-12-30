@@ -32,12 +32,25 @@ internal object WebStream {
     @UnstableApi
     fun next(): (HttpDataSource.Factory) -> HttpDataSource.Factory {
         val id = ids.incrementAndGet()
-        if (on) relay.reset()
+        local = null
+        if (on) relay.leave(id)
         return { factory -> wrap(factory, id) }
     }
 
     /** One stream read by something other than the player's own loader (the rewind buffer). */
-    fun input(): Input = Input(ids.incrementAndGet())
+    fun input(): Input { local = null; return Input(ids.incrementAndGet()) }
+
+    /** A recording the TV plays from its drive, and where it is in it (asked on the main thread). */
+    class Local(val playlist: File, val positionMs: () -> Long)
+
+    /** Set while one plays. None of it comes past here, so there's nothing to stream: only what was on before it. */
+    @Volatile var local: Local? = null
+        private set
+
+    fun playsFile(playlist: File, positionMs: () -> Long) { relay.leave(ids.incrementAndGet()); local = Local(playlist, positionMs) }
+
+    /** Nothing is played any more. */
+    fun nothing() { relay.leave(ids.incrementAndGet()); local = null }
 
     class Input internal constructor(private val id: Long) {
         private var piece: Piece? = null
@@ -112,6 +125,7 @@ internal object WebStream {
     }
 
     private const val PROBE = 188 * 4
+    private const val MOST_PIECE = 64L * 1024 * 1024
 
     internal fun isTransportStream(b: ByteArray): Boolean =
         (0 until 188).any { i -> b[i] == TsRelay.SYNC && b[i + 188] == TsRelay.SYNC && b[i + 376] == TsRelay.SYNC }
@@ -123,10 +137,28 @@ internal object WebStream {
         val file = File(context.cacheDir, "webview-still.ts")
         return try {
             file.writeBytes(bytes)
-            // Android's own reader gives the full size, but may want a decoder the playing video needs.
-            val full = if (SeekThumbDecoders.safe(mime, 1920, 1080)) runCatching { decode(file, maxW, maxH) }.getOrNull() else null
-            full ?: runCatching { NativeThumbs.Reader.open(file.path)?.let { r -> try { r.frameAt(0, 320, 180) } finally { r.close() } } }.getOrNull()
+            picture(file, mime, maxW, maxH)
         } catch (_: java.io.IOException) { null } finally { file.delete() }
+    }
+
+    /** A picture of the piece of the recording in [playlist] that's playing at [atMs]. Slow, as [still]. */
+    @Synchronized fun still(playlist: File, atMs: Long, maxW: Int, maxH: Int): Bitmap? {
+        val piece = runCatching { pieceAt(playlist, atMs) }.getOrNull() ?: return null
+        return picture(piece, "video/avc", maxW, maxH)
+    }
+
+    internal fun pieceAt(playlist: File, atMs: Long): File? {
+        val media = com.nuvio.tv.livetv.player.HlsPieces.parseMedia(playlist.readText())
+        if (media.mapUri != null || media.encrypted) return null
+        var end = 0.0
+        val piece = media.pieces.firstOrNull { end += it.dur; end * 1000 > atMs } ?: media.pieces.lastOrNull() ?: return null
+        return File(playlist.parentFile, piece.uri).takeIf { it.isFile && it.length() < MOST_PIECE }
+    }
+
+    private fun picture(file: File, mime: String, maxW: Int, maxH: Int): Bitmap? {
+        // Android's own reader gives the full size, but may want a decoder the playing video needs.
+        val full = if (SeekThumbDecoders.safe(mime, 1920, 1080)) runCatching { decode(file, maxW, maxH) }.getOrNull() else null
+        return full ?: runCatching { NativeThumbs.Reader.open(file.path)?.let { r -> try { r.frameAt(0, 320, 180) } finally { r.close() } } }.getOrNull()
     }
 
     private fun decode(file: File, maxW: Int, maxH: Int): Bitmap? {
