@@ -226,7 +226,7 @@ internal class WebViewServer(
         val FILES = mapOf(
             "index.html" to "text/html; charset=utf-8", "style.css" to "text/css; charset=utf-8",
             "app.js" to "text/javascript; charset=utf-8", "guide.js" to "text/javascript; charset=utf-8", "recordings.js" to "text/javascript; charset=utf-8", "sports.js" to "text/javascript; charset=utf-8", "ondemand.js" to "text/javascript; charset=utf-8",
-            "tidy.js" to "text/javascript; charset=utf-8", "mpegts.js" to "text/javascript; charset=utf-8",
+            "logo.png" to "image/png", "icon.png" to "image/png", "tidy.js" to "text/javascript; charset=utf-8", "mpegts.js" to "text/javascript; charset=utf-8",
         )
     }
 }

@@ -23,7 +23,8 @@ button.main:hover { background: #dcdce0; }
 .card { background: var(--card); border-radius: 16px; }
 
 header { display: flex; align-items: baseline; gap: 12px; padding: 14px 18px 0; max-width: 1680px; margin: 0 auto; }
-header h1 { font-size: 20px; margin: 0; }
+header h1 { font-size: 20px; margin: 0; align-self: center; line-height: 0; flex: none; }
+header h1 img { display: block; }
 #playing-name { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sign { display: inline-flex; align-items: center; gap: 7px; align-self: center; font-size: 13px; white-space: nowrap; border-radius: 99px; padding: 3px 11px 3px 9px; background: var(--card); color: var(--dim); }
 .sign::before { content: ""; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--dim); }
@@ -157,17 +158,29 @@ button.held { background: var(--focus) !important; color: #111 !important; }
 #guide-head .mid { flex: 1; min-width: 120px; }
 #guide-head h2 { font-size: 17px; line-height: 1.25; margin: 0; overflow-wrap: anywhere; }
 #guide-head small { display: block; font-size: 13px; color: var(--dim); }
+#guide-head .on-now { width: 100%; display: flex; align-items: baseline; gap: 8px; font-size: 14px; }
+#guide-head .on-now b { font-size: 11px; color: var(--accent); flex: none; } #guide-head .on-now span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #guide-head .buttons { display: flex; gap: 6px; } #guide-head button { padding: 6px 12px; font-size: 14px; }
 #guide { position: relative; padding-top: 0; }
 #guide .date { position: sticky; top: 0; z-index: 1; padding: 10px 10px 6px; background: var(--card); font-size: 13px; font-weight: 700; }
-.showing { align-items: flex-start; }
+.showing { padding: 0; }
+.showing .top { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 8px 10px; background: transparent; text-align: left; }
+.showing .top:hover, .showing .top:active { background: transparent; color: inherit; }
+.showing.open { flex-direction: column; align-items: stretch; gap: 0; background: #29292d; margin: 4px 0; }
+.showing.open .name { font-weight: 600; }
+.showing .more { padding: 0 10px 12px 68px; }
+.showing .more p { margin: 2px 0 10px; font-size: 14px; color: #cfcfd4; white-space: pre-line; overflow-wrap: anywhere; }
+.showing .more small { display: block; margin-bottom: 6px; }
+.showing .options { display: flex; flex-wrap: wrap; gap: 6px; }
+.showing .options button { padding: 7px 12px; font-size: 14px; background: #414147; } .showing .options button:hover { background: #55555c; }
+.showing .options button.main { background: var(--focus); } .showing .options .red { color: #ff8c90; }
 .showing time { width: 48px; flex: none; color: var(--dim); font-variant-numeric: tabular-nums; }
 .showing .mid { flex: 1; min-width: 0; }
 .showing .name { overflow-wrap: anywhere; }
 .showing small { color: var(--dim); font-size: 13px; }
 .showing.gone { color: var(--dim); }
-.showing.live { background: var(--raised); align-items: flex-start; margin: 4px 0; } .showing.live .name { font-weight: 600; }
-.showing.live p { margin: 6px 0 0; font-size: 13px; color: #cfcfd4; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.showing.live { background: var(--raised); margin: 4px 0; } .showing.live .name { font-weight: 600; }
+.showing.live .top p { margin: 6px 0 0; font-size: 13px; color: #cfcfd4; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .showing .catchup { flex: none; display: flex; color: var(--dim); padding-top: 3px; } .showing .catchup svg { width: 15px; height: 15px; }
 .showing .mark { flex: none; font-size: 12px; font-weight: 600; color: var(--dim); padding-top: 2px; } .showing .mark.rec { color: var(--rec); }
 .showing .badge { background: #55555c; color: var(--text); font-size: 11px; }
@@ -300,6 +313,7 @@ dialog .actions select { width: auto; max-width: 100%; }
   #tabs { overflow-x: auto; scrollbar-width: none; } #tabs button { white-space: nowrap; padding: 8px 14px; }
   #od-body { grid-template-columns: minmax(0, 1fr); height: auto; } #od-body .col { height: 230px; } #od-titles { max-height: 70vh; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); padding: 10px; }
   .games { grid-template-columns: minmax(0, 1fr); }
+  .showing .more { padding-left: 10px; }
   .channel .num { display: none; } .channel .watch { min-width: 44px; min-height: 40px; } .channel .watch .word { display: none; }
   .channels-of .line { flex-wrap: wrap; } .channels-of .mid { min-width: calc(100% - 60px); }
   #rec-body .card.detail { padding: 14px; }

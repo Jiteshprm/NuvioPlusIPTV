@@ -1,11 +1,13 @@
 'use strict';
-// The guide of one channel, on the right: the one picked in the list, or else what's on the TV. A click on a show offers
-// what OK on it does in the TV's own list.
+// The guide of one channel, on the right: the one picked in the list, or else what's on the TV. A click on a show opens
+// it in its place: all that's known about it, and what OK on it offers in the TV's own list.
 
 let guideKey = null;      // the channel picked here; null goes along with the TV
 let guideText = '';
 let guideTicket = 0;
 let guideShown = null;    // the channel on screen
+let opened = null;        // the show that's open: { channel, start, about }, what's known about it once that has come
+let drawn = null;         // the last answer, to draw again from
 
 const playingKey = () => (state && state.channel && state.channel.key) || null;
 
@@ -34,6 +36,8 @@ async function loadGuide() {
     if (text === guideText) return;
     guideText = text;
     guideShown = key;
+    if (fresh) opened = null;
+    drawn = [answer, title];
     drawGuide(answer, title, fresh);
   } catch (e) {
     if (ticket !== guideTicket || !fresh) return;
@@ -59,9 +63,10 @@ function drawGuide(g, title, fresh) {
   const on = g.key === playingKey() || guideKey === null;
   mid.append(el('h2', '', g.name), el('small', '', on ? (title ? `On the TV: ${title}` : 'On the TV') : dots(g.number && String(g.number), g.group)));
   const buttons = el('div', 'buttons');
-  if (g.shows.some((s) => s.start <= now && s.stop > now)) buttons.append(button('Now', () => toNow(true)));
   if (!on) buttons.append(button('▶ Watch', () => zap(g), 'main'));
   head.replaceChildren(logo(g), mid, buttons);
+  const live = g.shows.find((s) => s.start <= now && s.stop > now);
+  if (live) { const line = el('div', 'on-now'); line.append(el('b', '', 'NOW'), el('span', '', `${live.title} · ${clock(live.start)} – ${clock(live.stop)}`)); head.append(line); }
   const list = $('guide');
   const at = list.scrollTop;
   list.replaceChildren();
@@ -77,18 +82,23 @@ function drawGuide(g, title, fresh) {
 
 function showing(g, s, now) {
   const live = s.start <= now && s.stop > now;
-  const row = el('button', `row showing${live ? ' live' : s.stop <= now && !s.replay ? ' gone' : ''}`);
+  const open = opened && opened.channel === g.key && opened.start === s.start ? opened : null;
+  const row = el('div', `row showing${live ? ' live' : s.stop <= now && !s.replay ? ' gone' : ''}${open ? ' open' : ''}`);
+  const top = el('button', 'top');
+  top.setAttribute('aria-expanded', String(!!open));
   const mid = el('div', 'mid');
   mid.append(el('div', 'name', s.title));
   if (live) {
     mid.append(el('small', '', dots(s.episode, `${Math.max(0, Math.round((s.stop - now) / 60000))} min left`)), progress(s));
-    if (s.description) mid.append(el('p', '', s.description));
+    if (s.description && !open) mid.append(el('p', '', s.description));
   } else if (s.episode) mid.append(el('small', '', s.episode));
-  row.append(el('time', '', clock(s.start)), mid);
-  if (MARKS[s.mark]) row.append(el('span', `mark ${MARKS[s.mark][1]}`, MARKS[s.mark][0]));
-  if (s.replay) row.append(catchupIcon());
-  if (live) row.append(el('span', 'badge', 'LIVE'));
-  row.onclick = () => openShow(g, s);
+  top.append(el('time', '', clock(s.start)), mid);
+  if (MARKS[s.mark]) top.append(el('span', `mark ${MARKS[s.mark][1]}`, MARKS[s.mark][0]));
+  if (s.replay) top.append(catchupIcon());
+  if (live) top.append(el('span', 'badge', 'LIVE'));
+  top.onclick = () => openShow(g, s, !!open);
+  row.append(top);
+  if (open) row.append(more(g, s, open.about));
   return row;
 }
 
@@ -101,19 +111,40 @@ function toNow(smooth) {
 
 let showTicket = 0;
 
-async function openShow(g, s) {
+/** Draws the guide again as it is, with another show open or none. */
+function redraw() { if (drawn) { const kept = $('guide').scrollTop; drawGuide(...drawn, false); $('guide').scrollTop = kept; } }
+
+async function openShow(g, s, close) {
   const ticket = ++showTicket;
-  const when = dots(dateName(s.start), `${clock(s.start)} – ${clock(s.stop)}`, g.name);
-  openDialog(s.title, when, el('p', '', 'Loading…'));
+  opened = close ? null : { channel: g.key, start: s.start, about: null };
+  redraw();
+  if (close) return;
+  await loadShow(g, s, ticket);
+  const row = $('guide').querySelector('.open');
+  if (row) row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+async function loadShow(g, s, ticket) {
   let x;
   try { x = await api('show', { channel: g.key, start: s.start }); } catch (e) { x = { options: [], description: e.message }; }
-  if (ticket !== showTicket || !dialog.open) return;
+  if (ticket !== showTicket || !opened) return;
+  opened.about = x;
+  redraw();
+}
+
+/** What's under an open show: all of its description, and the buttons for what can be done with it. */
+function more(g, s, x) {
+  const box = el('div', 'more');
+  if (!x) { box.append(el('p', '', 'Loading…')); return box; }
+  const when = dots(dateName(s.start), `${clock(s.start)} – ${clock(s.stop)}`, g.name);
+  box.append(el('small', '', `${clock(s.start)} – ${clock(s.stop)} · ${Math.round((s.stop - s.start) / 60000)} min`), el('p', '', x.description || 'There is no description.'));
   const act = async (what, more, done) => {
     const answer = await api('act', { channel: g.key, start: s.start, do: what, ...more }, 'POST');
     if (answer.message || done) toast(answer.message || done);
     guideText = '';
-    // Schedules are saved a moment after the answer.
-    loadGuide(); setTimeout(() => { guideText = ''; loadGuide(); }, 1200);
+    // Schedules are saved a moment after the answer. Its buttons change with it.
+    const again = () => { guideText = ''; loadGuide(); if (opened && opened.start === s.start) loadShow(g, s, showTicket); };
+    again(); setTimeout(again, 1200);
     if (recsOpen) loadRecordings();
   };
   const now = (what, more, done) => () => act(what, more, done).catch((e) => toast(e.message));
@@ -144,16 +175,15 @@ async function openShow(g, s) {
     find: () => now('find', null, 'Opening it on the TV'),
     remind: () => now('remind'), unremind: () => now('unremind'), bell: () => now('bell'),
   };
-  const list = el('div', 'menu');
-  for (const o of x.options) {
-    if (!does[o.do]) continue;
-    const run = does[o.do](o);
-    list.append(button(`${SIGNS[o.do] || ''}${o.label}`, () => { dialog.close(); run(); }, ['record', 'recordbetween', 'cancel', 'stop'].includes(o.do) ? 'red' : ''));
-  }
-  list.append(button('Close', () => dialog.close()));
-  openDialog(s.title, dots(x.episode, when), ...(x.description ? [el('p', '', x.description)] : []), list);
+  const list = el('div', 'options');
+  x.options.forEach((o, i) => {
+    if (!does[o.do]) return;
+    list.append(button(`${SIGNS[o.do] || ''}${o.label}`, does[o.do](o), ['record', 'recordbetween', 'cancel', 'stop'].includes(o.do) ? 'red' : i === 0 && o.do !== 'find' ? 'main' : ''));
+  });
+  if (list.children.length) box.append(list);
+  return box;
 }
-const SIGNS = { watch: '▶  ', play: '▶  ', playbetween: '▶  ', recording: '▶  ', record: '●  ', recordbetween: '●  ', cancel: '●  ', stop: '■  ' };
+const SIGNS = { watch: '▶ ', play: '▶ ', playbetween: '▶ ', recording: '▶ ', record: '● ', recordbetween: '● ', cancel: '● ', stop: '■ ' };
 
 /** The same channel from elsewhere, or in another quality. */
 function pickCopy(g, copies) {
