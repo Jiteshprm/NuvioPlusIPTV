@@ -31,13 +31,18 @@ internal object LiveH264Cadence {
     }
 
     /** Frames per second an SPS declares (VUI timing), or -1 when it isn't an SPS or says none. */
-    fun frameRate(data: ByteArray): Float = try { parse(data) } catch (_: RuntimeException) { -1f }
+    fun frameRate(data: ByteArray): Float = try { parse(data)?.fps ?: -1f } catch (_: RuntimeException) { -1f }
 
-    private fun parse(data: ByteArray): Float {
+    /** Whether an SPS says that its pictures come as fields (interlaced); null when it isn't an SPS. */
+    fun interlaced(data: ByteArray): Boolean? = try { parse(data)?.fields } catch (_: RuntimeException) { null }
+
+    private class Sps(val fields: Boolean, val fps: Float = -1f)
+
+    private fun parse(data: ByteArray): Sps? {
         var start = 0
         while (start + 2 < data.size && data[start].toInt() == 0) start++
         if (start > 0 && data[start].toInt() == 1) start++ else start = 0
-        if (start >= data.size || (data[start].toInt() and 0x1f) != 7) return -1f
+        if (start >= data.size || (data[start].toInt() and 0x1f) != 7) return null
         val b = Bits(data, start + 1)
         val profile = b.u(8)
         b.u(16) // constraint flags, level
@@ -60,20 +65,21 @@ internal object LiveH264Cadence {
         b.ue() // max_num_ref_frames
         b.u(1) // gaps_in_frame_num_value_allowed_flag
         b.ue(); b.ue() // picture size
-        if (b.u(1) == 0) b.u(1) // frame_mbs_only_flag, mb_adaptive_frame_field_flag
+        val fields = b.u(1) == 0 // frame_mbs_only_flag
+        if (fields) b.u(1) // mb_adaptive_frame_field_flag
         b.u(1) // direct_8x8_inference_flag
         if (b.u(1) == 1) { b.ue(); b.ue(); b.ue(); b.ue() } // cropping
-        if (b.u(1) == 0) return -1f // vui_parameters_present_flag
+        if (b.u(1) == 0) return Sps(fields) // vui_parameters_present_flag
         if (b.u(1) == 1 && b.u(8) == 255) { b.u(16); b.u(16) } // aspect ratio
         if (b.u(1) == 1) b.u(1) // overscan
         if (b.u(1) == 1) { b.u(4); if (b.u(1) == 1) b.u(24) } // video signal type
         if (b.u(1) == 1) { b.ue(); b.ue() } // chroma location
-        if (b.u(1) == 0) return -1f // timing_info_present_flag
+        if (b.u(1) == 0) return Sps(fields) // timing_info_present_flag
         val unitsInTick = (b.u(16).toLong() shl 16) or b.u(16).toLong()
         val timeScale = (b.u(16).toLong() shl 16) or b.u(16).toLong()
-        if (unitsInTick == 0L || timeScale == 0L) return -1f
+        if (unitsInTick == 0L || timeScale == 0L) return Sps(fields)
         val fps = timeScale.toFloat() / (2f * unitsInTick)
-        return if (fps in 10f..300f) fps else -1f
+        return Sps(fields, if (fps in 10f..300f) fps else -1f)
     }
 
     private val HIGH_PROFILES = setOf(100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135)

@@ -2556,6 +2556,10 @@ class LiveTvPlaybackController @Inject constructor(
         else -> context.getString(com.nuvio.tv.R.string.iptv_player_no_captions)
     }
 
+    /** Stream Info: what the provider calls the stream ("234.ts"), of the link that's playing or else [channel]'s own. */
+    fun streamId(channel: LiveChannel): String? =
+        (if (savedRecordingId == null) LiveStreamFacts.id(currentUrl) else null) ?: LiveStreamFacts.id(channel.url)
+
     /** Stream Info: which captions the channel carries. */
     fun captionsInfo(): String {
         val found = LiveCaptions.found.value

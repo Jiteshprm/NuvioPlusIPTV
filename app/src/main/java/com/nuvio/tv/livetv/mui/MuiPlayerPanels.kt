@@ -217,9 +217,13 @@ internal fun MuiPlayerSheet(
 
 private fun streamRows(vm: LiveTvViewModel, channel: LiveChannel, pb: LivePlaybackState): List<Pair<String, String>> = buildList {
     add("Channel" to "${channel.number}  ${channel.name}")
-    if (pb.videoHeight > 0) add("Resolution" to (qualityLabel(pb.videoHeight)?.let { "${pb.videoHeight}p  ($it)" } ?: "${pb.videoHeight}p"))
+    if (pb.videoHeight > 0) {
+        val lines = "${pb.videoHeight}" + if (com.nuvio.tv.livetv.player.LiveStreamFacts.interlaced(vm.playback.player?.videoFormat) == true) "i" else "p"
+        add("Resolution" to (qualityLabel(pb.videoHeight)?.let { "$lines  ($it)" } ?: lines))
+    }
     runCatching { vm.playback.audioLabel() }.getOrNull()?.let { add("Audio" to it) }
     runCatching { vm.playback.captionsInfo() }.getOrNull()?.takeIf { it.isNotBlank() }?.let { add("Captions" to it) }
+    vm.playback.streamId(channel)?.let { add("Stream ID" to it) }
 }
 
 private val QUALITY_ORDER = listOf("4K", "FHD", "HD", "SD", "Other quality")
