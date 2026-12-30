@@ -749,6 +749,9 @@ internal fun MuiFocusBox(
     // Every box can be found again: a side panel or menu that opens from it sends the highlight back here
     // when it closes (MuiFocusMemory).
     val own = requester ?: remember { FocusRequester() }
+    // Handed another one while it has the highlight (a group becomes the picked one a moment after it's reached): the
+    // old one leads nowhere any more.
+    if (focused) androidx.compose.runtime.SideEffect { MuiFocusMemory.last = own }
     Box(
         modifier = modifier
             // The focused item is raised above its neighbours, so a neighbour never paints over its ring.

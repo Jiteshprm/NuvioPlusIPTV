@@ -9,6 +9,7 @@ uses the box instead and leaves this file alone.
 -->
 
 ## Live TV
+- The same from the guide's group list, also after waiting on a group until its channels show: closing the side menu goes back to that group.
 - Going up and down the lists of Live TV, Sports, Recordings and On Demand: the navigation pill keeps to its icon, and the top bar beside it stays still.
 - Back from a channel in full screen: the guide is there in one go, at the row and time it was left on, and its top bar doesn't move along. Back or Left again: the group list slides in without its names or the guide being resized on the way.
 - The side menu opened over Live TV and closed again (Right, or picking Live TV): the highlight goes back to the channel, group or button it was on, no longer to the first button of the page. The same on Sports.
