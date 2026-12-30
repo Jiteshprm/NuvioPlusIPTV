@@ -35,7 +35,11 @@ internal class TsRelay(private val maxQueue: Int = 12 shl 20, private val maxGro
     private var fill = 0
     private var synced = false
 
+    /** Where the tables of every program it lists are. A receiver sends one channel of several on the same frequency, but still lists them all. */
+    private val pmtPids = HashSet<Int>()
+    /** The one that's really in the stream, once it has come. */
     private var pmtPid = -1
+    private var sectionPid = -1
     private val section = ByteArrayOutputStream()
     private var sectionLength = -1
     private var video: Track? = null
@@ -69,6 +73,7 @@ internal class TsRelay(private val maxQueue: Int = 12 shl 20, private val maxGro
     @Synchronized fun reset() {
         fill = 0
         synced = false
+        pmtPids.clear()
         pmtPid = -1
         sectionLength = -1
         video = null
@@ -132,7 +137,7 @@ internal class TsRelay(private val maxQueue: Int = 12 shl 20, private val maxGro
         val adaptation = if (control >= 2) p[4].toInt() and 0xFF else -1
         val at = when (control) { 1 -> 4; 3 -> 5 + adaptation; else -> PACKET }
         if (pid == 0) { if (starts && at < PACKET) readPat(p, at); return }
-        if (pid == pmtPid) { if (at < PACKET) readPmt(p, at, starts); return }
+        if (if (pmtPid >= 0) pid == pmtPid else pid in pmtPids) { if (at < PACKET) readPmt(pid, p, at, starts); return }
         val v = video ?: return
         if (pid == pcrPid && adaptation >= 7 && (p[5].toInt() and 0x10) != 0 && jumped(clock(p, 6))) restart()
         val isVideo = pid == v.pid
@@ -202,26 +207,28 @@ internal class TsRelay(private val maxQueue: Int = 12 shl 20, private val maxGro
         if (i + 12 > PACKET || p[i].toInt() != 0) return
         val end = minOf(i + 3 + length12(p, i + 1) - 4, PACKET)
         i += 8
+        val listed = HashSet<Int>()
         while (i + 4 <= end) {
             val program = ((p[i].toInt() and 0xFF) shl 8) or (p[i + 1].toInt() and 0xFF)
-            val pid = pid13(p, i + 2)
-            if (program != 0) {
-                if (pid != pmtPid) { pmtPid = pid; sectionLength = -1 }
-                return
-            }
+            if (program != 0) listed += pid13(p, i + 2)
             i += 4
         }
+        if (listed.isEmpty() || listed == pmtPids) return
+        pmtPids.clear()
+        pmtPids += listed
+        if (pmtPid !in listed) { pmtPid = -1; sectionLength = -1 }
     }
 
     /** The program's tracks. The table can take more than one packet. */
-    private fun readPmt(p: ByteArray, at: Int, starts: Boolean) {
+    private fun readPmt(pid: Int, p: ByteArray, at: Int, starts: Boolean) {
         var i = at
         if (starts) {
             i = at + 1 + (p[at].toInt() and 0xFF)
             if (i + 3 > PACKET || p[i].toInt() != 2) { sectionLength = -1; return }
             section.reset()
+            sectionPid = pid
             sectionLength = 3 + length12(p, i + 1)
-        } else if (sectionLength < 0) return
+        } else if (sectionLength < 0 || pid != sectionPid) return
         section.write(p, i, minOf(PACKET - i, sectionLength - section.size()))
         if (section.size() < sectionLength) return
         val s = section.toByteArray()
@@ -238,6 +245,7 @@ internal class TsRelay(private val maxQueue: Int = 12 shl 20, private val maxGro
         }
         val v = tracks.firstOrNull { it.codec in VIDEO }
         val a = tracks.firstOrNull { it.codec !in VIDEO }
+        if (pmtPid < 0) { if (v == null) return; pmtPid = pid }
         if (v?.pid == video?.pid && v?.type == video?.type && a?.pid == audio?.pid && a?.codec == audio?.codec) return
         val had = video != null
         video = v

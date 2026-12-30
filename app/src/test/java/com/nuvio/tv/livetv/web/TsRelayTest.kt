@@ -69,6 +69,21 @@ class TsRelayTest {
         assertEquals("mp2", layers.format?.audio)
     }
 
+    @Test fun `a channel of a receiver, whose list has every channel of its frequency, goes by the table that's in the stream`() {
+        // As RTP 2 comes: the list begins with the network's own entry and RTP 1, and only RTP 2's table follows.
+        fun list(vararg pids: Int) = section(0, 0, byteArrayOf(0, 0, 0xE0.toByte(), 0x10) + pids.flatMapIndexed { i, p -> listOf(4, (0x4D + i).toByte(), (0xE0 or (p shr 8)).toByte(), p.toByte()) }.toByteArray())
+        fun table(pid: Int, picture: Int?, sound: Int) = section(pid, 2, byteArrayOf((0xE0 or ((picture ?: sound) shr 8)).toByte(), (picture ?: sound).toByte(), 0xF0.toByte(), 0) + (picture?.let { track(0x1B, it) } ?: ByteArray(0)) + track(0x11, sound))
+        val r = TsRelay(); r.put(list(0x110, 0x210, 0x310)); assertNull(r.format)
+        r.put(table(0x210, video, audio)); assertEquals(TsRelay.Format("h264", "aac"), r.format)
+        val v = r.watch(TsRelay.Sound.SENT); r.put(group()); r.put(list(0x110, 0x210, 0x310)); r.put(group(1))
+        assertEquals(listOf(0, 0x1000, video, video, audio), v.packets(5).map(::pid)); assertEquals("Its list coming again changes nothing", 1, r.watching)
+        // All of them in the stream: the first with a picture, and it stays that one. A radio station isn't it.
+        val all = TsRelay(); all.put(list(0x110, 0x210, 0x310)); all.put(table(0x310, null, 0x301)); assertNull(all.format)
+        all.put(table(0x210, video, audio)); val w = all.watch(TsRelay.Sound.SENT); all.put(group()); all.put(table(0x110, 0x111, 0x112)); all.put(group(1)); assertEquals(1, all.watching); w.close()
+        // Its table moves elsewhere: from there on that one.
+        all.put(list(0x410)); all.put(table(0x410, 0x222, 0x223)); all.put(group(videoPid = 0x222)); assertNotNull(all.keyframe()); assertEquals(0x222, pid(all.watch(TsRelay.Sound.SENT).also { all.put(group(videoPid = 0x222)) }.packets(3)[2]))
+    }
+
     @Test fun `a viewer starts with the tables and a clean picture, on one video and one sound track`() {
         val r = TsRelay()
         r.put(tables()); r.put(group())
