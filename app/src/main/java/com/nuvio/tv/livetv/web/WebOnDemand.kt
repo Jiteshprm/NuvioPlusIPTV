@@ -1,6 +1,8 @@
 package com.nuvio.tv.livetv.web
 
 import android.net.Uri
+import com.nuvio.tv.core.tmdb.TmdbService
+import com.nuvio.tv.livetv.data.LiveTvPosterResolver
 import com.nuvio.tv.livetv.data.LiveTvPreferences
 import com.nuvio.tv.livetv.model.LiveTvSettings
 import com.nuvio.tv.livetv.model.LiveUserState
@@ -10,11 +12,13 @@ import com.nuvio.tv.livetv.ondemand.VodCategory
 import com.nuvio.tv.livetv.ondemand.VodGroupNames
 import com.nuvio.tv.livetv.ondemand.VodItem
 import com.nuvio.tv.livetv.ondemand.VodKind
+import com.nuvio.tv.livetv.ondemand.VodMatchJson
 import com.nuvio.tv.livetv.ondemand.VodSort
 import com.nuvio.tv.livetv.parental.ParentalControls
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -27,6 +31,8 @@ class WebOnDemand @Inject constructor(
     private val repository: OnDemandRepository,
     private val prefs: LiveTvPreferences,
     private val liveTv: WebLiveTv,
+    private val titles: LiveTvPosterResolver,
+    private val tmdb: TmdbService,
 ) {
     /** What this profile sees of a kind: its groups, and those left out of everything. */
     private class View(val groups: List<VodCategory>, val locked: Set<String>, val out: Set<String>, val playlist: String?, val user: LiveUserState, val settings: LiveTvSettings)
@@ -118,6 +124,23 @@ class WebOnDemand @Inject constructor(
         if (!liveTv.open(link)) refuse("Open the app on the TV first.")
     }
 
+    /** Opens its page on the TV, the one a click on it in On Demand opens there, with Play on it. */
+    suspend fun page(id: String) {
+        val item = allowed(id)
+        if (repository.isAdult(item)) refuse("This one has no page on the TV. Play it instead.")
+        val series = item.kind == VodKind.SERIES
+        val hit = repository.savedMatches(listOf(item))[item.uid]?.first
+            ?: withTimeoutOrNull(LOOK_MS) { runCatching { titles.matchFor(OnDemandDatabase.displayTitle(item.name), series, item.year, urgent = true) }.getOrNull() }
+        val own = hit?.takeIf { it.addonBaseUrl != VodMatchJson.TMDB_SOURCE && it.meta.id.isNotBlank() }
+        val known = own?.meta?.id ?: hit?.meta?.imdbId?.takeIf { it.isNotBlank() }
+            ?: item.tmdbId?.toIntOrNull()?.let { t -> withTimeoutOrNull(LOOK_MS) { runCatching { tmdb.tmdbToImdb(t, if (series) "tv" else "movie") }.getOrNull() } }
+            ?: refuse("Nuvio doesn't know this title, so it has no page. Play it instead.")
+        val link = Uri.Builder().scheme("nuvio").authority("livetv").appendPath("title").appendPath(known).appendQueryParameter("copy", item.uid)
+            .appendQueryParameter("type", own?.let { it.meta.rawType.ifBlank { it.type } } ?: if (series) "series" else "movie")
+            .apply { own?.let { appendQueryParameter("addon", it.addonBaseUrl) } }.build()
+        if (!liveTv.open(link)) refuse("Open the app on the TV first.")
+    }
+
     /** Not one from a group that's hidden or locked, however it's asked for. */
     private suspend fun allowed(id: String): VodItem {
         val item = repository.itemByUid(id) ?: refuse("It isn't in the playlist any more.")
@@ -131,4 +154,6 @@ class WebOnDemand @Inject constructor(
     private fun web(address: String?) = address?.takeIf { it.startsWith("http") }
     /** "7.834" is 7.8, and none is none. */
     private fun rating(text: String?): String? = text?.trim()?.toDoubleOrNull()?.takeIf { it > 0 }?.let { "%.1f".format(java.util.Locale.US, it) }
+
+    private companion object { const val LOOK_MS = 4_000L }
 }

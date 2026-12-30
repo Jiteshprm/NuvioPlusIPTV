@@ -90,7 +90,10 @@ async function openTitle(t) {
   words.append(el('div', 'dim', dots(x.year, x.genre, x.duration, x.rating && `★ ${x.rating}`)), el('p', '', x.plot || ''));
   row.append(picture({ poster: x.poster }, x.name), words);
   head.append(row);
+  // The page a click on it opens on the TV, with Play on it.
+  const page = button('Show on the TV', () => showTitle(x.id, x.name));
   const rest = [];
+  if (x.episodes) { const actions = el('div', 'actions'); actions.append(page); words.append(actions); }
   if (x.episodes) rest.push(...episodesOf(x));
   else {
     const actions = el('div', 'actions');
@@ -103,6 +106,7 @@ async function openTitle(t) {
       pick.onchange = () => { copy = x.copies.find((c) => c.id === pick.value); };
       actions.append(pick);
     }
+    actions.append(page);
     words.append(actions);
   }
   openDialog(x.name, null, head, ...rest, closeRow());
@@ -131,6 +135,12 @@ function episodesOf(x) {
   for (const n of seasons) { const b = button(`Season ${n}`, () => show(n)); b.dataset.season = n; pills.append(b); }
   show(seasons[0]);
   return [pills, list];
+}
+
+async function showTitle(id, name) {
+  dialog.close();
+  toast(`Opening ${name} on the TV…`);
+  try { await api('watch', { id, page: 1 }, 'POST'); shotSoon(3500); } catch (e) { toast(e.message); }
 }
 
 async function playTitle(id, name, episode) {

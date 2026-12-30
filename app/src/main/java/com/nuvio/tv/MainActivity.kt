@@ -1229,13 +1229,15 @@ open class MainActivity : ComponentActivity(), com.nuvio.tv.remote.RemoteInputOw
                         navController.navigate(Screen.Settings.route) { launchSingleTop = true }
                     }
 
+                    val liveTvLinks = rememberCoroutineScope()
                     LaunchedEffect(navController, layoutChosen, pendingDeepLink) {
                         val url = pendingDeepLink ?: return@LaunchedEffect
                         if (!layoutChosen) return@LaunchedEffect
                         // Live TV fork: a launcher row's channel or game.
                         if (url.startsWith("nuvio://livetv")) {
                             pendingDeepLinkUrl.value = null
-                            runCatching { com.nuvio.tv.livetv.home.LiveTvLauncherRows.open(context, navController, url) }
+                            // Not in here: having taken the link ends this effect, and with it whatever still has to be looked up.
+                            liveTvLinks.launch { runCatching { com.nuvio.tv.livetv.home.LiveTvLauncherRows.open(context, navController, url) } }
                             return@LaunchedEffect
                         }
                         when (val deepLink = DeepLinkParser.parse(url)) {

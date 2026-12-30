@@ -132,7 +132,7 @@ internal class WebViewServer(
             "titles" -> json(onDemand.titles(kind(q["kind"]), q["group"].orEmpty(), q["q"].orEmpty().trim(),
                 (q["offset"]?.toIntOrNull() ?: 0).coerceAtLeast(0), (q["limit"]?.toIntOrNull() ?: 60).coerceIn(1, 200)))
             "title" -> json(onDemand.title(q["id"].orEmpty()))
-            "watch" -> { onDemand.watch(q["id"].orEmpty(), q["season"]?.toIntOrNull(), q["episode"]?.toIntOrNull()); json(JSONObject()) }
+            "watch" -> if (q["page"] == "1") { onDemand.page(q["id"].orEmpty()); json(JSONObject()) } else { onDemand.watch(q["id"].orEmpty(), q["season"]?.toIntOrNull(), q["episode"]?.toIntOrNull()); json(JSONObject()) }
             "recordings" -> json(recordings.list(opened = q["opened"] == "1"))
             "recording" -> said(recordings.recording(q["id"].orEmpty(), q["do"].orEmpty(), q["title"].orEmpty()))
             "schedule" -> said(recordings.schedule(q["id"].orEmpty(), q["do"].orEmpty(), q["title"].orEmpty(), time(q["start"]), time(q["stop"]), days(q["days"]), q["all"] == "1"))

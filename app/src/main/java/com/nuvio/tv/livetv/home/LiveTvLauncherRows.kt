@@ -394,7 +394,7 @@ object LiveTvLauncherRows {
      * plays a recording, with ?start=1 from its beginning; Back goes to Recordings. Its nuvio://livetv/ondemand/<title>
      * plays a movie, or with ?season= and ?episode= an episode, from the provider. nuvio://livetv/replay/now is the past show
      * it has just been given (see [SportsLaunch.catchup]); nuvio://livetv/title/<id> and nuvio://livetv/search/<name> find a
-     * show in Nuvio.
+     * show in Nuvio, with ?copy= for the provider's own copy of it.
      */
     suspend fun open(context: Context, navController: NavController, url: String) {
         val app = context.applicationContext
@@ -422,6 +422,8 @@ object LiveTvLauncherRows {
                 itemId = arg, itemType = uri.getQueryParameter("type") ?: "movie", addonBaseUrl = uri.getQueryParameter("addon")?.takeIf { it.isNotBlank() },
                 returnFocusSeason = uri.getQueryParameter("season")?.toIntOrNull(), returnFocusEpisode = uri.getQueryParameter("episode")?.toIntOrNull(),
             )) { launchSingleTop = true }
+            // A provider's title: Play on its page plays the provider's copy.
+            uri.getQueryParameter("copy")?.let { navController.currentBackStackEntry?.savedStateHandle?.set(OnDemandPlay.KEY, it) }
             return
         }
         if (kind == "search") {

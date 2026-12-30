@@ -35,7 +35,9 @@ class WebOnDemandTest {
         coEvery { info(any()) } returns null
     }
     private val live = mockk<WebLiveTv> { coEvery { open(any()) } returns true }
-    private val web = WebOnDemand(repo, prefs, live)
+    private val posters = mockk<com.nuvio.tv.livetv.data.LiveTvPosterResolver> { coEvery { matchFor(any(), any(), any(), any(), any()) } returns null }
+    private val tmdb = mockk<com.nuvio.tv.core.tmdb.TmdbService> { coEvery { tmdbToImdb(any(), any()) } returns "tt9" }
+    private val web = WebOnDemand(repo, prefs, live, posters, tmdb)
 
     private fun JSONObject.list(name: String) = getJSONArray(name).let { a -> (0 until a.length()).map(a::getJSONObject) }
     private fun refused(what: suspend () -> Unit) = assertTrue(runCatching { runBlocking { what() } }.exceptionOrNull() is WebRemote.Refused)
@@ -69,5 +71,13 @@ class WebOnDemandTest {
         val links = mutableListOf<Uri>(); coVerify { live.open(capture(links)) }
         assertEquals(listOf("ondemand", "movie:p:a"), links[0].pathSegments); assertEquals("2", links[1].getQueryParameter("season")); assertEquals("5", links[1].getQueryParameter("episode"))
         coEvery { live.open(any()) } returns false; refused { web.watch("movie:p:a", null, null) }
+    }
+
+    @Test fun `its page opens where Nuvio knows the title, and otherwise it says so`() = runBlocking {
+        val links = mutableListOf<Uri>(); coEvery { live.open(capture(links)) } returns true
+        refused { web.page("movie:p:a") }; assertTrue(links.isEmpty())
+        coEvery { posters.matchFor(any(), any(), any(), any(), any()) } returns com.nuvio.tv.livetv.data.LiveTvPosterResolver.Hit(mockk(relaxed = true) { every { id } returns "tt1"; every { rawType } returns "movie" }, "http://addon", "movie")
+        web.page("movie:p:a"); links.last().let { assertEquals(listOf("title", "tt1"), it.pathSegments); assertEquals("movie:p:a", it.getQueryParameter("copy")); assertEquals("http://addon", it.getQueryParameter("addon")) }
+        refused { web.page("movie:p:h") }; refused { web.page("movie:p:x") }
     }
 }
