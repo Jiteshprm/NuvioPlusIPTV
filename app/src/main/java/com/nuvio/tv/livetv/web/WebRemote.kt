@@ -45,7 +45,7 @@ internal object RootShell {
  * need a rooted box.
  */
 internal object WebRemote {
-    class Refused(message: String) : Exception(message)
+    open class Refused(message: String) : Exception(message)
 
     val KEYS: Map<String, Int> = mapOf(
         "up" to KeyEvent.KEYCODE_DPAD_UP, "down" to KeyEvent.KEYCODE_DPAD_DOWN, "left" to KeyEvent.KEYCODE_DPAD_LEFT, "right" to KeyEvent.KEYCODE_DPAD_RIGHT,

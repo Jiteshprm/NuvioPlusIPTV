@@ -4,6 +4,8 @@ import android.net.Uri
 import com.nuvio.tv.core.tmdb.TmdbService
 import com.nuvio.tv.livetv.data.LiveTvPosterResolver
 import com.nuvio.tv.livetv.data.LiveTvPreferences
+import com.nuvio.tv.livetv.data.LiveTvRepository
+import com.nuvio.tv.livetv.data.ProviderConnections
 import com.nuvio.tv.livetv.model.LiveTvSettings
 import com.nuvio.tv.livetv.model.LiveUserState
 import com.nuvio.tv.livetv.ondemand.OnDemandDatabase
@@ -35,7 +37,28 @@ class WebOnDemand @Inject constructor(
     private val liveTv: WebLiveTv,
     private val titles: LiveTvPosterResolver,
     private val tmdb: TmdbService,
+    private val liveRepository: LiveTvRepository,
 ) {
+    /** Every connection the provider of a title allows is in use; [uses]: what for, as far as this TV knows. */
+    internal class NoConnection(val provider: String, val used: Int, val max: Int, val uses: List<String>) :
+        WebRemote.Refused("$provider has no more connections available ($used of $max in use). Choose another provider.") {
+        fun json(): JSONObject = JSONObject().put("provider", provider).put("used", used).put("max", max).put("uses", JSONArray(uses))
+    }
+
+    /**
+     * Whether [playlistId]'s provider has a connection left for another device: by what this TV counts itself, and by what
+     * the provider says, which knows of the other devices and of movies as well. Not known: yes. [before]: the device asking
+     * has just stopped something from there, which providers go on counting for a while.
+     */
+    private suspend fun checkConnection(playlistId: String, before: Boolean) {
+        val source = prefs.playlists.first().firstOrNull { it.id == playlistId } ?: return
+        ProviderConnections.busy(playlistId)?.let { throw NoConnection(source.name, it.inUse, it.max, it.uses.filter { u -> u.isNotBlank() }) }
+        val told = runCatching { liveRepository.readPlaylistConnectionUsage(source) }.getOrNull() ?: return
+        val here = ProviderConnections.inUse(playlistId)
+        val used = maxOf(here, told.activeConnections - if (before) 1 else 0)
+        if (used >= told.maxConnections) throw NoConnection(source.name, used, told.maxConnections, ProviderConnections.usesOf(playlistId))
+    }
+
     /** What this profile sees of a kind: its groups, and those left out of everything. */
     private class View(val groups: List<VodCategory>, val locked: Set<String>, val out: Set<String>, val playlist: String?, val user: LiveUserState, val settings: LiveTvSettings)
 
@@ -136,9 +159,10 @@ class WebOnDemand @Inject constructor(
 
     /**
      * The provider's own link to it, as it is, for the tablet app to play there. It has the login in it, so it's only given
-     * with its setting on. The TV has no part in the playing.
+     * with its setting on. The TV has no part in the playing, but the provider has to have a connection left for it
+     * ([anyway]: not looked at; [before]: see [checkConnection]).
      */
-    suspend fun link(id: String, season: Int?, episode: Int?): JSONObject {
+    suspend fun link(id: String, season: Int?, episode: Int?, before: Boolean = false, anyway: Boolean = false): JSONObject {
         if (!prefs.currentSettings().webViewLinks) refuse("Links for the tablet app are off. On the TV: Settings, Live TV, WebView, Links for the tablet app.")
         val item = allowed(id)
         val name = OnDemandDatabase.displayTitle(item.name)
@@ -149,6 +173,7 @@ class WebOnDemand @Inject constructor(
         if (url.isNullOrBlank()) refuse("The provider doesn't have it any more.")
         // A portal's is made for one box and one play.
         if (web(url) == null) refuse("This provider's movies only play in the TV app.")
+        if (!anyway) checkConnection(item.playlistId, before)
         return JSONObject().put("url", url).put("title", if (item.kind == VodKind.SERIES) "$name · S${season}E$episode" else name)
     }
 

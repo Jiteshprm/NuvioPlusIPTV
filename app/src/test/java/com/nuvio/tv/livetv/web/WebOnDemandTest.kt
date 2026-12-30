@@ -37,7 +37,8 @@ class WebOnDemandTest {
     private val live = mockk<WebLiveTv> { coEvery { open(any()) } returns true }
     private val posters = mockk<com.nuvio.tv.livetv.data.LiveTvPosterResolver> { coEvery { matchFor(any(), any(), any(), any(), any()) } returns null }
     private val tmdb = mockk<com.nuvio.tv.core.tmdb.TmdbService> { coEvery { tmdbToImdb(any(), any()) } returns "tt9" }
-    private val web = WebOnDemand(repo, prefs, live, posters, tmdb)
+    private val channels = mockk<com.nuvio.tv.livetv.data.LiveTvRepository> { coEvery { readPlaylistConnectionUsage(any()) } returns null }
+    private val web = WebOnDemand(repo, prefs, live, posters, tmdb, channels)
 
     private fun JSONObject.list(name: String) = getJSONArray(name).let { a -> (0 until a.length()).map(a::getJSONObject) }
     private fun refused(what: suspend () -> Unit) = assertTrue(runCatching { runBlocking { what() } }.exceptionOrNull() is WebRemote.Refused)
@@ -100,6 +101,24 @@ class WebOnDemandTest {
         assertEquals(e.url, web.link("series:p:s", 2, 5).getString("url")); refused { web.link("series:p:s", null, null) }; refused { web.link("series:p:s", 9, 9) }
         coEvery { repo.movieUrl(any()) } returns "stalker:abc"; refused { web.link("movie:p:a", null, null) }; coEvery { repo.movieUrl(any()) } returns null; refused { web.link("movie:p:a", null, null) }
         coVerify(exactly = 0) { live.open(any()) }
+    }
+
+    @Test fun `a link is given only while the provider has a connection left`() = runBlocking {
+        val connections = com.nuvio.tv.livetv.data.ProviderConnections; connections.resetForTests()
+        try {
+            coEvery { prefs.currentSettings() } returns LiveTvSettings(webViewLinks = true); coEvery { repo.movieUrl(any()) } returns "http://line/a.mkv"
+            fun told(active: Int, max: Int) = coEvery { channels.readPlaylistConnectionUsage(any()) } returns com.nuvio.tv.livetv.data.PlaylistConnectionUsage(active, max, 0)
+            suspend fun full(before: Boolean = false) = runCatching { web.link("movie:p:a", null, null, before) }.exceptionOrNull() as WebOnDemand.NoConnection?
+            assertNull("Not known", full()); told(1, 2); assertNull(full())
+            told(2, 2); full()!!.let { assertEquals("8k", it.provider); assertEquals(2, it.used); assertTrue(it.message!!.contains("Choose another provider")) }
+            assertNull("What it stopped a moment ago is still counted there", full(before = true)); told(3, 2); assertNotNull(full(before = true))
+            assertEquals("http://line/a.mkv", web.link("movie:p:a", null, null, anyway = true).getString("url"))
+            // What the TV itself has open counts at once, also with nothing refused on the TV for it.
+            connections.configure(listOf(PlaylistSource("p", "8k", "http://p", maxConnections = 2), PlaylistSource("q", "Mega", "http://q", maxConnections = 1)), emptyMap())
+            told(0, 2); connections.hold("a", "p") { "Watching BBC One" }; assertNull(full()); connections.hold("b", "p") { "Recording ITV" }
+            assertEquals(listOf("Watching BBC One", "Recording ITV"), full(before = true)!!.uses); assertEquals("""{"provider":"8k","used":2,"max":2,"uses":["Watching BBC One","Recording ITV"]}""", full()!!.json().toString())
+            connections.release("a"); assertNull(full()); connections.hold("c", "q") { "x" }; assertNull("Another provider's", full())
+        } finally { connections.resetForTests() }
     }
 
     @Test fun `its page opens where Nuvio knows the title, and otherwise it says so`() = runBlocking {

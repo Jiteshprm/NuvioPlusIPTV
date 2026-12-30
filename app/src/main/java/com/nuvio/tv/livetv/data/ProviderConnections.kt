@@ -114,6 +114,21 @@ object ProviderConnections {
     @Synchronized
     fun check(token: String, sourceId: String?, without: String? = null): Denied? {
         if (sourceId == null || !enforce) return null
+        return full(token, sourceId, without)
+    }
+
+    /** The account of [sourceId] has none left on this TV, whether or not anything here is refused for it ([enforce]). */
+    @Synchronized
+    fun busy(sourceId: String): Denied? = full("", sourceId, null)
+
+    /** What this TV uses [sourceId]'s account for right now. */
+    @Synchronized
+    fun usesOf(sourceId: String): List<String> {
+        val key = accountKey(sourceId)
+        return uses.values.filter { accountKey(it.sourceId) == key }.map { runCatching { it.label() }.getOrDefault("") }.filter { it.isNotBlank() }
+    }
+
+    private fun full(token: String, sourceId: String, without: String?): Denied? {
         val key = accountKey(sourceId)
         val limit = limits[key] ?: return null
         val others = uses.filter { (t, u) -> t != token && t != without && accountKey(u.sourceId) == key }
