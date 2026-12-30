@@ -9,6 +9,7 @@ uses the box instead and leaves this file alone.
 -->
 
 ## Live TV
+- Fixed (to be confirmed): on some phones the WebView page streamed one channel and not the others. With Player on Automatic, the page goes to the other player when one gets no picture within 12 seconds or fails twice. Why a stream did not play is in the start-up report, with the browser. Try several channels in Chrome on Android.
 - Fixed: with a recording playing on the TV, the WebView page still had the channel that was on before it: Stream played its last seconds, and the picture was its last one. Stream is off while a recording plays, a stream that is on stops, and the picture is of the recording. Play one with the page streaming a channel, then go back to a channel and stream again.
 - Fixed: Play on the TV on the On Demand tab of the WebView page did nothing. A film or an episode should start within seconds, from any page of the app and with a channel on. New beside it: Show on the TV, which opens the title's own page there, with Play on it.
 - Changed on the WebView page: a click on a channel opens its guide on the right instead of changing the channel of the TV; Watch at the end of the row does that. The guide goes back as far as the provider keeps shows on channels with catch-up, and begins with what is on now on the others. Now goes back to what is on.

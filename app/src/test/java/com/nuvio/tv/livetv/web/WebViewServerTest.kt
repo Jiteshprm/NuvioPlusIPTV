@@ -2,6 +2,7 @@ package com.nuvio.tv.livetv.web
 
 import android.app.Application
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
 import java.net.HttpURLConnection
 import java.net.ServerSocket
@@ -9,6 +10,7 @@ import java.net.URL
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -67,6 +69,13 @@ class WebViewServerTest {
         assertEquals("Saving", ask("/api/act?channel=a&start=5&do=record&title=A%20b&from=6&to=7&days=2,3", "POST").second.getString("message"))
         assertEquals(405, ask("/api/act?channel=a&start=5&do=play").first)
         coEvery { guide.show("a", 5L) } returns JSONObject().put("title", "x"); assertEquals("x", ask("/api/show?channel=a&start=5").second.getString("title"))
+    }
+
+    @Test fun `a browser says why the stream didn't play`() {
+        every { live.playingName() } returns "News"
+        assertEquals(200, ask("/api/trouble?with=mpegts&why=no%0Apicture&played=0", "POST").first)
+        assertTrue(com.nuvio.tv.livetv.model.LiveTvLoadReport.shortText(100_000).contains("\"News\" (null, null) didn't start in a browser with mpegts: nopicture"))
+        assertEquals(405, ask("/api/trouble?why=x").first)
     }
 
     @Test fun `every file of the page is there to be asked for`() {

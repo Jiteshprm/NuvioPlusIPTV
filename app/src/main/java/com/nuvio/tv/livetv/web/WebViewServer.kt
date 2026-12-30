@@ -133,6 +133,7 @@ internal class WebViewServer(
                 (q["offset"]?.toIntOrNull() ?: 0).coerceAtLeast(0), (q["limit"]?.toIntOrNull() ?: 60).coerceIn(1, 200)))
             "title" -> json(onDemand.title(q["id"].orEmpty()))
             "watch" -> if (q["page"] == "1") { onDemand.page(q["id"].orEmpty()); json(JSONObject()) } else { onDemand.watch(q["id"].orEmpty(), q["season"]?.toIntOrNull(), q["episode"]?.toIntOrNull()); json(JSONObject()) }
+            "trouble" -> { trouble(session); json(JSONObject()) }
             "recordings" -> json(recordings.list(opened = q["opened"] == "1"))
             "recording" -> said(recordings.recording(q["id"].orEmpty(), q["do"].orEmpty(), q["title"].orEmpty()))
             "schedule" -> said(recordings.schedule(q["id"].orEmpty(), q["do"].orEmpty(), q["title"].orEmpty(), time(q["start"]), time(q["stop"]), days(q["days"]), q["all"] == "1"))
@@ -140,6 +141,14 @@ internal class WebViewServer(
             "record" -> said(recordings.add(q["channel"].orEmpty(), q["title"].orEmpty(), time(q["start"]), time(q["stop"]), days(q["days"])))
             else -> failed(Response.Status.NOT_FOUND, "Not found")
         }
+    }
+
+    /** A browser couldn't play the stream, or it stopped: kept where it can be looked up, since only that browser knows why. */
+    private fun trouble(session: IHTTPSession) {
+        fun clean(text: String?, most: Int) = text.orEmpty().filter { !it.isISOControl() }.take(most)
+        val format = WebStream.relay.format
+        com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Web page: \"${liveTv.playingName()}\" (${format?.video}, ${format?.audio}) " +
+            (if (session.parms["played"] == "1") "stopped" else "didn't start") + " in a browser with ${clean(session.parms["with"], 10)}: ${clean(session.parms["why"], 160)} · ${clean(session.headers["user-agent"], 160)}")
     }
 
     private fun zapped(done: Boolean) = if (done) json(JSONObject()) else failed(Response.Status.CONFLICT, "Open the app on the TV first.")
@@ -211,7 +220,7 @@ internal class WebViewServer(
         private const val TAG = "WebViewServer"
         private const val TS = "video/mp2t"
         /** What changes something: only on a POST. */
-        private val CHANGES = setOf("key", "zap", "recording", "schedule", "rule", "record", "watch", "act")
+        private val CHANGES = setOf("key", "zap", "recording", "schedule", "rule", "record", "watch", "act", "trouble")
         private const val HLS = "application/vnd.apple.mpegurl"
         private val PIECE = Regex("/hls/(\\d+)/(\\d+)\\.ts")
         val FILES = mapOf(

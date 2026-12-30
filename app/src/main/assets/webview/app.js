@@ -92,6 +92,8 @@ let player = null;
 let retryTimer = 0;
 let failures = 0;
 
+const NO_PICTURE_S = 12;
+
 const canPlay = (type) => !!(window.MediaSource || window.ManagedMediaSource) &&
   (window.MediaSource || window.ManagedMediaSource).isTypeSupported(type);
 const VIDEO = { h264: 'video/mp4; codecs="avc1.640028"', hevc: 'video/mp4; codecs="hvc1.1.6.L120.90"' };
@@ -141,7 +143,7 @@ function kind() {
   const pick = $('player').value;
   if (pick === 'native') return canNative ? 'native' : null;
   if (pick === 'mpegts') return canMpegts ? 'mpegts' : null;
-  return canMpegts ? 'mpegts' : canNative ? 'native' : null;
+  return turnedTo || (canMpegts ? 'mpegts' : canNative ? 'native' : null);
 }
 $('player').value = keptSetting('player') || 'auto';
 if (!$('player').value) $('player').value = 'auto';
@@ -149,8 +151,23 @@ if (!canNative) document.querySelector('#player [value=native]').textContent += 
 if (!canMpegts) document.querySelector('#player [value=mpegts]').textContent += ' — not in this browser';
 $('player').onchange = () => {
   keepSetting('player', $('player').value);
+  turnedTo = null; strikes = 0;
   if (streaming) { stopStream(' '); startStream(); }
 };
+
+// Automatic goes to the other player when one gets nowhere. What a browser says it can play isn't always so on a phone.
+let turnedTo = null;
+let strikes = 0;
+const automatic = () => $('player').value === 'auto' && canMpegts && canNative;
+
+/** The player got nowhere, or stopped: again, with the other one after two times without a picture. The box keeps why in its log. */
+function failed(why, played, quiet) {
+  failures++;
+  strikes = played ? 0 : strikes + (quiet ? 2 : 1);
+  api('trouble', { with: kind(), why: `${why}`.slice(0, 160), played: played ? 1 : 0 }, 'POST').catch(() => {});
+  if (strikes >= 2 && automatic()) { turnedTo = kind() === 'native' ? 'mpegts' : 'native'; strikes = 0; return retry('That didn\'t work here. Trying the other player…', 300); }
+  retry(`Reconnecting… (${why})`);
+}
 
 function startStream() {
   if (!kind()) { stageStatus('This browser can\'t play a live stream. Try one of the apps below.'); $('elsewhere').open = true; return; }
@@ -191,6 +208,7 @@ async function connect() {
   let s;
   try { s = (await api('state')).stream; } catch (e) { return retry(e.message); }
   if (!streaming) return;
+  if (s && s.recording) return stopStream(s.why);
   if (!s || !s.ready) return retry(s && s.why ? s.why : 'Waiting for the channel…');
   const video = $('video');
   const native = kind() === 'native';
@@ -202,8 +220,10 @@ async function connect() {
   $('shot').hidden = true;
   $('stage-note').hidden = false;
   $('stage-note').textContent = 'Starting…';
+  let played = false;
   const started = () => {
     if (player !== mine) return;
+    played = true;
     failures = 0;
     video.hidden = false;
     $('stage-note').hidden = true;
@@ -215,12 +235,14 @@ async function connect() {
   // Not closed from inside its own event: it still has more to say then.
   const over = (then) => setTimeout(() => { if (player === mine) then(); }, 0);
   video.addEventListener('playing', started, { once: true });
+  // Neither a picture nor an error: some phones' decoders just keep quiet.
+  setTimeout(() => { if (player === mine && !played && streaming) { video.removeEventListener('playing', started); failed(`no picture after ${NO_PICTURE_S} seconds, state ${video.readyState}`, false, true); } }, NO_PICTURE_S * 1000);
   if (native) {
-    const failed = () => over(() => { failures++; retry(`Reconnecting… (${(video.error && video.error.message) || 'the player stopped'})`); });
-    mine = { native: true, format: s.video + s.audio, close: () => { video.removeEventListener('error', failed); video.removeEventListener('ended', failed); video.pause(); video.removeAttribute('src'); video.load(); } };
+    const broke = () => over(() => failed((video.error && video.error.message) || 'the player stopped', played));
+    mine = { native: true, format: s.video + s.audio, close: () => { video.removeEventListener('error', broke); video.removeEventListener('ended', broke); video.pause(); video.removeAttribute('src'); video.load(); } };
     player = mine;
-    video.addEventListener('error', failed);
-    video.addEventListener('ended', failed);
+    video.addEventListener('error', broke);
+    video.addEventListener('ended', broke);
     video.hidden = false; // some phones don't load one that isn't on the page
     video.src = new URL(`live.m3u8?audio=${sound}&t=${Date.now()}`, location.href).href;
     begin(video, () => player === mine);
@@ -233,7 +255,7 @@ async function connect() {
     { enableWorker: false, customLoader: TidyLoader, lazyLoad: false, autoCleanupSourceBuffer: true, autoCleanupMaxBackwardDuration: 60, autoCleanupMinBackwardDuration: 30, enableStashBuffer: true, stashInitialSize: 128 * 1024 },
   );
   player = mine;
-  mine.on(mpegts.Events.ERROR, (type, detail) => over(() => { failures++; retry(`Reconnecting… (${detail || type})`); }));
+  mine.on(mpegts.Events.ERROR, (type, detail, info) => over(() => failed([detail || type, info && info.msg].filter(Boolean).join(': '), played)));
   mine.on(mpegts.Events.LOADING_COMPLETE, () => over(() => retry('The channel changed, following it…', 300)));
   mine.attachMediaElement(video);
   video.hidden = true;
@@ -253,7 +275,7 @@ function begin(video, current) {
 function retry(text, ms) {
   drop();
   if (!streaming) return;
-  if (failures > 8) return stopStream('The stream keeps stopping. Try again, or refresh the picture.');
+  if (failures > 9) return stopStream('The stream keeps stopping. Try again, or refresh the picture.');
   $('stage-note').hidden = false;
   $('stage-note').textContent = text;
   stageStatus(text);
@@ -617,6 +639,14 @@ function drawAsleep() {
 /** The remote is used, or a picture asked for: show what the box shows. */
 function peek() { peeking = true; drawAsleep(); }
 
+/** A recording plays from the box's own drive: there's nothing to stream until a channel is on again. */
+function drawStream() {
+  const recording = !!state.stream.recording;
+  if (recording && streaming) stopStream(state.stream.why);
+  $('stream').disabled = recording;
+  $('stream').title = recording ? state.stream.why : '';
+}
+
 /** Whether the hard drive is turning. The box tells it without waking the drive; where it can't, there's no sign. */
 function drawDrive() {
   const drive = state.drive;
@@ -636,13 +666,13 @@ async function poll() {
     misses = 0;
     $('link').textContent = state.front ? 'Connected' : 'Connected · another app is on the TV';
     $('link').className = 'on';
-    $('title').textContent = state.app || 'Live TV';
     // Its own player goes along with another channel, but not with another kind of sound.
     if (player && player.native && state.stream.ready && player.format !== state.stream.video + state.stream.audio) connect();
     setLinks();
     drawTv();
     drawDrive();
     drawAsleep();
+    drawStream();
     const c = state.channel;
     $('playing-name').textContent = c ? c.name + (state.paused ? ' · paused' : state.buffering ? ' · loading' : '') : '';
     const changed = !before || (before.channel && before.channel.key) !== (c && c.key) || before.title !== state.title;
