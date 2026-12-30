@@ -15,6 +15,7 @@ let odCount = 0;
 let odEnd = false;
 let odTicket = 0;
 let odLoading = false;
+const odSeen = new Set();
 
 async function openOnDemand() {
   if (odGroups) return;
@@ -57,10 +58,13 @@ async function loadTitles(first) {
   const ticket = ++odTicket;
   odLoading = true;
   if (first) { odCount = 0; odEnd = false; $('od-titles').scrollTop = 0; }
+  const newestOfHidden = odOther() && !odGroup && !odQuery;
   try {
     const answer = await api('titles', odAsk({ group: odGroup, q: odQuery, offset: odCount, limit: OD_PAGE }));
     if (ticket !== odTicket) return;
-    const cards = answer.titles.map(titleCard);
+    // The newest of the hidden groups come with their copies, which can be apart by a page.
+    if (first) odSeen.clear();
+    const cards = answer.titles.filter((t) => !newestOfHidden || !odSeen.has(`${t.name}|${t.year}`) && odSeen.add(`${t.name}|${t.year}`)).map(titleCard);
     if (first) $('od-titles').replaceChildren(...cards); else $('od-titles').append(...cards);
     odCount += answer.read;
     odEnd = answer.end;

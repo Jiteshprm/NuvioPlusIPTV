@@ -67,6 +67,9 @@ class WebOnDemandTest {
         coEvery { repo.items(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns listOf(titles[1])
         web.titles(VodKind.MOVIE, "", "", 0, 60, others = true)
         coVerify { repo.items(VodKind.MOVIE, null, setOf("movie:p:1", "movie:p:4", "movie:p:5", "movie:q:3"), true, 60, 0, any(), any(), any(), any(), any(), any()) }
+        val copy = titles[1].copy(id = "h2", name = "FHD| Film h (2020)")
+        coEvery { repo.items(any(), null, any(), any(), any(), any(), any(), any(), false, any(), any(), any()) } returns listOf(titles[1], copy)
+        web.titles(VodKind.MOVIE, "", "", 0, 60, others = true).let { assertEquals("The newest come as they are, a copy left out here", listOf("movie:p:h"), it.list("titles").map { t -> t.getString("id") }); assertEquals(2, it.getInt("read")) }
         web.titles(VodKind.MOVIE, "movie:p:2", "", 0, 60, others = true); refused { web.titles(VodKind.MOVIE, "movie:p:1", "", 0, 60, others = true) }; refused { web.titles(VodKind.MOVIE, "movie:p:4", "", 0, 60, others = true) }
         coEvery { repo.versions(any(), any()) } returns listOf(OnDemandRepository.Version(titles[1], "HD", "8k"), OnDemandRepository.Version(titles[0], "4K", "8k"), OnDemandRepository.Version(titles[2], "SD", "8k"))
         assertEquals("One of them can have a copy in a group that's shown", listOf("movie:p:h", "movie:p:a"), web.title("movie:p:h").list("copies").map { it.getString("id") })

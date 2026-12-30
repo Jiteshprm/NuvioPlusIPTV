@@ -88,10 +88,13 @@ class WebOnDemand @Inject constructor(
                 val (sort, seed) = VodSort.parse(v.user.vodSorts[category.uid]) ?: VodSort.parse(v.settings.vodDefaultSort) ?: (VodSort.DEFAULT to 1L)
                 repository.items(kind, category, emptySet(), false, limit, offset, sort, merge = merge, seed = seed)
             }
-            else -> repository.items(kind, null, v.out, true, limit, offset, merge = merge, playlist = v.playlist)
+            // The hidden groups can hold hundreds of thousands: putting all of their copies together to see which are newest
+            // took a TV box ten seconds. The newest as they come, and only their own copies put together below.
+            else -> repository.items(kind, null, v.out, true, limit, offset, merge = merge && !others, playlist = v.playlist)
         }
         val adultLocked = ParentalControls.adultLocked(v.settings)
         val shown = page.filter { !adultLocked || !ParentalControls.isAdultTitle(it.name, it.genre) }
+            .let { l -> if (merge) l.distinctBy { OnDemandDatabase.languageKey(it) } else l }
         val posters = if (v.settings.onDemandAddonPosters) repository.cachedPosters(shown) else emptyMap()
         return JSONObject().put("read", page.size).put("end", page.size < limit).put("titles", JSONArray().apply {
             shown.forEach { t ->
