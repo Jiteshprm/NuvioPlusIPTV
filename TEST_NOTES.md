@@ -9,6 +9,7 @@ too. Typing in the box uses the box instead and leaves this file alone.
 -->
 
 ## Live TV
+- New: Stream info has the average bitrate of about the last minute, sound included. It shows after some seconds and goes on while it is looked at. Compare an HD channel with an SD one, and with a recording.
 - Changed on the WebView page: a click on a show in the guide opens it in its place, with all of its description and the buttons below, instead of a menu over the page. Another click closes it. What is on now is a line of text at the top, no longer a button. The page has the app's name and logo.
 - Fixed (to be confirmed): on some phones the WebView page streamed one channel and not the others. With Player on Automatic, the page goes to the other player when one gets no picture within 12 seconds or fails twice. Why a stream did not play is in the start-up report, with the browser. Try several channels in Chrome on Android.
 - Fixed: with a recording playing on the TV, the WebView page still had the channel that was on before it: Stream played its last seconds, and the picture was its last one. Stream is off while a recording plays, a stream that is on stops, and the picture is of the recording. Play one with the page streaming a channel, then go back to a channel and stream again.

@@ -175,7 +175,9 @@ internal fun MuiPlayerSheet(
             )
         }
         PlayerSheet.INFO -> {
-            val rows = remember(channel.key, pb.videoHeight) { streamRows(vm, channel, pb) }
+            // The average goes on while it's looked at.
+            val beat by androidx.compose.runtime.produceState(0) { while (true) { kotlinx.coroutines.delay(2_000); value++ } }
+            val rows = remember(channel.key, pb.videoHeight, beat) { streamRows(vm, channel, pb) }
             MuiMenu(
                 title = stringResource(R.string.mui7_stream_info), subtitle = channel.name, onClose = back,
                 items = rows.map { (k, v) -> MuiItem(k, hint = v) {} } + MuiItem(stringResource(R.string.mui7_close), icon = Icons.Filled.Check) { back() },
@@ -223,6 +225,7 @@ private fun streamRows(vm: LiveTvViewModel, channel: LiveChannel, pb: LivePlayba
     }
     runCatching { vm.playback.audioLabel() }.getOrNull()?.let { add("Audio" to it) }
     runCatching { vm.playback.captionsInfo() }.getOrNull()?.takeIf { it.isNotBlank() }?.let { add("Captions" to it) }
+    vm.playback.averageBitrate()?.let { add("Bitrate" to "$it on average") }
     vm.playback.streamId(channel)?.let { add("Stream ID" to it) }
 }
 

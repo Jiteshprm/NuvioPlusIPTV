@@ -2018,7 +2018,7 @@ fun LiveTvPlayerScreen(
                     scope.launch { delay(60); runCatching { rootFocus.requestFocus() } }
                 },
                 streamInfo = {
-                    streamInfoRows(context, viewModel.playback.player, ch, viewModel.pictureShapeOf(ch.key), viewModel.playback.captionsInfo(), viewModel.playback.streamId(ch))
+                    streamInfoRows(context, viewModel.playback.player, ch, viewModel.pictureShapeOf(ch.key), viewModel.playback.captionsInfo(), viewModel.playback.streamId(ch), viewModel.playback.averageBitrate())
                 },
                 bottom = 168.dp,
                 background = settings.panelBackground,
@@ -2132,6 +2132,7 @@ fun LiveTvPlayerScreen(
                 shape = viewModel.pictureShapeOf(current.key),
                 captions = viewModel.playback.captionsInfo(),
                 streamId = viewModel.playback.streamId(current),
+                bitrate = viewModel.playback.averageBitrate(),
                 onDismiss = { dialog = PlayerDialog.NONE; scope.launch { delay(60); runCatching { rootFocus.requestFocus() } } }
             )
         }
@@ -2474,9 +2475,10 @@ private fun StreamInfoDialog(
     shape: com.nuvio.tv.livetv.player.PictureShape = com.nuvio.tv.livetv.player.PictureShape.AUTO,
     captions: String? = null,
     streamId: String? = null,
+    bitrate: String? = null,
     onDismiss: () -> Unit
 ) {
-    val rows = streamInfoRows(androidx.compose.ui.platform.LocalContext.current, player, channel, shape, captions, streamId)
+    val rows = streamInfoRows(androidx.compose.ui.platform.LocalContext.current, player, channel, shape, captions, streamId, bitrate)
     val first = remember { FocusRequester() }
     LiveDialog(onDismiss = onDismiss, width = 520.dp) {
         LiveText(stringResource(R.string.cd_stream_info), size = 20.sp, weight = FontWeight.Bold)
@@ -2499,7 +2501,8 @@ private fun streamInfoRows(
     channel: LiveChannel,
     shape: com.nuvio.tv.livetv.player.PictureShape,
     captions: String?,
-    streamId: String?
+    streamId: String?,
+    bitrate: String?
 ): List<Pair<String, String>> {
     val exo = player as? androidx.media3.exoplayer.ExoPlayer
     val v = exo?.videoFormat
@@ -2540,6 +2543,7 @@ private fun streamInfoRows(
         captions?.let { add(context.getString(R.string.iptv_player_captions) to it) }
         exo?.let { p -> add(context.getString(R.string.iptv_player_buffered) to "${p.totalBufferedDuration / 1000} s") }
         add(context.getString(R.string.stream_info_source) to (runCatching { android.net.Uri.parse(channel.url).host }.getOrNull() ?: "—"))
+        bitrate?.let { add(context.getString(R.string.iptv_player_average_bitrate) to it) }
         streamId?.let { add(context.getString(R.string.iptv_player_stream_id) to it) }
     }
 }

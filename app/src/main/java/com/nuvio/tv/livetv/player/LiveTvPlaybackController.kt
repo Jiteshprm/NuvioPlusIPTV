@@ -1741,6 +1741,7 @@ class LiveTvPlaybackController @Inject constructor(
         if (previousChannelKey != channel.key) recentStalls.clear()
         shiftStartPending = false
         plainPausedLive = false
+        bitrate.reset()
         savedRecordingId = null
         savedRecordingPlaylist = null
         _ownTimeline.value = false
@@ -2110,9 +2111,11 @@ class LiveTvPlaybackController @Inject constructor(
                 delay(1_000)
                 checkFirstPicture()
                 checkFrozenPicture()
+                countBitrate()
                 delay(1_000)
                 checkFirstPicture()
                 checkFrozenPicture()
+                countBitrate()
                 checkStall()
             }
         }
@@ -2919,7 +2922,9 @@ class LiveTvPlaybackController @Inject constructor(
             // must not consume the UI/decoder's memory to satisfy a large buffer setting.
             .setTargetBufferBytes(targetBufferBytes)
             .build()
+        val own = androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.getSingletonInstance(context)
         return ExoPlayer.Builder(context, renderers)
+            .setBandwidthMeter(if (pane) own else bitrate.Meter(own))
             // Full-screen MatchFrameRate owns display switching. Previews and the Off setting
             // must not leave Media3's automatic Surface frame-rate hints active.
             .setVideoChangeFrameRateStrategy(androidx.media3.common.C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
@@ -3084,6 +3089,19 @@ class LiveTvPlaybackController @Inject constructor(
         val wait = FIRST_PICTURE_MS + if (slowStarter() || (p.videoFormat?.height ?: 0) > 1080) BIG_PICTURE_EXTRA_MS else 0L
         if (firstPicture.stuck(fed, wait, android.os.SystemClock.elapsedRealtime())) pictureStuck(p, "it comes in, but shows nothing", sure = true)
     }
+
+    private val bitrate = BitrateWatch()
+    private var bitrateAt = 0L
+
+    private fun countBitrate() {
+        val p = _player ?: return
+        val now = android.os.SystemClock.elapsedRealtime()
+        bitrate.tick(p.totalBufferedDuration, if (p.isPlaying && bitrateAt > 0) ((now - bitrateAt) * p.playbackParameters.speed).toLong() else 0L)
+        bitrateAt = now
+    }
+
+    /** Stream Info: the average of about the last minute, in words, or null while it can't be told. */
+    fun averageBitrate(): String? = bitrate.average()?.let(BitrateWatch::text)
 
     private val frozenPicture = FrozenPictureWatch()
     private var frozenBefore: String? = null

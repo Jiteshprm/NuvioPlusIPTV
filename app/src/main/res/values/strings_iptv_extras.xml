@@ -603,6 +603,7 @@
     <string name="iptv_player_shape_stream">"  (stream\'s shape)"</string>
     <string name="iptv_player_frame_rate">Frame rate</string>
     <string name="iptv_player_stream_id">Stream ID</string>
+    <string name="iptv_player_average_bitrate">Average bitrate</string>
     <string name="iptv_player_video_bitrate">Video bitrate</string>
     <string name="iptv_player_not_known_yet">Not known yet</string>
     <string name="iptv_player_mono">mono</string>
