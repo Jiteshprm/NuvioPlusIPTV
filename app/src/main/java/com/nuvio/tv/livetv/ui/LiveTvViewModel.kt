@@ -986,12 +986,13 @@ class LiveTvViewModel @Inject constructor(
     internal fun rememberedHighlight(): LiveTvHighlight? =
         session.highlight?.takeIf { it.valid(activeProfileId.value, session.currentGroupId.value ?: uiState.value.selectedGroupId) }
 
+    /** A channel is watched full screen: whatever was looked around in before is over. */
+    internal fun watchingFullScreen() { session.browseReturn = null }
+
     /** Remember the group being browsed independently of the last channel watched. */
-    internal fun leaveLiveTv(profile: Int) {
+    internal fun leaveLiveTv(profile: Int, watching: Boolean = false) {
         session.heldRecent.value = null
-        session.browseReturn = session.currentGroupId.value?.takeIf { profile == activeProfileId.value }?.let {
-            GuideBrowseReturn(profile, it, playbackState.value.channelKey)
-        }
+        session.browseReturn = GuideBrowseReturn.leaving(profile, activeProfileId.value, session.currentGroupId.value, playbackState.value.channelKey, watching)
     }
 
     /**

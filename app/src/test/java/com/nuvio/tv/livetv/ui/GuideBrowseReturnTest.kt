@@ -10,7 +10,9 @@ package com.nuvio.tv.livetv.ui
 import com.nuvio.tv.livetv.model.ChannelGroup
 import com.nuvio.tv.livetv.model.ChannelPlacement
 import com.nuvio.tv.livetv.model.OpenGroup
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -31,6 +33,13 @@ class GuideBrowseReturnTest {
         assertTrue(left.copy(preview = watched).keepsGroup(1, group.id, channel, OpenGroup.LAST, listOf(group)))
         assertTrue(left.copy(preview = null).keepsGroup(1, group.id, channel, OpenGroup.LAST, listOf(group)))
         assertFalse(left.keepsGroup(1, group.id, "playlist|2|Sports", OpenGroup.LAST, listOf(group)))
+    }
+
+    @Test fun leftFromFullScreenItIsAboutThatChannel() {
+        assertEquals(left, GuideBrowseReturn.leaving(1, 1, group.id, channel, watching = false))
+        assertNull(GuideBrowseReturn.leaving(1, 1, group.id, channel, watching = true))
+        assertNull(GuideBrowseReturn.leaving(1, 2, group.id, channel, watching = false))
+        assertNull(GuideBrowseReturn.leaving(1, 1, null, channel, watching = false))
     }
 
     @Test fun otherProfilesExplicitSelectionsAndOpeningPreferencesWin() {

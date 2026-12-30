@@ -168,8 +168,10 @@ internal fun MuiLiveTvScreen(
     // Left Live TV for somewhere else: Recently Watched shows its real order when you come back (as in the classic guide).
     val leftCheck = androidx.compose.runtime.rememberUpdatedState(leftLiveTv)
     val guideProfile = remember(vm) { vm.activeProfileId.value }
+    // Left from full screen, which only a link does (the web view, the home screen's rows): then it's about that channel.
+    val wasFull = remember { booleanArrayOf(false) }
     androidx.compose.runtime.DisposableEffect(vm) {
-        onDispose { if (leftCheck.value()) vm.leaveLiveTv(guideProfile) }
+        onDispose { if (leftCheck.value()) vm.leaveLiveTv(guideProfile, watching = wasFull[0]) }
     }
     val ui by vm.uiState.collectAsStateWithLifecycle()
     val pb by vm.playbackState.collectAsStateWithLifecycle()
@@ -191,6 +193,9 @@ internal fun MuiLiveTvScreen(
     // boxes (Amlogic) then showed a black picture, sound fine. Recordings and replays get their own, see below.
     var full by remember { mutableStateOf(LiveTvFullscreen.pending &&
         !com.nuvio.tv.livetv.record.RecordingLaunch.waiting && !com.nuvio.tv.livetv.sports.SportsLaunch.catchupWaiting) }
+    // The list is there for a moment on the way into a recording or replay: what gets the highlight then was picked by nobody.
+    val passing = remember { booleanArrayOf(LiveTvFullscreen.pending || com.nuvio.tv.livetv.sports.SportsLaunch.catchupWaiting) }
+    LaunchedEffect(full) { wasFull[0] = full; if (full) { passing[0] = false; vm.watchingFullScreen() } }
     // A recording or replay opened straight into full screen gets a video surface of its own, made at
     // full size, and starts only once that's on screen, as in the classic player. Reusing the
     // hidden/mini picture's surface (resized to full screen just as a local recording's decoder opens
@@ -650,7 +655,7 @@ internal fun MuiLiveTvScreen(
                     jumpGroup = jumpGroup, onJumpUsed = { jumpGroup = null },
                     groupFocusTick = groupFocusTick,
                     focusTick = focusTick,
-                    onChannelFocus = { lastChannel = it; vm.rememberHighlight(it) },
+                    onChannelFocus = { lastChannel = it; if (!passing[0]) vm.rememberHighlight(it) },
                     onTab = { tab = it },
                     onSearch = { searchOpen = true },
                     onShowMenu = { ch, p ->

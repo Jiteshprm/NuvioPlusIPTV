@@ -9,6 +9,7 @@ too. Typing in the box uses the box instead and leaves this file alone.
 -->
 
 ## Live TV
+- After a recording or a movie that was started from the web page while a channel was on full screen, Back to Live TV selects that channel, the one in the small picture. Try it from another group than the channel's own. Looking around in the guide and going to another menu and back should still keep the channel you were on.
 - WebView: channels that come from a receiver on your network (a satellite or antenna box) can now all be streamed on the page, not only the first one of its frequency. Try a few channels of such a group, one after the other.
 - New: Stream info has the average bitrate of about the last minute, sound included. It shows after some seconds and goes on while it is looked at. Compare an HD channel with an SD one, and with a recording.
 - Changed on the WebView page: a click on a show in the guide opens it in its place, with all of its description and the buttons below, instead of a menu over the page. Another click closes it. What is on now is a line of text at the top, no longer a button. The page has the app's name and logo.

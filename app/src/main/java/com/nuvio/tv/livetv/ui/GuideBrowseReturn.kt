@@ -24,4 +24,10 @@ internal data class GuideBrowseReturn(val profile: Int, val group: String, val p
             opening == OpenGroup.LAST &&
             (preview == null || ChannelPlacement.baseKeyOf(preview) == ChannelPlacement.baseKeyOf(channel)) &&
             groups.any { it.id == group && !it.locked && it.count > 0 }
+
+    companion object {
+        /** What to come back to. Left from full screen ([watching]): the channel that was on there, not the group looked around in before. */
+        fun leaving(profile: Int, activeProfile: Int, group: String?, preview: String?, watching: Boolean): GuideBrowseReturn? =
+            if (watching || group == null || profile != activeProfile) null else GuideBrowseReturn(profile, group, preview)
+    }
 }
