@@ -10,6 +10,7 @@ const SEPARATOR_ICONS = {
 
 let state = null;       // the last answer of /api/state
 let group = null;       // the group on screen
+let others = false;     // the groups and channels hidden on the TV, instead of its own; asked for only once their tab is pressed
 let query = '';
 let rows = [];          // the channels loaded so far
 let total = 0;
@@ -418,12 +419,17 @@ addEventListener('blur', () => { for (const key of [...held]) release(key, docum
 
 let groupsText = '';
 
+const liveAsk = (more) => ({ others: others ? 1 : null, ...more });
+
 async function loadGroups() {
-  const answer = await api('groups');
+  const which = others;
+  const answer = await api('groups', liveAsk());
+  if (which !== others) return;
+  $('live-note').textContent = !others ? '' : answer.groups.length ? 'Hidden on the TV. They play, but the box keeps no guide for them.' : 'Nothing is hidden on the TV.';
   const text = JSON.stringify(answer);
   if (text === groupsText) return;
   groupsText = text;
-  if (group === null || !answer.groups.some((g) => g.id === group)) group = answer.selected;
+  if (group === null || !answer.groups.some((g) => g.id === group)) group = answer.selected || null;
   const list = $('groups');
   const at = list.scrollTop;
   list.replaceChildren();
@@ -445,6 +451,23 @@ async function loadGroups() {
   markGroup();
 }
 
+/** The TV's own channels, or the ones hidden there. Of the tab that's left nothing is kept. */
+async function showOthers(on) {
+  if (on === others) return;
+  others = on;
+  for (const b of document.querySelectorAll('[data-live]')) b.setAttribute('aria-selected', String((b.dataset.live === 'other') === on));
+  group = null; groupsText = ''; query = ''; $('search').value = '';
+  listTicket++; loading = false; rows = []; total = 0;
+  $('groups').replaceChildren(); $('live-note').textContent = ''; $('group-name').textContent = 'Channels'; $('group-count').textContent = '';
+  $('channels').replaceChildren(el('div', 'empty', 'Loading…'));
+  try {
+    await loadGroups();
+    if (on !== others) return;
+    if (group === null) $('channels').replaceChildren(el('div', 'empty', on ? 'There are no hidden channels.' : 'There are no channels.')); else await loadChannels(true);
+  } catch (e) { if (on === others) $('channels').replaceChildren(el('div', 'empty', e.message)); }
+}
+for (const b of document.querySelectorAll('[data-live]')) b.onclick = () => showOthers(b.dataset.live === 'other');
+
 function markGroup() {
   for (const row of $('groups').querySelectorAll('.group')) row.classList.toggle('on', row.dataset.id === group);
   const on = $('groups').querySelector('.group.on .name');
@@ -458,7 +481,7 @@ async function loadChannels(fresh) {
   loading = true;
   const offset = fresh ? 0 : rows.length;
   try {
-    const answer = await api('channels', { group, q: query || null, offset, limit: PAGE });
+    const answer = await api('channels', liveAsk({ group, q: query || null, offset, limit: PAGE }));
     if (ticket !== listTicket) return;
     total = answer.total;
     if (fresh) { rows = []; $('channels').replaceChildren(); $('channels').scrollTop = 0; }
@@ -526,7 +549,7 @@ function fillChannel(row, c) {
   name.append(el('span', 'name', c.name));
   if (c.catchup) name.append(catchupIcon());
   if (c.favorite) name.append(el('span', 'star', '★'));
-  mid.append(name, el('div', 'now', c.now ? `${c.now.title} · ${clock(c.now.start)} – ${clock(c.now.stop)}` : 'No information'));
+  mid.append(name, el('div', 'now', c.now ? `${c.now.title} · ${clock(c.now.start)} – ${clock(c.now.stop)}` : others ? c.group : 'No information'));
   if (c.now) mid.append(progress(c.now));
   pick.append(mid);
   if (c.recording) { const d = el('span', 'dot'); d.title = 'Recording'; pick.append(d); }
@@ -591,7 +614,7 @@ async function refreshShows() {
   const all = [...list.querySelectorAll('.channel')];
   const first = Math.max(0, all.findIndex((r) => r.offsetTop + r.offsetHeight > list.scrollTop + list.offsetTop) - 5);
   try {
-    const answer = await api('channels', { group, q: query || null, offset: first, limit: 40 });
+    const answer = await api('channels', liveAsk({ group, q: query || null, offset: first, limit: 40 }));
     if (ticket !== listTicket) return;
     answer.channels.forEach((c, i) => {
       const row = all[first + i];

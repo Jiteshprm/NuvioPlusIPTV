@@ -97,6 +97,8 @@ class WebViewServerTest {
     @Test fun `asks for channels within bounds`() {
         assertEquals("a group|é x|0|200", ask("/api/channels?group=a%20group&q=%C3%A9+x&offset=-5&limit=9999").second.getString("asked"))
         assertEquals("||0|100", ask("/api/channels").second.getString("asked"))
+        coEvery { live.otherChannels("g", "", 0, 100) } returns JSONObject().put("asked", "others"); coEvery { live.otherGroups() } returns JSONObject().put("asked", "other groups")
+        assertEquals("others", ask("/api/channels?group=g&others=1").second.getString("asked")); assertEquals("other groups", ask("/api/groups?others=1").second.getString("asked"))
     }
 
     @Test fun `recordings are read with a GET and changed with a POST`() {

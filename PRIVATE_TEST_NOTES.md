@@ -9,6 +9,7 @@ uses the box instead and leaves this file alone.
 -->
 
 ## Live TV
+- WebView: the Live TV panel has a tab Other Channels, with the groups and channels that are hidden on the TV. Search and watch some of them. They have no guide, since the app doesn't keep one for hidden channels. Locked groups stay locked.
 - With the guide open on the TV and a channel in its small picture, play a recording from the web page, and a past show with Watch from the start: that is what should come on, not the channel on full screen. Then pick another channel on the page: it should come on, and Back from it goes to the guide.
 - WebView: On Demand has two more tabs, Other Movies and Other Series, with the groups that are hidden on the TV. Titles there play as the others do. Locked groups stay locked. The channel's name above its guide has the catch-up sign when it has catch-up.
 - After a recording or a movie that was started from the web page while a channel was on full screen, Back to Live TV selects that channel, the one in the small picture. Try it from another group than the channel's own. Looking around in the guide and going to another menu and back should still keep the channel you were on.

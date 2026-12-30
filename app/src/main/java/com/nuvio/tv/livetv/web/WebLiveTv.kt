@@ -28,6 +28,7 @@ import com.nuvio.tv.livetv.ui.LiveTvFullscreen
 import com.nuvio.tv.livetv.ui.LiveTvUiState
 import com.nuvio.tv.livetv.ui.buildUi
 import com.nuvio.tv.livetv.ui.sameForLiveTvLists
+import com.nuvio.tv.livetv.ui.sortLiveTvChannels
 import com.nuvio.tv.livetv.ui.titleMarks
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -101,14 +102,18 @@ class WebLiveTv @Inject constructor(
         // A locked group is opened with the PIN on the TV, never from here.
         val locked = ui.groups.any { it.id == group && isLocked(it) }
         val all = if (locked) emptyList() else ui.channels.let { l -> if (query.isEmpty()) l else l.filter { it.name.contains(query, true) } }
+        val separated = group == ChannelGroup.FAVORITES && query.isEmpty() &&
+            (settings.channelSort == ChannelSort.PLAYLIST || ChannelGroup.FAVORITES in user.ownOrderLists)
+        val separators = if (!separated) emptyMap() else FavoriteSeparators.above(user.favoriteSeparators, user.favorites, all.map { it.key })
+        return page(all, offset, limit, user, settings, separators)
+    }
+
+    private suspend fun page(all: List<LiveChannel>, offset: Int, limit: Int, user: LiveUserState, settings: LiveTvSettings, separators: Map<String, List<FavoriteSeparator>>): JSONObject {
         val page = all.drop(offset).take(limit)
         repository.loadChannelWindow(page.map { it.key })
         val shows = homeRowEntries(page, repository.programs.value, System.currentTimeMillis(), settings.epgOffsetMinutes, false, "", repository::guideKeyFor)
         val favorites = user.favorites.toHashSet()
         val recording = recorder.recordings.value.filter { it.isRecording }.mapTo(HashSet()) { ChannelPlacement.baseKeyOf(it.channelKey) }
-        val separated = group == ChannelGroup.FAVORITES && query.isEmpty() &&
-            (settings.channelSort == ChannelSort.PLAYLIST || ChannelGroup.FAVORITES in user.ownOrderLists)
-        val separators = if (!separated) emptyMap() else FavoriteSeparators.above(user.favoriteSeparators, user.favorites, all.map { it.key })
         return JSONObject().put("total", all.size)
             .put("end", json(separators[FavoriteSeparators.END]))
             .put("channels", JSONArray().apply {
@@ -119,6 +124,47 @@ class WebLiveTv @Inject constructor(
                         .put("separators", json(separators[e.channel.key])))
                 }
             })
+    }
+
+    /**
+     * What's hidden on the TV one by one: groups, and channels of groups that are shown. Looked up in the app's own list of
+     * channels each time it's asked for, and nothing of it is kept: most of the time nobody looks. A playlist this profile
+     * doesn't show isn't part of it.
+     */
+    private suspend fun hidden(user: LiveUserState): Sequence<LiveChannel> {
+        repository.ensureLoaded()
+        withTimeoutOrNull(10_000) { channelStore.displayChannels.first { it.isNotEmpty() } }
+        return channelStore.displayChannels.value.asSequence().filter { (it.groupId in user.hiddenGroups || it.key in user.hiddenChannels) && !user.hidesPlaylistOf(it) }
+    }
+
+    private class Hidden(val id: String, val title: String, val playlist: String, val locked: Boolean) { var count = 0 }
+
+    /** The hidden groups, under their playlists, with [OTHERS] for all of them together in front. */
+    suspend fun otherGroups(): JSONObject = withContext(Dispatchers.Default) {
+        val user = prefs.userState.first()
+        val settings = prefs.currentSettings()
+        val names = prefs.playlists.first().associate { it.id to it.name }
+        val found = LinkedHashMap<String, Hidden>()
+        for (c in hidden(user)) found.getOrPut(c.groupId) { Hidden(c.groupId, c.group, c.sourceId, ParentalControls.isLocked(c.groupId, c.group, settings, user.lockedGroups)) }.count++
+        val place = user.groupOrder.withIndex().associate { (i, id) -> id to i }
+        val groups = found.values.sortedBy { place[it.id] ?: Int.MAX_VALUE }.groupBy { it.playlist }.values.flatten()
+        JSONObject().put("selected", (groups.firstOrNull { !it.locked })?.id).put("groups", JSONArray().apply {
+            if (groups.size > 1) put(JSONObject().put("id", OTHERS).put("title", "All of them").put("count", groups.filter { !it.locked }.sumOf { it.count }).put("locked", false))
+            groups.forEach { put(JSONObject().put("id", it.id).put("title", it.title).put("count", it.count).put("locked", it.locked).put("section", names[it.playlist])) }
+        })
+    }
+
+    /** As [channels], of a group of [otherGroups]. */
+    suspend fun otherChannels(group: String, query: String, offset: Int, limit: Int): JSONObject {
+        val user = prefs.userState.first()
+        val settings = prefs.currentSettings()
+        val all = withContext(Dispatchers.Default) {
+            val locked = HashMap<String, Boolean>()
+            val list = hidden(user).filter { (group == OTHERS || it.groupId == group) && (query.isEmpty() || it.name.contains(query, true)) }
+                .filter { c -> !locked.getOrPut(c.groupId) { ParentalControls.isLocked(c.groupId, c.group, settings, user.lockedGroups) } }.toList()
+            sortLiveTvChannels(list, settings.channelSort)
+        }
+        return page(all, offset, limit, user, settings, emptyMap())
     }
 
     private fun json(list: List<FavoriteSeparator>?) = JSONArray().apply { list?.forEach { put(JSONObject().put("text", it.text).put("icon", it.icon)) } }
@@ -186,5 +232,6 @@ class WebLiveTv @Inject constructor(
 
     private companion object {
         const val KEPT = 4
+        const val OTHERS = "__others__"
     }
 }

@@ -169,6 +169,14 @@
   </div>
 
   <section id="panel" role="tabpanel" aria-labelledby="tab-live">
+    <div class="rec-bar">
+      <div class="pills" role="tablist" aria-label="Live TV">
+        <button role="tab" data-live="own" aria-selected="true">Channels</button>
+        <button role="tab" data-live="other" aria-selected="false" title="The groups and channels hidden on the TV">Other Channels</button>
+      </div>
+      <span class="grow"></span>
+      <span id="live-note" class="dim"></span>
+    </div>
     <div class="card col" id="groups-col">
       <div class="col-head"><span>Groups</span></div>
       <div class="list" id="groups"></div>

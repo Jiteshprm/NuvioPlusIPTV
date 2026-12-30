@@ -78,7 +78,7 @@ function drawGuide(g, title, fresh) {
     if (d !== day) { list.append(el('div', 'date', d)); day = d; }
     list.append(showing(g, s, now));
   }
-  if (!g.shows.length) list.append(el('div', 'empty', 'There is no guide for this channel.'));
+  if (!g.shows.length) list.append(el('div', 'empty', others && guideKey ? 'There is no guide for this channel: the box doesn\'t keep one for what\'s hidden on the TV.' : 'There is no guide for this channel.'));
   if (fresh) toNow(false); else list.scrollTop = at;
 }
 

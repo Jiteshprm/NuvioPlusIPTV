@@ -114,6 +114,23 @@ class WebLiveTvTest {
         assertFalse(live.zap("no such channel"))
     }
 
+    @Test fun `what's hidden on the TV is asked for apart, by group`() = runBlocking {
+        fun on(source: String, n: Int, group: String) = channel(n, "$source::$group").copy(sourceId = source, group = group)
+        shown.value = listOf(on("s", 1, "News"), on("s", 2, "News"), on("s", 3, "Films"), on("s", 4, "Films"), on("m", 5, "Music"), on("s", 6, "Adults"), on("gone", 7, "Films"))
+        every { prefs.playlists } returns MutableStateFlow(listOf(PlaylistSource("s", "8k", "http://s"), PlaylistSource("m", "MegaTv", "http://m")))
+        user.value = LiveUserState(hiddenGroups = setOf("s::Films", "m::Music", "s::Adults", "gone::Films"), hiddenChannels = setOf("c2"), hiddenPlaylists = setOf("gone"), favorites = listOf("c3"))
+        assertEquals("The TV's own list is without them", listOf("News"), live.groups().list("groups").map { it.getString("title") }.filter { it in setOf("News", "Films", "Music", "Adults") })
+        val g = live.otherGroups()
+        assertEquals(listOf("All of them" to 4, "News" to 1, "Films" to 2, "Adults" to 1, "Music" to 1), g.list("groups").map { it.getString("title") to it.getInt("count") })
+        assertEquals(listOf("8k", "8k", "8k", "MegaTv"), g.list("groups").drop(1).map { it.getString("section") }); assertEquals("s::News", g.getString("selected"))
+        assertEquals(listOf("Adults"), g.list("groups").filter { it.getBoolean("locked") }.map { it.getString("title") })
+        suspend fun keys(group: String, q: String = "", offset: Int = 0) = live.otherChannels(group, q, offset, 50).list("channels").map { it.getString("key") }
+        assertEquals(listOf("c3", "c4"), keys("s::Films")); assertEquals("Only the hidden one of a group that's shown", listOf("c2"), keys("s::News"))
+        assertEquals("Nothing locked, nor of a playlist that isn't shown", listOf("c2", "c3", "c4", "c5"), keys("__others__")); assertEquals(listOf("c4"), keys("__others__", "l 4")); assertEquals(listOf("c5"), keys("__others__", offset = 3))
+        assertEquals(emptyList<String>(), keys("s::Adults")); assertTrue(live.otherChannels("s::Films", "", 0, 5).list("channels")[0].getBoolean("favorite"))
+        user.value = LiveUserState(); assertEquals(0, live.otherGroups().list("groups").size); assertFalse(live.otherGroups().has("selected"))
+    }
+
     @Test fun `what's playing`() = runBlocking {
         assertFalse(live.state().has("channel"))
         playing.value = LivePlaybackState(channelKey = "c1")

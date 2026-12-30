@@ -115,9 +115,14 @@ internal class WebViewServer(
         if (session.method != if (changes) Method.POST else Method.GET) return@runBlocking failed(Response.Status.METHOD_NOT_ALLOWED, "Not allowed")
         when (what) {
             "state" -> json(liveTv.state().put("http", doors.http).put("https", doors.https))
-            "groups" -> json(liveTv.groups())
-            "channels" -> json(liveTv.channels(q["group"].orEmpty(), q["q"].orEmpty().trim(),
-                (q["offset"]?.toIntOrNull() ?: 0).coerceAtLeast(0), (q["limit"]?.toIntOrNull() ?: 100).coerceIn(1, 200)))
+            "groups" -> json(if (q["others"] == "1") liveTv.otherGroups() else liveTv.groups())
+            "channels" -> {
+                val offset = (q["offset"]?.toIntOrNull() ?: 0).coerceAtLeast(0)
+                val limit = (q["limit"]?.toIntOrNull() ?: 100).coerceIn(1, 200)
+                val group = q["group"].orEmpty()
+                val text = q["q"].orEmpty().trim()
+                json(if (q["others"] == "1") liveTv.otherChannels(group, text, offset, limit) else liveTv.channels(group, text, offset, limit))
+            }
             "guide" -> json(guide.channelShows(q["channel"].orEmpty()))
             "show" -> json(guide.show(q["channel"].orEmpty(), time(q["start"])))
             "act" -> said(guide.act(q["channel"].orEmpty(), time(q["start"]), q["do"].orEmpty(), q["title"].orEmpty(), time(q["from"]), time(q["to"]), days(q["days"])))
