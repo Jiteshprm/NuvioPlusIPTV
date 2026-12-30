@@ -2320,6 +2320,27 @@ private fun dayOrWord(startMs: Long, now: Long, word: String): String {
 private fun Modifier.guideEdgeFade(state: androidx.compose.foundation.lazy.LazyListState, right: Boolean): Modifier {
     val more by remember(state) { androidx.compose.runtime.derivedStateOf { state.canScrollForward } }
     if (!right && !more) return this
+    // On a page of one colour, that colour over the edges looks the same, without a layer of its own for all the rows
+    // (drawn apart and laid over the page again for every frame).
+    val page = if (!Mui.backdropOn) Mui.Bg else if (Mui.tint == null) Color.Black else null
+    if (page != null) return this.drawWithContent {
+        drawContent()
+        val clear = page.copy(alpha = 0f)
+        if (right) {
+            val w = 48.dp.toPx().coerceAtMost(size.width / 2f)
+            if (w > 0f) drawRect(
+                androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(clear, page), startX = size.width - w, endX = size.width),
+                topLeft = Offset(size.width - w, 0f), size = Size(w, size.height),
+            )
+        }
+        if (more) {
+            val h = 44.dp.toPx().coerceAtMost(size.height / 2f)
+            if (h > 0f) drawRect(
+                androidx.compose.ui.graphics.Brush.verticalGradient(listOf(clear, page), startY = size.height - h, endY = size.height),
+                topLeft = Offset(0f, size.height - h), size = Size(size.width, h),
+            )
+        }
+    }
     return this
         .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
         .drawWithContent {
