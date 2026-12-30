@@ -424,9 +424,7 @@ internal fun MuiLiveTvScreen(
     // Back that nothing on the page takes (the guide's group list, the Channels tab's categories, the top bar)
     // opens Nuvio's side menu, like the other menu pages; Back from the menu then goes to Home. Registered before
     // everything else on the page, so the guide, lists and panels still take Back first.
-    val openSidebar = com.nuvio.tv.LocalOpenSidebar.current
-    val pageSidebarOpen = com.nuvio.tv.LocalSidebarExpanded.current
-    BackHandler(enabled = !full && !pageSidebarOpen && settings.showInSidebar) { openSidebar() }
+    BackOpensMenu(enabled = !full && settings.showInSidebar)
     if (!full) MuiKeepPlaceBehindMenu {
         // Its row went meanwhile (a new guide, a channel hidden): the channel it was on.
         val key = lastChannel ?: return@MuiKeepPlaceBehindMenu
@@ -923,6 +921,20 @@ internal fun MuiLiveTvScreen(
     }
 }
 
+/** Back opens Nuvio's side menu. On its own, so that opening and closing that menu doesn't make the page again. */
+@Composable
+private fun BackOpensMenu(enabled: Boolean) {
+    val openSidebar = com.nuvio.tv.LocalOpenSidebar.current
+    val open = com.nuvio.tv.LocalSidebarExpanded.current
+    BackHandler(enabled = enabled && !open) { openSidebar() }
+}
+
+@Composable
+private fun WatchMenu(into: androidx.compose.runtime.MutableState<Boolean>) {
+    val open = com.nuvio.tv.LocalSidebarExpanded.current
+    androidx.compose.runtime.SideEffect { into.value = open }
+}
+
 @Composable
 private fun MuiBrowse(
     vm: LiveTvViewModel,
@@ -1020,7 +1032,9 @@ private fun MuiBrowse(
     }
 
     // While the navigation menu is open it owns the remote: nothing here may pull the focus back.
-    val sidebarOpen by rememberUpdatedState(com.nuvio.tv.LocalSidebarExpanded.current)
+    val menuOpen = remember { mutableStateOf(false) }
+    val sidebarOpen by menuOpen
+    WatchMenu(menuOpen)
     var browseHasFocus by remember { mutableStateOf(false) }
     var cardsHasFocus by remember { mutableStateOf(false) }
     var groupsHasFocus by remember { mutableStateOf(false) }

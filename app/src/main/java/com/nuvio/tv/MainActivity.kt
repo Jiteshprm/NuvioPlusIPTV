@@ -2616,6 +2616,11 @@ private fun ModernSidebarScaffold(
     var isFloatingPillIconOnly by remember { mutableStateOf(false) }
     val pillExpandRequestCountState = remember { mutableIntStateOf(0) }
     val keepFloatingPillExpanded = false
+    // Live TV fork: these pages have their top bar beside the pill. Showing its name at each Up and hiding it at the next
+    // Down laid that bar out again for every frame of it, while going through a list.
+    val pillStaysPut = currentRoute in setOf(
+        Screen.LiveTv.route, Screen.Sports.route, Screen.Recordings.route, Screen.OnDemand.route, Screen.Calendar.route, Screen.DownloadsPage.route
+    )
     val keepSidebarFocusDuringCollapse =
         isSidebarExpanded || sidebarCollapsePending || pendingContentFocusTransfer
     val hasSidebarProfileItem = showProfileSelector && activeProfileName.isNotEmpty()
@@ -2869,7 +2874,7 @@ private fun ModernSidebarScaffold(
                         if (!keepFloatingPillExpanded) {
                             when (keyEvent.key) {
                                 Key.DirectionDown -> isFloatingPillIconOnly = true
-                                Key.DirectionUp -> {
+                                Key.DirectionUp -> if (!pillStaysPut) {
                                     isFloatingPillIconOnly = false
                                     pillExpandRequestCountState.intValue += 1
                                 }
