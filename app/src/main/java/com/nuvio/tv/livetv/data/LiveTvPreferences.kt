@@ -302,6 +302,7 @@ class LiveTvPreferences @Inject internal constructor(
         val webViewPort = intPreferencesKey("web_view_port")
         val webViewHttpsPort = intPreferencesKey("web_view_https_port")
         val webViewSecurity = stringPreferencesKey("web_view_security")
+        val webViewLinks = booleanPreferencesKey("web_view_links")
         val activeRecordingsShown = intPreferencesKey("active_recordings_shown")
         val recordingsDescending = booleanPreferencesKey("recordings_descending")
         val recordShareConnection = booleanPreferencesKey("record_share_connection")
@@ -1006,6 +1007,7 @@ class LiveTvPreferences @Inject internal constructor(
             webViewHttpsPort = p[Keys.webViewHttpsPort]?.takeIf { it in 1024..65535 }
                 ?: com.nuvio.tv.livetv.web.WebViewHost.after(p[Keys.webViewPort]?.takeIf { it in 1024..65535 } ?: d.webViewPort),
             webViewSecurity = p[Keys.webViewSecurity]?.takeIf { it in setOf("http", "https", "both") } ?: d.webViewSecurity,
+            webViewLinks = p[Keys.webViewLinks] ?: d.webViewLinks,
             activeRecordingsShown = p[Keys.activeRecordingsShown]?.coerceAtLeast(0) ?: d.activeRecordingsShown,
             recordingsDescending = p[Keys.recordingsDescending] ?: d.recordingsDescending,
             recordShareConnection = p[Keys.recordShareConnection] ?: d.recordShareConnection,
@@ -1481,6 +1483,7 @@ class LiveTvPreferences @Inject internal constructor(
         p[Keys.webViewPort] = s.webViewPort
         p[Keys.webViewHttpsPort] = s.webViewHttpsPort
         p[Keys.webViewSecurity] = s.webViewSecurity
+        p[Keys.webViewLinks] = s.webViewLinks
         p[Keys.activeRecordingsShown] = s.activeRecordingsShown
         p[Keys.recordingsDescending] = s.recordingsDescending
         p[Keys.recordShareConnection] = s.recordShareConnection
@@ -3062,7 +3065,7 @@ class LiveTvPreferences @Inject internal constructor(
         private val SYNC_EXCLUDED_BASE = setOf(
             "last_channel", "previous_channel", "last_group", "recent", "on_demand_imports", "channel_quality", "developer_tools", "recording_storage", "detect_recording_commercials", "recording_optimization",
             "audio_passthrough", "buffer_size", "adaptive_live_buffer", "match_frame_rate", "frame_rate_mode", "aspect_mode", "remote_buttons_v1",
-            "web_view", "web_view_host", "web_view_port", "web_view_https_port", "web_view_security",
+            "web_view", "web_view_host", "web_view_port", "web_view_https_port", "web_view_security", "web_view_links",
             "stop_when_tv_off", "tv_off_minutes"
         )
         private val PROFILE_SUFFIX = Regex("""_p\d+$""")

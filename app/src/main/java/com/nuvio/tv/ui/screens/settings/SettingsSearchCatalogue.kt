@@ -204,6 +204,7 @@ internal fun settingsSearchCatalogue(
         row(R.string.web_view_port, R.string.web_view_port_desc)
         row(R.string.web_view_https_port, R.string.web_view_port_desc)
         row(R.string.web_view_security, R.string.web_view_security_desc)
+        row(R.string.web_view_links, R.string.web_view_links_desc)
     }
     live(SettingsCategory.LIVE_TV, LiveTvPage.MAIN, "help") {
         row(R.string.iptv_settings_crash_report, R.string.iptv_settings_the_last_time_the_app_crashed_froze_or)

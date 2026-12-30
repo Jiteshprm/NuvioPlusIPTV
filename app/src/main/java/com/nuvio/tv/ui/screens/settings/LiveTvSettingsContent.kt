@@ -2256,6 +2256,13 @@ internal fun LiveTvSettingsContent(
                         value = webSecurityLabel(context, s.webViewSecurity, s),
                         onClick = { dialog = LiveDialog.WebSecurity }
                     )
+                    SettingsToggleRow(
+                        context.getString(R.string.web_view_links),
+                        context.getString(R.string.web_view_links_desc),
+                        s.webViewLinks,
+                        { update { it.copy(webViewLinks = !it.webViewLinks) } },
+                        expandSubtitleOnFocus = true
+                    )
                     if (s.webViewSecurity != com.nuvio.tv.livetv.web.WebViewHost.HTTP) SettingsNote(context.getString(R.string.web_view_security_note))
                     SettingsNote(context.getString(R.string.web_view_note))
                 }

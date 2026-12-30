@@ -845,6 +845,8 @@ data class LiveTvSettings(
     val webViewHttpsPort: Int = 8081,
     /** "http", "https" or "both". */
     val webViewSecurity: String = "http",
+    /** The Nuvio Recordings app may ask it for the provider's own link to a movie or episode, to play it on that device. */
+    val webViewLinks: Boolean = false,
     /** How many of the recordings running now Recordings shows at its top (0: all of them); a line counts the rest. */
     val activeRecordingsShown: Int = 2,
     /** Turn closed captions on automatically when a channel has them. */

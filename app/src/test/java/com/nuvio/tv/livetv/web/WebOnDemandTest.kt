@@ -91,6 +91,17 @@ class WebOnDemandTest {
         coEvery { live.open(any()) } returns false; refused { web.watch("movie:p:a", null, null) }
     }
 
+    @Test fun `the provider's own link is given with its setting on, as it is, and never of what's locked`() = runBlocking {
+        val link = "http://line:8080/movie/us%40er/p+a%2Fss/a.mkv?t=a%20b"; coEvery { repo.movieUrl(any()) } returns link
+        refused { web.link("movie:p:a", null, null) }; coVerify(exactly = 0) { repo.movieUrl(any()) }
+        coEvery { prefs.currentSettings() } returns LiveTvSettings(parentalPin = "1234", lockAdultContent = true, webViewLinks = true)
+        assertEquals(link, web.link("movie:p:a", null, null).getString("url")); assertEquals(link, web.link("movie:p:h", null, null).getString("url")); refused { web.link("movie:p:x", null, null) }
+        val e = VodEpisode(2, 5, "77", "mkv", "Five", null, null, "http://line/series/u/p/77.mkv"); coEvery { repo.info(any()) } returns mockk(relaxed = true) { every { episodes } returns listOf(e) }; coEvery { repo.episodeUrl(e) } returns e.url
+        assertEquals(e.url, web.link("series:p:s", 2, 5).getString("url")); refused { web.link("series:p:s", null, null) }; refused { web.link("series:p:s", 9, 9) }
+        coEvery { repo.movieUrl(any()) } returns "stalker:abc"; refused { web.link("movie:p:a", null, null) }; coEvery { repo.movieUrl(any()) } returns null; refused { web.link("movie:p:a", null, null) }
+        coVerify(exactly = 0) { live.open(any()) }
+    }
+
     @Test fun `its page opens where Nuvio knows the title, and otherwise it says so`() = runBlocking {
         val links = mutableListOf<Uri>(); coEvery { live.open(capture(links)) } returns true
         refused { web.page("movie:p:a") }; assertTrue(links.isEmpty())

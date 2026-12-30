@@ -26,7 +26,7 @@ import org.json.JSONObject
 /**
  * On Demand for the web page: the playlists' movies and series by the TV's groups, names and order, and playing one on the
  * TV. The groups that are hidden there are apart ("others"); what's locked, or in a playlist this profile doesn't show,
- * isn't there at all. No link of the provider's is ever given to the page.
+ * isn't there at all. The page never gets a link of the provider's; the tablet app does, where that's turned on ([link]).
  */
 @Singleton
 class WebOnDemand @Inject constructor(
@@ -132,6 +132,24 @@ class WebOnDemand @Inject constructor(
         val link = Uri.Builder().scheme("nuvio").authority("livetv").appendPath("ondemand").appendPath(item.uid)
             .apply { if (season != null && episode != null) appendQueryParameter("season", "$season").appendQueryParameter("episode", "$episode") }.build()
         if (!liveTv.open(link)) refuse("Open the app on the TV first.")
+    }
+
+    /**
+     * The provider's own link to it, as it is, for the tablet app to play there. It has the login in it, so it's only given
+     * with its setting on. The TV has no part in the playing.
+     */
+    suspend fun link(id: String, season: Int?, episode: Int?): JSONObject {
+        if (!prefs.currentSettings().webViewLinks) refuse("Links for the tablet app are off. On the TV: Settings, Live TV, WebView, Links for the tablet app.")
+        val item = allowed(id)
+        val name = OnDemandDatabase.displayTitle(item.name)
+        val url = if (item.kind == VodKind.SERIES) {
+            if (season == null || episode == null) refuse("Pick an episode.")
+            repository.info(item)?.episodes?.firstOrNull { it.season == season && it.episode == episode }?.let { repository.episodeUrl(it) }
+        } else repository.movieUrl(item)
+        if (url.isNullOrBlank()) refuse("The provider doesn't have it any more.")
+        // A portal's is made for one box and one play.
+        if (web(url) == null) refuse("This provider's movies only play in the TV app.")
+        return JSONObject().put("url", url).put("title", if (item.kind == VodKind.SERIES) "$name · S${season}E$episode" else name)
     }
 
     /** Opens its page on the TV, the one a click on it in On Demand opens there, with Play on it. */

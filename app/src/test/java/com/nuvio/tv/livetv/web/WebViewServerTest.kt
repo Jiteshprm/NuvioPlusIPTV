@@ -59,6 +59,8 @@ class WebViewServerTest {
         coEvery { onDemand.watch("movie:p:1", null, null) } returns Unit
         assertEquals(200, ask("/api/zap?channel=a&game=g1", "POST").first); assertEquals(200, ask("/api/watch?id=movie:p:1", "POST").first)
         assertEquals(405, ask("/api/watch?id=movie:p:1").first)
+        coEvery { onDemand.link("series:p:1", 2, 5) } returns JSONObject().put("url", "http://line/a b"); assertEquals(405, ask("/api/link?id=series:p:1&season=2&episode=5").first)
+        assertEquals("http://line/a b", ask("/api/link?id=series:p:1&season=2&episode=5", "POST").second.getString("url"))
         coEvery { onDemand.page("movie:p:1") } throws WebRemote.Refused("No page"); assertEquals("No page", ask("/api/watch?id=movie:p:1&page=1", "POST").second.getString("error"))
         coEvery { onDemand.titles(any(), any(), any(), any(), any(), any()) } answers { JSONObject().put("asked", args.dropLast(1).joinToString("|")) }
         assertEquals("SERIES|g|a b|0|200|false", ask("/api/titles?kind=series&group=g&q=a%20b&offset=-3&limit=999").second.getString("asked"))

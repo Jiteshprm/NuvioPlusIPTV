@@ -9,6 +9,7 @@ uses the box instead and leaves this file alone.
 -->
 
 ## Live TV
+- Settings, Live TV, WebView has "Links for the tablet app", off at first. On, the Nuvio Recordings app (1.2) can play On Demand on the tablet straight from the provider. Off, it says where to turn it on. Titles of locked groups are never given.
 - WebView: the Live TV panel has a tab Other Channels, with the groups and channels that are hidden on the TV. Search and watch some of them. They have no guide, since the app doesn't keep one for hidden channels. Locked groups stay locked.
 - With the guide open on the TV and a channel in its small picture, play a recording from the web page, and a past show with Watch from the start: that is what should come on, not the channel on full screen. Then pick another channel on the page: it should come on, and Back from it goes to the guide.
 - WebView: On Demand has two more tabs, Other Movies and Other Series, with the groups that are hidden on the TV. Titles there play as the others do. Locked groups stay locked. The channel's name above its guide has the catch-up sign when it has catch-up.

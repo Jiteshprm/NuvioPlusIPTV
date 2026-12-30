@@ -18,6 +18,8 @@
     <string name="web_view_security_note">"With HTTPS, browsers warn about this device\'s certificate, as it made it itself. Go on anyway, or install it once from the page, under Open in another app."</string>
     <string name="web_view_port_taken_http">"%1$d is the HTTP port already. HTTPS needs another one."</string>
     <string name="web_view_port_taken_https">"%1$d is the HTTPS port already. HTTP needs another one."</string>
+    <string name="web_view_links">"Links for the tablet app"</string>
+    <string name="web_view_links_desc">"Nuvio Recordings on your tablet or phone can play On Demand there, straight from the provider. It gets the provider\'s own link, which has your user name and password in it, and so could anyone else on your network who asks. Each movie played there uses one of the provider\'s connections."</string>
     <string name="web_view_off">"Off"</string>
     <string name="web_view_open_at">"Open at %1$s"</string>
     <string name="web_view_failed">"Couldn\'t open %1$s:%2$s (%3$s). Trying again by itself."</string>
