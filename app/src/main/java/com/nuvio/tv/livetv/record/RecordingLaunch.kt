@@ -48,6 +48,9 @@ object RecordingLaunch {
     fun takeReturn(): String? = returnTo.also { returnTo = null }
 
     fun clearReturn() { returnTo = null }
+
+    /** Something else is opened: neither the recording that may still wait, nor where Back from one goes, is about that. */
+    fun forget() { request = null; returnTo = null; liveId = null }
 }
 
 /** The show folder Recordings opens on when a Home row card sends you there (taken once). */

@@ -550,6 +550,9 @@ class LiveTvViewModel @Inject constructor(
     override fun onLiveFailure(channelKey: String, canTry: (LiveChannel) -> Boolean): Boolean = switchToBackup(channelKey, canTry)
 
     override fun onWebZap(channel: LiveChannel): Boolean {
+        _catchup.value?.takeIf { it.recordingId != null && _recordingEnded.value == null }?.let { saveRecordingSpot(it) }
+        // Back from this channel goes to the list, not to where a recording before it was picked.
+        com.nuvio.tv.livetv.record.RecordingLaunch.forget()
         preview(channel)
         return true
     }

@@ -439,34 +439,40 @@ internal fun MuiLiveTvScreen(
         }
     }
 
+    /** Full screen was asked for: with the recording or replay that waits for it, or on what plays. */
+    suspend fun openWaiting() {
+        LiveTvFullscreen.pending = false
+        leaving = false
+        com.nuvio.tv.livetv.record.RecordingLaunch.take()?.let { r ->
+            listWasShown = false
+            // Live too: the channel is mostly watched from its recording, which is on this box, so its first frame is as quick.
+            openArchiveFullScreen()
+            if (!(if (r.live) vm.watchRecordingLive(r.recordingId) else vm.playRecording(r.recordingId, r.fromStart, r.poster))) {
+                LiveTvNotice.show(appCtx.getString(if (r.live) R.string.iptv_sports_channel_gone else R.string.iptv_guide_recording_cant_play))
+                val back = com.nuvio.tv.livetv.record.RecordingLaunch.takeReturn()
+                if (back != null) {
+                    leaving = true
+                    com.nuvio.tv.livetv.record.RecordingsReturn.closed(r.recordingId, back)
+                    onReturnTo(back)
+                } else full = false
+                return
+            }
+        }
+        com.nuvio.tv.livetv.sports.SportsLaunch.takeCatchup()?.let { c ->
+            vm.sportsChannelByKey(c.channelKey)?.let { ch ->
+                openArchiveFullScreen()
+                vm.playReplay(ch, c.program, c.between)
+            }
+        }
+        listWasShown = false // straight into full screen: no earlier list position to keep
+        full = true
+    }
+
     // Opening: a full screen request from Sports / Home / Reminders, a recording or replay, the
     // "start in full screen" setting, or "resume the last channel in the preview".
     LaunchedEffect(Unit) {
         if (LiveTvFullscreen.pending) {
-            LiveTvFullscreen.pending = false
-            com.nuvio.tv.livetv.record.RecordingLaunch.take()?.let { r ->
-                listWasShown = false
-                // Live too: the channel is mostly watched from its recording, which is on this box, so its first frame is as quick.
-                openArchiveFullScreen()
-                if (!(if (r.live) vm.watchRecordingLive(r.recordingId) else vm.playRecording(r.recordingId, r.fromStart, r.poster))) {
-                    LiveTvNotice.show(appCtx.getString(if (r.live) R.string.iptv_sports_channel_gone else R.string.iptv_guide_recording_cant_play))
-                    val back = com.nuvio.tv.livetv.record.RecordingLaunch.takeReturn()
-                    if (back != null) {
-                        leaving = true
-                        com.nuvio.tv.livetv.record.RecordingsReturn.closed(r.recordingId, back)
-                        onReturnTo(back)
-                    } else full = false
-                    return@LaunchedEffect
-                }
-            }
-            com.nuvio.tv.livetv.sports.SportsLaunch.takeCatchup()?.let { c ->
-                vm.sportsChannelByKey(c.channelKey)?.let { ch ->
-                    openArchiveFullScreen()
-                    vm.playReplay(ch, c.program, c.between)
-                }
-            }
-            listWasShown = false // straight into full screen: no earlier list position to keep
-            full = true
+            openWaiting()
             return@LaunchedEffect
         }
         com.nuvio.tv.livetv.sports.SportsLaunch.takeCatchup()?.let { c ->
@@ -483,13 +489,10 @@ internal fun MuiLiveTvScreen(
             vm.resumeCandidate()?.let { vm.preview(it) }
         }
     }
+    // Asked for with this page there already (a link while the guide is on screen): what waits is played here as well.
+    // It used to be left waiting, with the channel in the preview on full screen, and took the next channel's place.
     val requests by LiveTvFullscreen.requests.collectAsStateWithLifecycle()
-    LaunchedEffect(requests) {
-        if (requests > 0 && LiveTvFullscreen.pending) {
-            LiveTvFullscreen.pending = false
-            full = true
-        }
-    }
+    LaunchedEffect(requests) { if (requests > 0 && LiveTvFullscreen.pending) openWaiting() }
 
     // Coming back from Multiview to one channel: the redesigned screen takes the hand-off itself (it used to
     // fall back to the classic Live TV for this).

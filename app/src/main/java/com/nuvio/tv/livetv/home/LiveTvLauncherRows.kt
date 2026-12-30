@@ -447,6 +447,7 @@ object LiveTvLauncherRows {
                 if (ch == null) {
                     navController.navigate(Screen.LiveTv.route) { launchSingleTop = true }
                 } else {
+                    com.nuvio.tv.livetv.record.RecordingLaunch.forget()
                     sportsEntry.sportsPlayback().play(ch)
                     runCatching { entry.liveTvPreferences().recordWatched(ch.key) }
                     openLiveTvFullscreen(navController)
