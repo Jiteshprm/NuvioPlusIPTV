@@ -100,6 +100,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
+import androidx.compose.ui.unit.IntOffset
 import com.nuvio.tv.livetv.model.EpgProgram
 import com.nuvio.tv.livetv.model.LiveChannel
 import com.nuvio.tv.livetv.record.LiveTvNotice
@@ -239,20 +241,32 @@ internal fun MuiGuide(
     val windowStart = timeline.start
     val windowEnd = timeline.end
     val totalW = ppm * ((windowEnd - windowStart) / 60_000L).toInt()
-    var hScroll by androidx.compose.runtime.saveable.rememberSaveable(stateSaver = ScrollState.Saver) {
-        mutableStateOf(ScrollState(0))
+    val startKey = remember(playingKey, landKey, channels) {
+        listOfNotNull(playingKey, landKey).firstOrNull { k -> channels.any { it.key == k } } ?: channels.firstOrNull()?.key
+    }
+    // The show the guide opens on, and the times already where that show puts them: placed afterwards, the first frame
+    // showed other hours and everything jumped sideways.
+    val landing = remember {
+        channels.firstOrNull { it.key == startKey }?.takeIf { day == today }
+            ?.let { ch -> ch to programs[ch.key].orEmpty().firstOrNull { it.isLive(now) } }
+    }
+    val placed = remember { booleanArrayOf(wPx > 0) }
+    var hScroll by remember {
+        mutableStateOf(ScrollState(if (wPx <= 0) 0 else with(density) {
+            val width = ((wDp - nameW) / ppm).toInt()
+            val slot = landing?.second?.let { minOf(focusTime, guideLiveSlot(now, it.startMs, width)) } ?: focusTime
+            (((slot / HALF_HOUR * HALF_HOUR - windowStart) / 60_000f) * ppm.toPx()).toInt().coerceAtLeast(0)
+        }))
     }
     // Let LazyColumn use idle frame time to prepare nearby rows, including one for a
     // reversal. The cache is bounded in rows regardless of the size of the playlist.
     val listState = rememberLazyListState(
         cacheWindow = remember { LazyLayoutCacheWindow(ahead = ROW_H * GUIDE_STEP_ROWS, behind = ROW_H) },
+        initialFirstVisibleItemIndex = remember { (channels.indexOfFirst { it.key == startKey } - 2).coerceAtLeast(0) },
     )
-    var selected by remember { mutableStateOf<Pair<LiveChannel, EpgProgram?>?>(null) }
+    var selected by remember { mutableStateOf<Pair<LiveChannel, EpgProgram?>?>(landing) }
     // The group list on the left is showing (see openGroups below).
     var groupsOpen by remember { mutableStateOf(false) }
-    val startKey = remember(playingKey, landKey, channels) {
-        listOfNotNull(playingKey, landKey).firstOrNull { k -> channels.any { it.key == k } } ?: channels.firstOrNull()?.key
-    }
     val scope = rememberCoroutineScope()
     // One focus requester per cell, so Up and Down can land on a chosen cell (the one at the same time).
     val reqs = remember(day) { HashMap<String, FocusRequester>() }
@@ -407,14 +421,19 @@ internal fun MuiGuide(
     // can expire before the saved channels arrive or after the first remote press.
     LaunchedEffect(wPx > 0, day, channels.isNotEmpty()) {
         if (wPx == 0 || channels.isEmpty()) return@LaunchedEffect
-        hScroll.scrollTo(slotScrollPx(focusTime, windowStart))
+        if (placed[0]) placed[0] = false else hScroll.scrollTo(slotScrollPx(focusTime, windowStart))
         // Selecting a date keeps the highlight on its toolbar control.
         if (guideOpened && pickedDate != null) return@LaunchedEffect
         guideOpened = true
         seenGroup = groupId
         if (groupsOpen || jumpKey != null) return@LaunchedEffect
         val idx = channels.indexOfFirst { it.key == startKey }.coerceAtLeast(0)
-        listState.scrollToItem((idx - 2).coerceAtLeast(0))
+        withFrameNanos { }
+        // Back from full screen its row is on screen where it was: the list stays put.
+        val there = listState.layoutInfo.run {
+            visibleItemsInfo.any { it.index == idx && it.offset >= viewportStartOffset && it.offset + it.size <= viewportEndOffset }
+        }
+        if (!there) listState.scrollToItem((idx - 2).coerceAtLeast(0))
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.any { it.index == idx } }.first { it }
         if (!groupsOpen) focusNow(idx)
     }
@@ -619,7 +638,7 @@ internal fun MuiGuide(
             when {
                 exposeAll -> null
                 windowStart < baseStart -> archiveRenderWindow(windowStart, scroll.value, scroll.viewportSize, ppmPx, wPx - nameWPx.toInt())
-                else -> guideRenderWindow(windowStart, scroll.value, scroll.viewportSize, ppmPx)
+                else -> guideRenderWindow(windowStart, scroll.value, guideViewport(scroll.viewportSize, wPx, nameWPx), ppmPx)
             }
         }
     }
@@ -669,6 +688,12 @@ internal fun MuiGuide(
             openedOn = groupId
             // The group on screen sits in a folded playlist: unfold it so it can take the highlight.
             groups.firstOrNull { it.id == groupId }?.section?.let { src -> if (src in collapsed) vm.togglePlaylistCollapsed(src) }
+            // Already on the group you're in, in the middle, when it slides in.
+            val into = muiSelectedIndex(groupRows, groupId, groups)
+            val room = listState.layoutInfo.viewportSize.height
+            if (into >= 0 && room > 0 && groupListState.layoutInfo.visibleItemsInfo.isEmpty()) {
+                groupListState.requestScrollToItem(into, -((room - with(density) { ROW_H.roundToPx() }) / 2).coerceAtLeast(0))
+            }
             groupsOpen = true
         }
         scope.launch {
@@ -788,18 +813,26 @@ internal fun MuiGuide(
     // reachable even after dismissing Search or settings, without moving focus.
     val emptyGuide = channels.isEmpty() && !loadingChannels && !searchingShows &&
         groups.any { it.id != ChannelGroup.SEARCH }
-    val groupsW by androidx.compose.animation.core.animateDpAsState(
-        targetValue = if (groupsOpen || emptyGuide) groupsFitW else 0.dp,
+    // The list slides in at its full width and the guide slides over with it, both only moved. Growing the list's width
+    // instead laid out the list and every row of the guide again for each frame: it stuttered, and the names in it
+    // changed size all the way.
+    val groupsIn = groupsOpen || emptyGuide
+    val slide = androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (groupsIn) 1f else 0f,
         animationSpec = androidx.compose.animation.core.tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-        label = "guideGroupsW",
+        label = "guideGroupsSlide",
     )
+    val sliding by remember { androidx.compose.runtime.derivedStateOf { slide.value > 0.002f } }
+    val slidIn by remember { androidx.compose.runtime.derivedStateOf { slide.value >= 1f } }
+    val drawerW = if (groupsIn || sliding) groupsFitW else 0.dp
     val rulerH = if (settings.smallHeader) 42.dp else 46.dp
 
     Column(Modifier.fillMaxSize().onSizeChanged { wPx = it.width }) {
         header()
-        Row(Modifier.weight(1f).fillMaxWidth()) {
-        if (groupsW > 1.dp) GuideGroupColumn(
-            width = groupsW, rulerHeight = rulerH, rows = groupRows, groups = groups, selectedId = groupId,
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+        if (drawerW > 0.dp) GuideGroupColumn(
+            modifier = Modifier.offset { IntOffset(((slide.value - 1f) * drawerW.toPx()).roundToInt(), 0) },
+            width = drawerW, rulerHeight = rulerH, rows = groupRows, groups = groups, selectedId = groupId,
             collapsed = collapsed, settings = settings, listState = groupListState,
             selectedReq = groupReq, searchReq = groupSearchReq,
             onPreviewGroup = {
@@ -824,7 +857,11 @@ internal fun MuiGuide(
             onSearch = { groupsOpen = false; onSearch() },
             onRight = { if (channels.isNotEmpty()) closeGroups() },
         )
-        Column(Modifier.weight(1f).fillMaxHeight()) {
+        Column(
+            Modifier.offset { IntOffset((slide.value * drawerW.toPx()).roundToInt(), 0) }.fillMaxSize()
+                // At rest beside the list the rows end where the page does; on the way there they run off its edge.
+                .padding(end = if (slidIn) drawerW else 0.dp)
+        ) {
         // ---- ruler (the red chip is now); the line below it runs down through every row
         val nowX = ppm * (((now - windowStart) / 60_000f)).toInt()
         val dayLabels = com.nuvio.tv.livetv.ui.rememberGuideDayLabels()
@@ -1442,6 +1479,10 @@ private fun guideQuality(ch: LiveChannel, played: Map<String, String>, on: Boole
 
 // Modern Guide rendering window contributed by ghbarker (2026) for Nuvio + IPTV.
 /** Round out to slots and prepare one extra slot each side before the next horizontal step. */
+/** The width the times have, also before their first layout: with none, every title of every hour was made for that frame. */
+internal fun guideViewport(measured: Int, guide: Int, names: Float): Int =
+    if (measured > 0) measured else (guide - names.toInt()).coerceAtLeast(0)
+
 internal fun guideRenderWindow(start: Long, offset: Int, width: Int, pixelsPerMinute: Float): LongRange? {
     if (width <= 0 || pixelsPerMinute <= 0f) return null
     val slot = 30.0 * pixelsPerMinute
@@ -2036,6 +2077,7 @@ private fun GuideGroupColumn(
     onPlaylistMenu: (String) -> Unit = {},
     onSearch: () -> Unit,
     onRight: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
     var searchFocused by remember { mutableStateOf(false) }
@@ -2046,7 +2088,7 @@ private fun GuideGroupColumn(
     val towardList = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) Key.DirectionLeft else Key.DirectionRight
     val towardEdge = if (towardList == Key.DirectionRight) Key.DirectionLeft else Key.DirectionRight
     Column(
-        Modifier.width(width).fillMaxHeight().padding(end = 10.dp)
+        modifier.width(width).fillMaxHeight().padding(end = 10.dp)
             .onPreviewKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent e.key == towardList
                 when {

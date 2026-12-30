@@ -65,4 +65,9 @@ class GuideRenderWindowTest {
         assertEquals(origin..(origin + 9 * halfHour), guideRenderWindow(origin, 175, 900, 5f))
         assertEquals(origin..(origin + 9 * halfHour), guideRenderWindow(origin, 176, 900, 5f))
     }
+
+    @Test fun `before the first layout the guide's own width counts, never every hour`() {
+        assertEquals(900, guideViewport(900, 1224, 318.4f)); assertEquals(906, guideViewport(0, 1224, 318.4f)); assertEquals(0, guideViewport(0, 0, 313f))
+        assertEquals(guideRenderWindow(0L, 640, 906, 4.6f), guideRenderWindow(0L, 640, guideViewport(0, 1224, 318.4f), 4.6f))
+    }
 }

@@ -2326,8 +2326,10 @@ private fun LegacySidebarScaffold(
             label = "rootContentInset"
         )
         // Live TV fork pages keep the old rule: room for the menu only while it's showing.
+        // Not taken away for Live TV's full screen: that leaves it out itself, and animating it back afterwards laid the
+        // whole page out again for each frame.
         val forkPageInset by animateDpAsState(
-            targetValue = if (showSidebar && !sidebarCollapsed) {
+            targetValue = if (currentRoute in rootRoutes && !sidebarCollapsed) {
                 NuvioLayout.tokens.sidebarContentOffset
             } else {
                 NuvioTheme.spacing.none
@@ -2625,7 +2627,8 @@ private fun ModernSidebarScaffold(
             sidebarCollapsePending = false
             pendingContentFocusTransfer = false
             pendingSidebarFocusRequest = false
-            isFloatingPillIconOnly = false
+            // Gone for Live TV's full screen: back as it was, or the page's top bar moved along twice.
+            if (!liveTvFullscreen && !com.nuvio.tv.livetv.ui.LiveTvFullscreen.pending) isFloatingPillIconOnly = false
         }
     }
 
@@ -2637,7 +2640,7 @@ private fun ModernSidebarScaffold(
     }
 
     LaunchedEffect(keepFloatingPillExpanded, showSidebar) {
-        if (!showSidebar || keepFloatingPillExpanded) {
+        if (keepFloatingPillExpanded || (!showSidebar && !liveTvFullscreen && !com.nuvio.tv.livetv.ui.LiveTvFullscreen.pending)) {
             isFloatingPillIconOnly = false
         }
     }
@@ -3114,7 +3117,8 @@ private fun CollapsedSidebarPill(
     }
 
     // Live TV fork: the redesigned Live TV / Sports top bars start after the pill, so they need its real edge.
-    val pillRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    val restPx = with(androidx.compose.ui.platform.LocalDensity.current) { (NuvioTheme.spacing.lg - NuvioTheme.spacing.xxs).roundToPx() }
+    val restTop = with(androidx.compose.ui.platform.LocalDensity.current) { NuvioTheme.spacing.lg.roundToPx() }
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose {
             // Hidden for full screen: keep the measurements, so the screen under it doesn't shift when it returns.
@@ -3129,13 +3133,11 @@ private fun CollapsedSidebarPill(
         modifier = modifier
             .focusProperties { canFocus = false }
             .onGloballyPositioned { c ->
-                val b = c.boundsInRoot()
-                val rootW = c.findRootCoordinates().size.width
-                // Measured from the start edge (the left in LTR, the right in RTL).
-                com.nuvio.tv.livetv.mui.NavChrome.pillEndPx.intValue =
-                    (if (pillRtl) rootW - b.left else b.right).roundToInt()
-                com.nuvio.tv.livetv.mui.NavChrome.pillBottomPx.intValue = b.bottom.roundToInt()
-                com.nuvio.tv.livetv.mui.NavChrome.pillCenterYPx.intValue = ((b.top + b.bottom) / 2f).roundToInt()
+                // Its place at rest, from the start edge: while it slides in or fades into the menu it's drawn elsewhere
+                // and smaller, and the top bars beside it moved along, laid out again for each frame.
+                com.nuvio.tv.livetv.mui.NavChrome.pillEndPx.intValue = restPx + c.size.width
+                com.nuvio.tv.livetv.mui.NavChrome.pillBottomPx.intValue = restTop + c.size.height
+                com.nuvio.tv.livetv.mui.NavChrome.pillCenterYPx.intValue = restTop + (c.size.height / 2f).roundToInt()
             }
             .clickable(onClick = onExpand)
             .semantics {

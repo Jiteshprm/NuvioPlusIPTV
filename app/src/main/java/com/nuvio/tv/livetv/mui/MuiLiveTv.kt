@@ -297,6 +297,9 @@ internal fun MuiLiveTvScreen(
     PauseLiveTvInBackground(vm.playback)
     KeepScreenAwake(pb.channelKey != null)
     LaunchedEffect(full) { LiveTvFullscreen.active.value = full }
+    // The guide and lists are taken off for full screen. What they measured and where they stood is kept, so they are back
+    // as they were in one go (the guide used to start from default sizes and the top of the list, and then resize).
+    val browseState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     // Which channel was playing when full screen opened. Coming back to the list with that same channel
     // still playing, the lists stay exactly where they were (no re-centring, no category change); only
     // when you zapped to another channel in full screen does the list move to the one you are watching.
@@ -342,6 +345,8 @@ internal fun MuiLiveTvScreen(
     fun showList() {
         leftOn = playingNow
         full = false
+        // Together with it: the menu's room beside the page came a frame later, and the page was laid out twice.
+        LiveTvFullscreen.active.value = false
     }
     // Going back to the page a recording was picked on: the screen stays black until that page is there.
     var leaving by remember { mutableStateOf(false) }
@@ -644,7 +649,7 @@ internal fun MuiLiveTvScreen(
             },
     ) {
         Box(Modifier.fillMaxSize()) {
-            if (!full) {
+            if (!full) browseState.SaveableStateProvider("browse") {
                 MuiBrowse(
                     vm = vm, ui = ui, programs = programs, now = now, use24h = settings.use24HourClock,
                     favorites = user.favorites, playing = if (origin != null) playerChannel else playing, videoHeight = pb.videoHeight, tab = tab,

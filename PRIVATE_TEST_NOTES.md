@@ -9,6 +9,7 @@ uses the box instead and leaves this file alone.
 -->
 
 ## Live TV
+- Back from a channel in full screen: the guide is there in one go, at the row and time it was left on, and its top bar doesn't move along. Back or Left again: the group list slides in without its names or the guide being resized on the way.
 - The side menu opened over Live TV and closed again (Right, or picking Live TV): the highlight goes back to the channel, group or button it was on, no longer to the first button of the page. The same on Sports.
 - A provider goes on reporting a stream for about 5 minutes after it ends. Play a movie on the tablet, stop it, and play another from the same provider: it plays at once, also when the provider allows a single connection. The same after changing the TV from that provider's channel to another provider's.
 - On Demand says which provider a group is from. On the TV its name is beside the group's. On the WebView page each provider has a colour: on its groups, on the posters and on a title.
