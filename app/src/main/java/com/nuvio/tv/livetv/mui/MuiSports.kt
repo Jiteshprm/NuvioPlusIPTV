@@ -344,6 +344,7 @@ internal fun MuiSportsScreen(
     // take Back themselves first; a game opened from another page (the Calendar) still goes back there.
     val openSidebar = com.nuvio.tv.LocalOpenSidebar.current
     val sidebarOpen = com.nuvio.tv.LocalSidebarExpanded.current
+    MuiKeepPlaceBehindMenu()
     val rowBack = rememberMuiRowBack()
     BackHandler(enabled = !sidebarOpen && origin == null && drawer == null && !followOpen && !manageOpen && tableTeam == null &&
         moveSport == null && moveLeague == null && pillMenu == null && networkMenu == null && networkPick == null && ufcEvent == null && autoplayGame == null) {

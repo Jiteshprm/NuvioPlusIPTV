@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -429,6 +430,31 @@ internal fun MuiReturnFocusOnClose() {
                 h.postDelayed({ if (MuiFocusMemory.last !== r) runCatching { r.requestFocus() } }, 90L)
             }
         }
+    }
+}
+
+/**
+ * Nuvio's side menu takes the highlight while it's open. When it closes over the same page, the highlight goes back to
+ * the item it was on: with nothing asking for it, it fell on the first button of the page. [onGone]: that item isn't
+ * there any more.
+ */
+@Composable
+internal fun MuiKeepPlaceBehindMenu(onGone: () -> Unit = {}) {
+    val open = com.nuvio.tv.LocalSidebarExpanded.current
+    val gone by rememberUpdatedState(onGone)
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val was = remember { arrayOfNulls<FocusRequester>(1) }
+    LaunchedEffect(open) {
+        if (open) { was[0] = MuiFocusMemory.last; return@LaunchedEffect }
+        val back = was[0] ?: return@LaunchedEffect
+        was[0] = null
+        repeat(12) {
+            // Another page was picked in the menu: that one has the highlight.
+            if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return@LaunchedEffect
+            if (runCatching { back.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+            androidx.compose.runtime.withFrameNanos { }
+        }
+        gone()
     }
 }
 

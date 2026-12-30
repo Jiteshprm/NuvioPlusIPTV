@@ -422,6 +422,11 @@ internal fun MuiLiveTvScreen(
     val openSidebar = com.nuvio.tv.LocalOpenSidebar.current
     val pageSidebarOpen = com.nuvio.tv.LocalSidebarExpanded.current
     BackHandler(enabled = !full && !pageSidebarOpen && settings.showInSidebar) { openSidebar() }
+    if (!full) MuiKeepPlaceBehindMenu {
+        // Its row went meanwhile (a new guide, a channel hidden): the channel it was on.
+        val key = lastChannel ?: return@MuiKeepPlaceBehindMenu
+        if (tab == 1) guideJumpKey = key else { focusKey = key; focusTick++ }
+    }
 
     // Use the fullscreen exit path when Android delivers Back through the dispatcher instead of the player.
     BackHandler(enabled = full) { exitFull(true) }
