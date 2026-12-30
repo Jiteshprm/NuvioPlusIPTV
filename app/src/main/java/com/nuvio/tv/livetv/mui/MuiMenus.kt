@@ -709,6 +709,9 @@ private fun MuiLogoPicker(vm: LiveTvViewModel, channel: LiveChannel, onBack: () 
 
 private class EpgPick(val source: com.nuvio.tv.livetv.model.EpgSourceChannels, val entry: com.nuvio.tv.livetv.model.EpgChannelEntry)
 
+/** Left or Right in a long list. [press] counts them: the same one again goes there again. */
+private data class MenuJump(val toTop: Boolean, val press: Int)
+
 /**
  * Assign EPG, with everything the classic panel has: every guide's channels in one list (or one guide's),
  * opening on the channel in use or the closest name; Search, Unassigned only, Full scan, and Unassign /
@@ -848,6 +851,8 @@ private fun MuiEpgPicker(vm: LiveTvViewModel, opened: LiveChannel, channels: Lis
             }
         }
     }
+    // Left: the top of the list. Right: its end. With another list the highlight goes where that one opens.
+    var jump by remember(ready) { mutableStateOf<MenuJump?>(null) }
     MuiMenu(
         title = stringResource(R.string.iptv_guide_assign_epg),
         subtitle = listOfNotNull(
@@ -859,8 +864,10 @@ private fun MuiEpgPicker(vm: LiveTvViewModel, opened: LiveChannel, channels: Lis
         onClose = onBack,
         wide = true,
         // Onto the channel in use (or the closest name) once the list is worked out.
-        focusIndex = if (rows.isEmpty()) 0 else actions.size + (ready?.second ?: 0),
-        focusKey = ready,
+        focusIndex = jump?.let { if (it.toTop) 0 else items.lastIndex } ?: if (rows.isEmpty()) 0 else actions.size + (ready?.second ?: 0),
+        focusKey = ready to jump,
+        onLeft = { jump = MenuJump(true, (jump?.press ?: 0) + 1) },
+        onRight = { jump = MenuJump(false, (jump?.press ?: 0) + 1) },
         items = items,
     )
 }

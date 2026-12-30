@@ -9,6 +9,7 @@ uses the box instead and leaves this file alone.
 -->
 
 ## Live TV
+- New: in Assign EPG (hold OK on a channel), Left goes to the top of the list and Right to its end. Try it with a big guide, more than once, and after Search, Next channel and picking one: the highlight should go back to the channel in use then, as before.
 - Fixed: a channel whose picture froze while its sound went on was left like that. After 6 seconds it is started once from scratch, and if it freezes again within 10 minutes another copy of the channel is tried. Seen on Amlogic boxes with interlaced channels. Radio channels with a still picture, and a paused channel, should be left alone.
 - Fixed: what was added last in On Demand took most of a minute to show on a big catalogue with most of its groups hidden, on Home and on the WebView page. It should come at once, with the same titles in the same order, and none from a hidden or locked group.
 - New on the WebView page: a Sports tab. My Sports has your teams' games on now, today and in the next days, All games every sport of a day. A game opens with its score and the channels that show it: Watch puts one on the TV, Record records it. Compare with Sports on the TV, also with scores hidden there. Channels locked with the PIN should not be there.
