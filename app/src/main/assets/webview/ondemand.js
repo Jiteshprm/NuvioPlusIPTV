@@ -10,6 +10,7 @@ const odSeries = () => odKind.endsWith('series');
 const odAsk = (more) => ({ kind: odSeries() ? 'series' : 'movie', others: odOther() ? 1 : null, ...more });
 let odGroup = '';            // '' is what was added last
 let odGroups = null;
+let odProviders = [];        // everyone who brings On Demand, each with a colour of its own
 let odQuery = '';
 let odCount = 0;
 let odEnd = false;
@@ -26,7 +27,10 @@ async function openOnDemand() {
     const answer = await api('ondemand', odAsk());
     if (kind !== odKind) return;
     odGroups = answer.groups;
-    $('od-note').textContent = answer.count ? `${answer.count.toLocaleString()} ${odSeries() ? 'series' : 'movies'}` : '';
+    odProviders = answer.providers || [];
+    const from = [...new Set(odGroups.map((g) => g.provider).filter(Boolean))];
+    $('od-note').textContent = answer.count ? `${answer.count.toLocaleString()} ${odSeries() ? 'series' : 'movies'}${from.length ? ' from' : ''}` : '';
+    if (answer.count) $('od-note').append(...from.map(providerTag));
     if (!odGroups.some((g) => g.id === odGroup)) odGroup = '';
     drawOdGroups();
     if (!answer.count) { $('od-titles').replaceChildren(el('div', 'empty', odOther() ? `No ${odSeries() ? 'series' : 'movies'} here: this is for the groups that are hidden on the TV.`
@@ -35,14 +39,26 @@ async function openOnDemand() {
   } catch (e) { if (kind !== odKind) return; $('od-note').textContent = ''; $('od-titles').replaceChildren(el('div', 'empty', e.message)); }
 }
 
+const PROVIDER_COLORS = ['#8ab4ff', '#ffb86b', '#7ed9a0', '#f29ac6', '#c3a6ff', '#6fd6d6'];
+const providerColor = (name) => PROVIDER_COLORS[Math.max(0, odProviders.indexOf(name)) % PROVIDER_COLORS.length];
+function providerTag(name) {
+  const tag = el('span', 'provider', name);
+  tag.style.setProperty('--by', providerColor(name));
+  tag.title = `From ${name}`;
+  return tag;
+}
+
 function drawOdGroups() {
   const list = $('od-groups');
   list.replaceChildren();
   let section = null;
   for (const g of [{ id: '', name: 'Recently added' }, ...odGroups]) {
-    if (g.section && g.section !== section) { list.append(el('div', 'section', g.section)); section = g.section; }
+    const by = g.provider || g.section;
+    if (by && by !== section) { const head = el('div', 'section by'); head.append(providerTag(by)); list.append(head); section = by; }
     const row = el('button', `row group${g.id === odGroup && !odQuery ? ' on' : ''}`);
-    row.append(el('span', 'name', (g.locked ? '🔒 ' : '') + g.name), el('span', 'n', g.count));
+    const name = el('span', 'name', (g.locked ? '🔒 ' : '') + g.name);
+    if (g.provider) { row.style.setProperty('--by', providerColor(g.provider)); row.classList.add('has-by'); name.append(el('small', '', g.provider)); }
+    row.append(name, el('span', 'n', g.count));
     row.onclick = () => {
       if (g.locked) return toast('This group is locked. Open it on the TV with the PIN.');
       odGroup = g.id; odQuery = ''; $('od-search').value = '';
@@ -83,6 +99,7 @@ function moreTitles() {
 
 function titleCard(t) {
   const card = el('button', 'title-card');
+  if (t.provider && odProviders.length > 1) card.append(providerTag(t.provider));
   card.append(picture(t, t.name), el('span', 'name', t.name), el('small', '', dots(t.year, t.rating && `★ ${t.rating}`)));
   card.title = t.name;
   card.onclick = () => openTitle(t);
@@ -99,6 +116,7 @@ async function openTitle(t) {
   const head = el('div', 'detail');
   const row = el('div', 'head');
   const words = el('div', 'mid');
+  if (x.provider) words.append(providerTag(x.provider));
   words.append(el('div', 'dim', dots(x.year, x.genre, x.duration, x.rating && `★ ${x.rating}`)), el('p', '', x.plot || ''));
   row.append(picture({ poster: x.poster }, x.name), words);
   head.append(row);

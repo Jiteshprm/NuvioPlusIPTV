@@ -89,12 +89,14 @@ class WebOnDemand @Inject constructor(
         val names = VodGroupNames.from(v.settings)
         val playlists = prefs.playlists.first().associate { it.id to it.name }
         val several = v.groups.distinctBy { it.playlistId }.size > 1
+        // Everyone who brings On Demand, always in the same order: the page gives each a colour.
+        val all = VodKind.entries.flatMap { k -> repository.categories(k) }.mapTo(HashSet()) { it.playlistId }
         // Under its playlist's name, all of its groups together.
         val ordered = v.groups.groupBy { it.playlistId }.values.flatten()
-        return JSONObject().put("count", v.groups.filter { it.uid !in v.locked }.sumOf { it.count }).put("groups", JSONArray().apply {
+        return JSONObject().put("providers", JSONArray(playlists.filterKeys { it in all }.values.distinct())).put("count", v.groups.filter { it.uid !in v.locked }.sumOf { it.count }).put("groups", JSONArray().apply {
             ordered.forEach { c ->
                 put(JSONObject().put("id", c.uid).put("name", names.display(c.name, v.user.vodGroupNames[c.uid])).put("count", c.count)
-                    .put("locked", c.uid in v.locked).put("section", if (several) playlists[c.playlistId] else null))
+                    .put("locked", c.uid in v.locked).put("section", if (several) playlists[c.playlistId] else null).put("provider", playlists[c.playlistId]))
             }
         })
     }
@@ -118,11 +120,12 @@ class WebOnDemand @Inject constructor(
         val adultLocked = ParentalControls.adultLocked(v.settings)
         val shown = page.filter { !adultLocked || !ParentalControls.isAdultTitle(it.name, it.genre) }
             .let { l -> if (merge) l.distinctBy { OnDemandDatabase.languageKey(it) } else l }
+        val names = providers()
         val posters = if (v.settings.onDemandAddonPosters) repository.cachedPosters(shown) else emptyMap()
         return JSONObject().put("read", page.size).put("end", page.size < limit).put("titles", JSONArray().apply {
             shown.forEach { t ->
                 put(JSONObject().put("id", t.uid).put("name", OnDemandDatabase.displayTitle(t.name)).put("year", t.year).put("rating", rating(t.rating))
-                    .put("poster", web(posters[t.uid]) ?: web(t.icon)))
+                    .put("poster", web(posters[t.uid]) ?: web(t.icon)).put("provider", names[t.playlistId]))
             }
         })
     }
@@ -133,15 +136,16 @@ class WebOnDemand @Inject constructor(
         val info = repository.info(item)
         val match = repository.savedMatches(listOf(item))[item.uid]?.first?.meta
         val series = item.kind == VodKind.SERIES
+        val names = providers()
         // One of the TV's own groups doesn't offer the copies that were hidden.
         val others = prefs.userState.first().leavesOut(item.group)
-        return JSONObject().put("id", item.uid).put("name", OnDemandDatabase.displayTitle(item.name))
+        return JSONObject().put("id", item.uid).put("name", OnDemandDatabase.displayTitle(item.name)).put("provider", names[item.playlistId])
             .put("year", item.year ?: info?.releaseDate?.take(4)?.toIntOrNull()).put("genre", info?.genre ?: match?.genres?.joinToString(", ")?.takeIf { it.isNotBlank() })
             .put("duration", info?.durationText).put("rating", rating(item.rating)).put("plot", info?.plot?.takeIf { it.isNotBlank() } ?: match?.description)
             .put("poster", web(match?.poster) ?: web(item.icon) ?: web(info?.cover))
             .put("copies", JSONArray().apply {
                 if (!series) repository.versions(item).filter { it.item.uid == item.uid || runCatching { allowed(it.item.uid, others) }.isSuccess }
-                    .forEach { put(JSONObject().put("id", it.item.uid).put("label", it.label).put("detail", it.detail)) }
+                    .forEach { put(JSONObject().put("id", it.item.uid).put("label", it.label).put("detail", it.detail).put("provider", names[it.item.playlistId])) }
             })
             .put("episodes", if (!series) null else JSONArray().apply {
                 info?.episodes.orEmpty().forEach { put(JSONObject().put("season", it.season).put("episode", it.episode).put("title", it.title).put("plot", it.plot)) }
@@ -203,6 +207,7 @@ class WebOnDemand @Inject constructor(
         return item
     }
 
+    private suspend fun providers(): Map<String, String> = prefs.playlists.first().associate { it.id to it.name }
     private val VodItem.group get() = "${kind.key}:$playlistId:$categoryId"
     private fun refuse(why: String): Nothing = throw WebRemote.Refused(why)
     private fun web(address: String?) = address?.takeIf { it.startsWith("http") }

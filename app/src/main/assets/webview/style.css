@@ -291,6 +291,14 @@ dialog .actions select { width: auto; max-width: 100%; }
 #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #f2f2f3; color: #111; padding: 10px 16px; border-radius: 12px; max-width: min(560px, 92vw); opacity: 0; pointer-events: none; transition: opacity .15s; z-index: 5; }
 #toast.show { opacity: 1; }
 
+/* Whose it is: each provider has a colour. */
+.provider { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; line-height: 1.5; color: #0d0d0f; background: var(--by); }
+#od-note .provider { margin-left: 6px; }
+#od-groups .section.by { position: sticky; top: 0; z-index: 1; background: var(--card); padding-top: 8px; padding-bottom: 8px; }
+#od-groups .has-by { box-shadow: inset 3px 0 0 var(--by); border-radius: 4px 10px 10px 4px; }
+#od-groups .name small { display: block; font-size: 11.5px; font-weight: 400; color: var(--by); }
+.title-card { position: relative; } .title-card .provider { position: absolute; left: 6px; top: 6px; max-width: calc(100% - 12px); font-size: 11px; padding: 0 7px; box-shadow: 0 1px 4px rgb(0 0 0 / .5); }
+
 @media (max-width: 1080px) {
   #panel { grid-template-columns: 200px minmax(0, 1fr); height: auto; }
   #groups-col, #channels-col { height: 560px; }

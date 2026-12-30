@@ -220,12 +220,15 @@ fun OnDemandHomeScreen(
     val folderHeld = inFolder && !folderWaited && folderRowIds.firstOrNull()?.let { first ->
         state.rows.none { it.catalogId == first } && first !in state.emptyFolders
     } == true
-    val rows = remember(state.rows, wantedType, tidyOn, folderRowIds, folderHeld) {
+    // Which provider a group is from, beside its name: two of them can have groups by the same name.
+    val providers by viewModel.playlistNames.collectAsStateWithLifecycle()
+    fun marked(row: com.nuvio.tv.domain.model.CatalogRow): com.nuvio.tv.domain.model.CatalogRow = row.copy(catalogName = vodRowTitle(row.catalogName, row.catalogId, providers))
+    val rows = remember(state.rows, wantedType, tidyOn, folderRowIds, folderHeld, providers) {
         when {
             folderHeld -> emptyList()
             inFolder -> folderRowIds.mapNotNull { uid -> state.rows.firstOrNull { it.catalogId == uid } }
             tidyOn -> state.rows.filter { TidyIds.isListUid(it.catalogId) }
-            else -> state.rows.filter { it.type == wantedType }
+            else -> state.rows.filter { it.type == wantedType }.map(::marked)
         }
     }
     var focusedRowUid by remember { mutableStateOf<String?>(null) }
@@ -531,7 +534,7 @@ fun OnDemandHomeScreen(
                 )
             }
             seeAllUid != null -> Box(Modifier.fillMaxSize().onDemandEdgeFade(NuvioTheme.colors.Background)) {
-                val seeAllRow = state.rows.firstOrNull { it.catalogId == seeAllUid }
+                val seeAllRow = state.rows.firstOrNull { it.catalogId == seeAllUid }?.let(::marked)
                 LaunchedEffect(seeAllUid, seeAllRow?.items?.size) { seeAllUid?.let { viewModel.enrichSeeAll(it) } }
                 val trendSeeAll = seeAllUid?.let { TidyIds.isListUid(it) } == true
                 OnDemandSeeAll(

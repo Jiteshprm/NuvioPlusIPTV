@@ -16,3 +16,7 @@ data class VodGroupNames(val enabled: Boolean, val removals: String) {
         fun from(settings: LiveTvSettings) = VodGroupNames(settings.cleanVodGroupNames, settings.nameRemovals)
     }
 }
+
+/** "Action  ·  MegaTv": a group's name with its provider's ([uid] "movie:<playlist>:<category>"); Tidy View's own rows have none. */
+internal fun vodRowTitle(name: String, uid: String, providers: Map<String, String>): String =
+    uid.split(':', limit = 3).getOrNull(1)?.let { providers[it] }?.takeIf { it.isNotBlank() }?.let { "$name  ·  $it" } ?: name

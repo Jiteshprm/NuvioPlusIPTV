@@ -253,7 +253,7 @@ class OnDemandViewModel @Inject constructor(
     val user: StateFlow<LiveUserState> =
         prefs.userState.stateIn(viewModelScope, SharingStarted.Eagerly, LiveUserState())
     val status = repository.status
-    private val playlistNames: StateFlow<Map<String, String>> = prefs.playlists
+    val playlistNames: StateFlow<Map<String, String>> = prefs.playlists
         .map { l -> l.associate { it.id to it.name } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 

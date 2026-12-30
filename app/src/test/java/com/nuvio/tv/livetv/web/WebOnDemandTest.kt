@@ -47,6 +47,9 @@ class WebOnDemandTest {
         val g = web.groups(VodKind.MOVIE)
         assertEquals(listOf("Kids", "My action", "Adults", "Drama"), g.list("groups").map { it.getString("name") })
         assertEquals(listOf("8k", "8k", "8k", "Mega"), g.list("groups").map { it.getString("section") })
+        assertEquals(listOf("8k", "8k", "8k", "Mega"), g.list("groups").map { it.getString("provider") }); assertEquals("""["8k","Mega"]""", g.getJSONArray("providers").toString())
+        web.groups(VodKind.SERIES).let { s -> assertFalse("Only one here", s.list("groups")[0].has("section")); assertEquals("8k", s.list("groups")[0].getString("provider")); assertEquals("""["8k","Mega"]""", s.getJSONArray("providers").toString()) }
+        web.title("movie:p:a").let { assertEquals("8k", it.getString("provider")); assertEquals("8k", it.list("copies")[0].getString("provider")) }
         assertEquals(listOf(false, false, true, false), g.list("groups").map { it.getBoolean("locked") }); assertEquals("Without the locked one", 30, g.getInt("count"))
     }
 
@@ -54,7 +57,7 @@ class WebOnDemandTest {
         coEvery { repo.items(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns listOf(titles[0])
         val t = web.titles(VodKind.MOVIE, "", "", 0, 60)
         coVerify { repo.items(VodKind.MOVIE, null, setOf("movie:p:2", "movie:p:4"), true, 60, 0, any(), any(), any(), any(), any(), any()) }
-        t.list("titles").single().let { assertEquals("http://better/a.jpg", it.getString("poster")); assertEquals("7.8", it.getString("rating")) }; assertTrue(t.getBoolean("end"))
+        t.list("titles").single().let { assertEquals("http://better/a.jpg", it.getString("poster")); assertEquals("7.8", it.getString("rating")); assertEquals("8k", it.getString("provider")) }; assertTrue(t.getBoolean("end"))
         web.titles(VodKind.MOVIE, "movie:p:1", "", 60, 60)
         coVerify { repo.items(VodKind.MOVIE, groups[0], emptySet(), false, 60, 60, VodSort.NAME_AZ, any(), any(), any(), any(), any()) }
         refused { web.titles(VodKind.MOVIE, "movie:p:4", "", 0, 60) }; refused { web.titles(VodKind.MOVIE, "movie:p:2", "", 0, 60) }
