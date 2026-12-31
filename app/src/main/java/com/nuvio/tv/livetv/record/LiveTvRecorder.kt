@@ -938,9 +938,10 @@ class LiveTvRecorder @Inject constructor(
                 url = stream.url; headers = stream.headers; policy = stream.policy; streamMimeType = stream.mimeType
             }
             if (streamMimeType == StalkerMimeProbe.DASH) throw java.io.IOException(StalkerMimeProbe.DASH_RECORDING_UNAVAILABLE)
-            isHls = streamMimeType == StalkerMimeProbe.HLS || looksHls(url)
+            val isDash = resolveStream == null && com.nuvio.tv.livetv.player.DashSound.isDashLink(url)
+            isHls = streamMimeType == StalkerMimeProbe.HLS || looksHls(url) || isDash
             log.add((if (resolveStream != null) "Portal link" else if (live != null) "The connection that's playing, " + RecordingLog.link(url) else "Asking for: " + RecordingLog.link(url)) +
-                (if (isHls) " as HLS" else "") + (if (links.isNotEmpty()) "; ${links.size} other kinds to try" else ""))
+                (if (isDash) " as DASH" else if (isHls) " as HLS" else "") + (if (links.isNotEmpty()) "; ${links.size} other kinds to try" else ""))
             val tsLink = if (finite && isHls) links.firstOrNull { !looksHls(it) } else null
             if (isHls) {
                 val hlsOutcome = try {
@@ -966,6 +967,9 @@ class LiveTvRecorder @Inject constructor(
             }
             if (!isHls) {
                 val segmenter = TsSegmenter(dir, onJump = log::add) { _ -> }
+                // Radio is often nothing but MP3 or AAC: that's packed into TS on the way.
+                val radio = com.nuvio.tv.livetv.player.RadioTs(segmenter::write)
+                var saidRadio = false
                 var first = true
                 var tries = 0
                 var opened = live
@@ -979,10 +983,10 @@ class LiveTvRecorder @Inject constructor(
                             if (segmenter.totalSec > 0) {
                                 url = resumeFrom?.invoke((segmenter.coveredSec * 1000).toLong()) ?: break
                             }
-                            segmenter.reconnected(); delay(3_000L * tries.coerceAtMost(5))
+                            radio.reconnected(); segmenter.reconnected(); delay(3_000L * tries.coerceAtMost(5))
                         } else {
                             // A live recording reconnects until its end.
-                            segmenter.reconnected(); delay(3_000)
+                            radio.reconnected(); segmenter.reconnected(); delay(3_000)
                         }
                     }
                     if (!first) log.add("Connecting again, at ${TsSegmenter.lengthLabel(segmenter.totalSec)}" + if (finite) ": ${RecordingLog.link(url)}" else "")
@@ -1023,7 +1027,8 @@ class LiveTvRecorder @Inject constructor(
                                 (lent == null || currentCoroutineContext().isActive)) {
                                 val n = input.read(buf)
                                 if (n < 0) break
-                                segmenter.write(buf, 0, n)
+                                radio.write(buf, 0, n)
+                                if (!saidRadio && radio.isSound) { saidRadio = true; log.add("Only sound: packed as it comes") }
                                 sizeNow += n
                                 if (holdForNetwork) {
                                     sinceHoldCheck += n
@@ -1098,6 +1103,7 @@ class LiveTvRecorder @Inject constructor(
                 } finally {
                     // A manual stop cancels the coroutine while it reads. Close the buffered
                     // last piece on that path too, before the recording is marked finished.
+                    radio.finish()
                     segmenter.finish(ended = true)
                     rec = progress(rec, segmenter.totalSec, dirSize(dir), segmenter.missingSec)
                 }
@@ -1255,10 +1261,18 @@ class LiveTvRecorder @Inject constructor(
         val choice = if (hls.isMaster(firstText)) {
             hls.pick(firstUrl, firstText, null) ?: return context.getString(R.string.iptv_rec_problem_stream_unreadable) to null
         } else null
+        // Radio as DASH: only its list is different, the pieces are saved the same way.
+        val dash = com.nuvio.tv.livetv.player.DashSound
+        val readDash: ((String, String) -> com.nuvio.tv.livetv.player.HlsPieces.Media)? =
+            if (dash.isDash(firstText)) { text, from -> dash.parse(text, from, System.currentTimeMillis()) } else null
+        val firstList = try { readDash?.invoke(firstText, firstUrl) } catch (e: com.nuvio.tv.livetv.player.DashSound.NotRecordable) {
+            return context.getString(R.string.iptv_rec_problem_dash) to null
+        }
         val videoUrl = choice?.videoUrl ?: firstUrl
         val audioUrl = choice?.audioUrl
         val video = com.nuvio.tv.livetv.player.HlsPieces.Track(videoUrl, dir, if (audioUrl != null) "v" else "", headers, connect)
         video.recordCommercialCues = true
+        video.read = readDash
         val clock = com.nuvio.tv.livetv.player.StreamClock { log.add("at ${TsSegmenter.lengthLabel(video.totalSec)}: $it") }
         video.clock = clock
         val audio = audioUrl?.let { com.nuvio.tv.livetv.player.HlsPieces.Track(it, dir, "a", headers, connect) }
@@ -1272,10 +1286,10 @@ class LiveTvRecorder @Inject constructor(
         val playlist = playlistFileOf(dir)
         val videoFile = if (audio != null) File(dir, "video.m3u8") else playlist
         val audioFile = File(dir, "audio.m3u8")
-        var vm = if (choice == null) hls.parseMedia(firstText, recordCommercialCues = true) else video.fetch()
+        var vm = firstList ?: if (choice == null) hls.parseMedia(firstText, recordCommercialCues = true) else video.fetch()
         var am = audio?.fetch()
         if (vm.encrypted || am?.encrypted == true) return context.getString(R.string.iptv_rec_problem_encrypted) to null
-        log.add("HLS list: ${vm.pieces.size} pieces, ${TsSegmenter.lengthLabel(vm.pieces.sumOf { it.dur })}" + (if (vm.ended) ", complete" else "") + (if (audio != null) ", sound sent separately" else ""))
+        log.add("${if (firstList != null) "DASH" else "HLS"} list: ${vm.pieces.size} pieces, ${TsSegmenter.lengthLabel(vm.pieces.sumOf { it.dur })}" + (if (vm.ended) ", complete" else "") + (if (audio != null) ", sound sent separately" else ""))
         var missedPieces = 0
         var masterWritten = false
         var masterHasAudio = false

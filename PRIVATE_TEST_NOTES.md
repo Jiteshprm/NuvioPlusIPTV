@@ -9,6 +9,7 @@ uses the box instead and leaves this file alone.
 -->
 
 ## Live TV
+- Radio channels record now, also those that are only MP3 or AAC and the BBC's (DASH): record one for a few minutes, then play it, skip in it and stop it part way.
 - The guide's soft right and bottom edges look the same as before, with the plain background and with a background colour picked.
 - The same from the guide's group list, also after waiting on a group until its channels show: closing the side menu goes back to that group.
 - Going up and down the lists of Live TV, Sports, Recordings and On Demand: the navigation pill keeps to its icon, and the top bar beside it stays still.

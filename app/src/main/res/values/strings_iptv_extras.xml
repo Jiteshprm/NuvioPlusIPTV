@@ -828,6 +828,7 @@
     <string name="iptv_rec_missing_minutes">About %1$d min missing: the provider didn\'t send it</string>
     <string name="iptv_rec_problem_archive_incomplete">The portal archive download ended before the whole programme was saved.</string>
     <string name="iptv_rec_problem_nothing_recorded">Nothing could be recorded from this channel</string>
+    <string name="iptv_rec_problem_dash">This channel\'s kind of stream (DASH with a picture) can\'t be recorded</string>
     <string name="iptv_rec_problem_stream_unreadable">This channel\'s stream couldn\'t be read</string>
     <string name="iptv_rec_problem_encrypted">This channel is encrypted and can\'t be recorded</string>
     <string name="iptv_rec_problem_portal_audio_changed">The portal changed its audio format during recording.</string>

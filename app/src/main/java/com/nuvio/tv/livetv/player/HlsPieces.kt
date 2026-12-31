@@ -291,6 +291,8 @@ internal object HlsPieces {
         var stopNow: () -> Boolean = { false }
         /** When [stopNow] cuts a piece: true keeps what came in (stopped by hand), false drops it. */
         var keepCut: () -> Boolean = { false }
+        /** Reads the list, when it isn't an HLS one (its text and link). */
+        var read: ((String, String) -> Media)? = null
         /** Called before each piece is downloaded (may wait, e.g. for a recording's copy to catch up). */
         var beforePiece: () -> Unit = {}
 
@@ -300,7 +302,7 @@ internal object HlsPieces {
             try {
                 val text = connection.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
                 url = connection.url.toString()
-                return HlsPieces.parseMedia(text, target, recordCommercialCues).also { target = it.target }
+                return (read?.invoke(text, url) ?: HlsPieces.parseMedia(text, target, recordCommercialCues)).also { target = it.target }
             } finally { connection.disconnect() }
         }
 
