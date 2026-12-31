@@ -300,6 +300,24 @@ setInterval(() => {
 $('stream').onclick = () => { const last = goOn(); if (streaming) stopStream(); else if (last) zap(last); else startStream(); };
 $('refresh').onclick = () => { peek(); takeShot(false); };
 
+// ---------------------------------------------------------------- video and audio
+
+/** What the TV plays, and how it's played on this page while it streams. Only asked for while it's open. */
+async function drawAbout() {
+  if (!$('about').open || document.hidden) return;
+  let rows;
+  try { rows = (await api('info')).rows; } catch (e) { rows = []; }
+  const v = $('video');
+  if (rows.length && streaming && !v.hidden) {
+    const drops = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null;
+    const ahead = v.buffered.length ? v.buffered.end(v.buffered.length - 1) - v.currentTime : 0;
+    rows.push({ name: 'On this page', value: [v.videoWidth && `${v.videoWidth} × ${v.videoHeight}`, kind() === 'native' ? 'browser\'s own player' : 'mpegts.js', `${Math.max(0, Math.round(ahead))} s buffered`,
+      drops && drops.droppedVideoFrames > 0 && `${drops.droppedVideoFrames} of ${drops.totalVideoFrames} frames dropped`].filter(Boolean).join(' · ') });
+  }
+  $('about-rows').replaceChildren(...(rows.length ? rows.flatMap((r) => [el('span', '', r.name), el('b', '', r.value)]) : [el('div', 'empty', 'Nothing is playing on the TV.')]));
+}
+$('about').addEventListener('toggle', drawAbout);
+
 // ---------------------------------------------------------------- other apps
 
 let doorsText = '';
@@ -410,7 +428,7 @@ showRemote(false);
 const KEYBOARD = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', Backspace: 'back', PageUp: 'chup', PageDown: 'chdown' };
 const keyboardKey = (e) => (e.ctrlKey || e.metaKey || e.altKey ? null : KEYBOARD[e.key] || (/^[0-9]$/.test(e.key) ? e.key : null));
 /** Keys belong to the page itself in the search box, the lists and the video. */
-const ownKeys = (t) => t.closest && t.closest('input, select, .list, video, #stage-bar, #elsewhere, #remote-hide, #remote-show, #tabs, #guide-head, #recordings, #ondemand, #sports, dialog');
+const ownKeys = (t) => t.closest && t.closest('input, select, .list, video, #stage-bar, #about, #elsewhere, #remote-hide, #remote-show, #tabs, #guide-head, #recordings, #ondemand, #sports, dialog');
 addEventListener('keydown', (e) => {
   const key = keyboardKey(e);
   if (!key || ownKeys(e.target)) return;
@@ -709,6 +727,7 @@ async function poll() {
     drawDrive();
     drawAsleep();
     drawStream();
+    drawAbout();
     const c = state.channel;
     $('playing-name').textContent = c ? c.name + (state.paused ? ' · paused' : state.buffering ? ' · loading' : '') : '';
     const changed = !before || (before.channel && before.channel.key) !== (c && c.key) || before.title !== state.title;

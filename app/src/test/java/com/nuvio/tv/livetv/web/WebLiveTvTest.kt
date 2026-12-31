@@ -5,11 +5,13 @@ import com.nuvio.tv.livetv.data.LiveTvChannelStore
 import com.nuvio.tv.livetv.data.LiveTvPreferences
 import com.nuvio.tv.livetv.data.LiveTvRepository
 import com.nuvio.tv.livetv.model.*
+import com.nuvio.tv.livetv.ondemand.NowOnDemand
 import com.nuvio.tv.livetv.player.LivePlaybackState
 import com.nuvio.tv.livetv.player.LiveTvPlaybackController
 import com.nuvio.tv.livetv.player.LiveTvPlayerHooks
 import com.nuvio.tv.livetv.record.LiveTvRecorder
 import com.nuvio.tv.livetv.record.LiveTvRecording
+import com.nuvio.tv.ui.screens.player.PlayerMediaInfo
 import io.mockk.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -129,6 +131,24 @@ class WebLiveTvTest {
         assertEquals("Nothing locked, nor of a playlist that isn't shown", listOf("c2", "c3", "c4", "c5"), keys("__others__")); assertEquals(listOf("c4"), keys("__others__", "l 4")); assertEquals(listOf("c5"), keys("__others__", offset = 3))
         assertEquals(emptyList<String>(), keys("s::Adults")); assertTrue(live.otherChannels("s::Films", "", 0, 5).list("channels")[0].getBoolean("favorite"))
         user.value = LiveUserState(); assertEquals(0, live.otherGroups().list("groups").size); assertFalse(live.otherGroups().has("selected"))
+    }
+
+    private fun film(name: String = "Film", link: String = "http://p/movie/u/p/1.mkv") = object : NowOnDemand.Source {
+        override val url = link; override val contentId: String? = null; override val name = name; override val season: Int? = null; override val episode: Int? = null; override val player = null
+        override val info = PlayerMediaInfo(videoCodec = "HEVC", videoWidth = 3840, videoHeight = 1600, audioCodec = "TrueHD", audioProfiles = listOf("Atmos"), audioChannels = 8, hdr = listOf("DV", "HDR10"), bitDepth = 10)
+    }
+
+    @Test fun `the picture and sound of what's on, without where it comes from`() = runBlocking {
+        every { prefs.pictureShapes } returns MutableStateFlow(emptyMap()); every { playback.averageBitrate() } returns "4.2 Mbps"; every { playback.captionsInfo() } returns "None"; every { playback.player } returns null
+        assertEquals(0, live.info().list("rows").size)
+        playing.value = LivePlaybackState(channelKey = "c1")
+        live.info().list("rows").map { it.getString("value") }.let { r -> assertEquals("1  Channel 1", r.first()); assertTrue("4.2 Mbps" in r); assertFalse(r.any { "x" == it || "http" in it }) }
+        val film = film(); NowOnDemand.opened(film)
+        try {
+            assertEquals(listOf("3840 × 1600", "HEVC", "TrueHD · Atmos · 7.1", "DV · HDR10 · 10 bit"), live.info().list("rows").map { it.getString("value") })
+            live.state().let { s -> assertFalse("Live TV is behind it", s.has("channel")); assertFalse(s.getJSONObject("stream").getBoolean("ready")); assertTrue(s.getJSONObject("stream").getBoolean("recording")) }
+        } finally { NowOnDemand.closed(film()); assertSame("Another one's screen that closes", film, NowOnDemand.source); NowOnDemand.closed(film); assertNull(NowOnDemand.source) }
+        assertEquals("c1", live.state().getJSONObject("channel").getString("key"))
     }
 
     @Test fun `what's playing`() = runBlocking {

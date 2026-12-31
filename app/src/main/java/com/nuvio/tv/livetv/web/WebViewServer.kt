@@ -119,6 +119,7 @@ internal class WebViewServer(
         if (changes && what != "trouble" && what != "link") WebUse.seen(0)
         when (what) {
             "state" -> { q["idle"]?.toLongOrNull()?.let { WebUse.seen(it) }; json(liveTv.state().put("http", doors.http).put("https", doors.https)) }
+            "info" -> json(liveTv.info())
             "groups" -> json(if (q["others"] == "1") liveTv.otherGroups() else liveTv.groups())
             "channels" -> {
                 val offset = (q["offset"]?.toIntOrNull() ?: 0).coerceAtLeast(0)

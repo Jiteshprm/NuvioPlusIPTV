@@ -9,6 +9,7 @@ too. Typing in the box uses the box instead and leaves this file alone.
 -->
 
 ## Live TV
+- WebView page: Video and audio, under the picture, opens to what Stream info says on the TV: resolution, frame rate, codecs, sound and bitrate. For a movie from On Demand as well.
 - WebView page, the guide on the right: the show that's on now has Record, which asks for a name and an end (the show's own to begin with). While it records there are Stop recording and Change recording stop time, there and under Recordings. A channel without a guide has Record beside its name.
 - Radio channels record now, also those that are only MP3 or AAC and the BBC's (DASH): record one for a few minutes, then play it, skip in it and stop it part way.
 - The guide's soft right and bottom edges look the same as before, with the plain background and with a background colour picked.

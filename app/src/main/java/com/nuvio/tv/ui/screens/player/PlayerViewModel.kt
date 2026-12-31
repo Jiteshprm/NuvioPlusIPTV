@@ -163,8 +163,20 @@ class PlayerViewModel @Inject constructor(
         scope = viewModelScope
     )
 
+    /** What the web view can tell about it. */
+    private val nowOnDemand = object : com.nuvio.tv.livetv.ondemand.NowOnDemand.Source {
+        override val url get() = controller.getCurrentStreamUrl()
+        override val contentId get() = controller.contentId
+        override val name get() = controller.contentName?.takeIf { it.isNotBlank() } ?: controller.title
+        override val season get() = controller.currentSeason
+        override val episode get() = controller.currentEpisode
+        override val player: androidx.media3.common.Player? get() = if (controller.isUsingMpvEngine()) null else controller._exoPlayer
+        override val info get() = controller.playerMediaInfo()
+    }
+
     init {
         controller.bindParty()
+        com.nuvio.tv.livetv.ondemand.NowOnDemand.opened(nowOnDemand)
     }
 
     val party: com.nuvio.tv.core.party.PartyRepository
@@ -333,6 +345,7 @@ class PlayerViewModel @Inject constructor(
     override fun onCleared() {
         postPlayRecommendationController.stop()
         controller.onCleared()
+        com.nuvio.tv.livetv.ondemand.NowOnDemand.closed(nowOnDemand)
         // Allow the trailer player to be re-created when returning to home screen.
         trailerPlayerPool.reclaim()
         super.onCleared()

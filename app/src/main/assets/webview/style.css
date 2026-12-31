@@ -64,8 +64,10 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 268px; gap: 14px; pa
 
 #player-pick { color: var(--dim); font-size: 14px; display: flex; align-items: center; gap: 6px; }
 select { font: inherit; color: var(--text); background: var(--raised); border: 1px solid transparent; border-radius: 10px; padding: 9px 10px; }
-#elsewhere summary { cursor: pointer; color: var(--dim); font-size: 14px; width: max-content; }
-#elsewhere summary:hover { color: var(--text); }
+#elsewhere summary, #about summary { cursor: pointer; color: var(--dim); font-size: 14px; width: max-content; }
+#elsewhere summary:hover, #about summary:hover { color: var(--text); }
+.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 16px; margin: 10px 0 4px; font-size: 14px; }
+.facts > span { color: var(--dim); } .facts > b { font-weight: 500; overflow-wrap: anywhere; } .facts > .empty { grid-column: 1 / -1; }
 .apps { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; align-items: center; margin: 12px 0 8px; }
 .apps h3 { margin: 0; font-size: 13px; font-weight: 500; color: var(--dim); }
 .apps > div { display: flex; flex-wrap: wrap; gap: 8px; }

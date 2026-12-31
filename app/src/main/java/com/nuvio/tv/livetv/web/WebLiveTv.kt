@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.media3.exoplayer.ExoPlayer
 import com.nuvio.tv.R
 import com.nuvio.tv.livetv.data.LiveTvChannelStore
 import com.nuvio.tv.livetv.data.LiveTvPreferences
@@ -19,16 +20,20 @@ import com.nuvio.tv.livetv.model.LiveChannel
 import com.nuvio.tv.livetv.model.LiveTvSettings
 import com.nuvio.tv.livetv.model.LiveUserState
 import com.nuvio.tv.livetv.mui.muiGroupEntries
+import com.nuvio.tv.livetv.ondemand.NowOnDemand
 import com.nuvio.tv.livetv.parental.ParentalControls
 import com.nuvio.tv.livetv.player.LiveTvPlaybackController
 import com.nuvio.tv.livetv.player.LiveTvPlayerHooks
+import com.nuvio.tv.livetv.player.PictureShape
 import com.nuvio.tv.livetv.power.TvPower
 import com.nuvio.tv.livetv.record.LiveTvRecorder
 import com.nuvio.tv.livetv.ui.LiveTvFullscreen
 import com.nuvio.tv.livetv.ui.LiveTvUiState
 import com.nuvio.tv.livetv.ui.buildUi
+import com.nuvio.tv.livetv.ui.pictureAndSoundRows
 import com.nuvio.tv.livetv.ui.sameForLiveTvLists
 import com.nuvio.tv.livetv.ui.sortLiveTvChannels
+import com.nuvio.tv.livetv.ui.streamInfoRows
 import com.nuvio.tv.livetv.ui.titleMarks
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -174,8 +179,42 @@ class WebLiveTv @Inject constructor(
 
     private fun json(p: EpgProgram) = JSONObject().put("title", titleMarks(p.title).title).put("start", p.startMs).put("stop", p.stopMs).put("episode", p.episode)
 
-    private fun playing(): LiveChannel? = playback.state.value.channelKey?.let { key ->
+    /** The movie or episode that's on, in Nuvio's player. Live TV isn't then, though its screen can still be open behind it. */
+    internal fun film(): NowOnDemand.Source? = NowOnDemand.source?.takeIf { !LiveTvFullscreen.active.value }
+
+    private fun playing(): LiveChannel? = if (film() != null) null else playback.state.value.channelKey?.let { key ->
         channelStore.displayedChannel(key) ?: channelStore.displayedChannel(ChannelPlacement.baseKeyOf(key)) ?: playback.playingChannel?.takeIf { it.key == key }
+    }
+
+    /** The picture and the sound of what's on: Stream info on the TV, without where it comes from. */
+    suspend fun info(): JSONObject {
+        val shapes = prefs.pictureShapes.first()
+        val rows = withContext(Dispatchers.Main) {
+            val film = film()
+            val channel = playing()
+            when {
+                film != null -> filmRows(film)
+                channel != null -> streamInfoRows(context, playback.player, channel, PictureShape.of(shapes[channel.key] ?: shapes[ChannelPlacement.baseKeyOf(channel.key)]),
+                    playback.captionsInfo(), null, playback.averageBitrate(), source = false)
+                else -> emptyList()
+            }
+        }
+        return JSONObject().put("rows", JSONArray().apply { rows.forEach { (name, value) -> put(JSONObject().put("name", name).put("value", value)) } })
+    }
+
+    private fun filmRows(film: NowOnDemand.Source): List<Pair<String, String>> {
+        val i = film.info
+        val exo = film.player as? ExoPlayer
+        val more = listOfNotNull(i.hdr.takeIf { it.isNotEmpty() }?.joinToString(" · "), i.bitDepth?.let { "$it bit" }).joinToString(" · ")
+        val rows = if (exo != null) pictureAndSoundRows(context, exo, PictureShape.AUTO) else buildList {
+            if (i.videoWidth != null && i.videoHeight != null) add(context.getString(R.string.stream_info_resolution) to "${i.videoWidth} × ${i.videoHeight}")
+            add(context.getString(R.string.video_section) to (i.videoCodec ?: context.getString(R.string.iptv_player_not_known_yet)))
+            i.audioCodec?.let { c -> add(context.getString(R.string.audio_section) to listOfNotNull(c, i.audioProfiles.joinToString(" · ").ifEmpty { null },
+                i.audioChannels?.let { when (it) { 6 -> "5.1"; 8 -> "7.1"; else -> context.getString(R.string.iptv_player_channel_count, it) } }).joinToString(" · ")) }
+        }
+        return rows + listOfNotNull(
+            more.takeIf { it.isNotEmpty() }?.let { "Color" to it },
+            exo?.let { context.getString(R.string.iptv_player_buffered) to "${it.totalBufferedDuration / 1000} s" })
     }
 
     fun playingName(): String = playing()?.name.orEmpty()
@@ -208,9 +247,11 @@ class WebLiveTv @Inject constructor(
     private fun stream(playing: Boolean, paused: Boolean): JSONObject {
         val format = WebStream.relay.format
         val local = WebStream.local != null
+        val film = film() != null
         val ready = playing && format != null && !paused && !local
-        return JSONObject().put("ready", ready).put("recording", playing && local).put("video", format?.video).put("audio", format?.audio).put("aac", WebSound.can(format?.audio)).put("why", when {
+        return JSONObject().put("ready", ready).put("recording", film || playing && local).put("video", format?.video).put("audio", format?.audio).put("aac", WebSound.can(format?.audio)).put("why", when {
             ready -> null
+            film -> "The TV is playing a movie or an episode, and that can't be streamed here."
             !playing -> "Nothing is playing on the TV. Pick a channel below."
             local -> "The TV is playing a recording from its drive, and that can't be streamed here."
             paused -> "The TV is paused."

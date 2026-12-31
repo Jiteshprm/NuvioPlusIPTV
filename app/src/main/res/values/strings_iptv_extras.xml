@@ -605,6 +605,7 @@
     <string name="iptv_player_stream_id">Stream ID</string>
     <string name="iptv_player_average_bitrate">Average bitrate</string>
     <string name="iptv_player_video_bitrate">Video bitrate</string>
+    <string name="iptv_player_only_sound">Only sound</string>
     <string name="iptv_player_not_known_yet">Not known yet</string>
     <string name="iptv_player_mono">mono</string>
     <string name="iptv_player_stereo">stereo</string>
