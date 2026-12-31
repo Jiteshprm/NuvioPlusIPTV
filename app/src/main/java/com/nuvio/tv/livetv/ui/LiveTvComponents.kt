@@ -758,6 +758,12 @@ private class AboveAnchor(private val anchor: androidx.compose.ui.geometry.Rect,
     }
 }
 
+/**
+ * How a full-size video window is made to look small, and where. Laying it out at another size is what makes the picture
+ * change size in steps: the window's size, its place and what's around it each reach the screen in a frame of their own.
+ */
+internal data class VideoShrink(val x: Float, val y: Float, val scaleX: Float, val scaleY: Float)
+
 /** A player's picture. Its window is made anew when the player's picture got stuck (see [com.nuvio.tv.livetv.player.LiveSurfaceReset]). */
 @Composable
 internal fun LivePlayerSurface(
@@ -769,11 +775,12 @@ internal fun LivePlayerSurface(
     aspectMode: com.nuvio.tv.ui.screens.player.AspectMode? = null,
     onAttached: () -> Unit = {},
     pictureShape: com.nuvio.tv.livetv.player.PictureShape = com.nuvio.tv.livetv.player.PictureShape.AUTO,
-    cornerRadiusPx: Float = 0f
+    cornerRadiusPx: Float = 0f,
+    shrink: VideoShrink? = null
 ) {
     val round by com.nuvio.tv.livetv.player.LiveSurfaceReset.round.collectAsState()
     androidx.compose.runtime.key(round.of(player)) {
-        PlayerWindow(player, subtitleAppearance, modifier, useSurfaceView, resizeMode, aspectMode, onAttached, pictureShape, cornerRadiusPx)
+        PlayerWindow(player, subtitleAppearance, modifier, useSurfaceView, resizeMode, aspectMode, onAttached, pictureShape, cornerRadiusPx, shrink)
     }
 }
 
@@ -791,7 +798,9 @@ private fun PlayerWindow(
     /** How to treat the stream's pixel-shape flag (fixes 24/7 movies that come out tall). */
     pictureShape: com.nuvio.tv.livetv.player.PictureShape = com.nuvio.tv.livetv.player.PictureShape.AUTO,
     /** Rounded corners for the picture (the redesigned mini player); 0 keeps square corners. */
-    cornerRadiusPx: Float = 0f
+    cornerRadiusPx: Float = 0f,
+    /** Shown smaller than it's laid out, in a corner of its place. */
+    shrink: VideoShrink? = null
 ) {
     val layout = if (useSurfaceView) R.layout.live_tv_surface_player_view else R.layout.live_tv_texture_player_view
     var viewRef by remember { mutableStateOf<PlayerView?>(null) }
@@ -816,6 +825,12 @@ private fun PlayerWindow(
             }
             view.resizeMode = if (aspectMode != null) AspectRatioFrameLayout.RESIZE_MODE_FIT else resizeMode
             view.setSubtitleAppearance(subtitleAppearance)
+            view.pivotX = 0f
+            view.pivotY = 0f
+            view.scaleX = shrink?.scaleX ?: 1f
+            view.scaleY = shrink?.scaleY ?: 1f
+            view.translationX = shrink?.x ?: 0f
+            view.translationY = shrink?.y ?: 0f
             if (cornerRadiusPx > 0f) {
                 // Clips the video itself (a SurfaceView ignores Compose's clip).
                 if (view.tag != cornerRadiusPx) {
@@ -832,6 +847,8 @@ private fun PlayerWindow(
                 view.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
                 view.tag = null
             }
+            // At once, for the picture to change with its place and not a frame later; and once more when it's laid out.
+            com.nuvio.tv.livetv.player.LivePictureShape.apply(view, pictureShape, aspectMode)
             reshape(view)
         }
     )

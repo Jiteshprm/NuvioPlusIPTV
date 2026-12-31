@@ -11,7 +11,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -54,10 +53,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.input.key.Key
@@ -356,7 +355,6 @@ internal fun MuiLiveTvScreen(
     var previewRect by remember { mutableStateOf<Rect?>(null) }
     // Each tab reports its own video box (Channels: the preview; Guide: the info panel's box).
     LaunchedEffect(tab) { previewRect = null }
-    var rootPos by remember { mutableStateOf(Offset.Zero) }
     val toolsFocus = remember { FocusRequester() }
     val focusScope = rememberCoroutineScope()
     fun restoreFocus(requester: FocusRequester?) {
@@ -370,6 +368,8 @@ internal fun MuiLiveTvScreen(
     fun enterFullscreen() {
         vm.markFullscreenOpened()
         full = true
+        // With it, not after it: the side menu's room goes in the same frame.
+        LiveTvFullscreen.active.value = true
     }
 
     fun goFull(channel: LiveChannel? = null) {
@@ -580,7 +580,7 @@ internal fun MuiLiveTvScreen(
     }
     LaunchedEffect(full, windowFocused) { lastKeyAt = System.currentTimeMillis() }
     Box(
-        Modifier.fillMaxSize().muiKeySound().then(backdrop).onGloballyPositioned { rootPos = it.positionInWindow() }
+        Modifier.fillMaxSize().muiKeySound().then(backdrop)
             .onPreviewKeyEvent { e ->
                 lastKeyAt = System.currentTimeMillis()
                 if (full || overlayOpen) return@onPreviewKeyEvent false
@@ -707,13 +707,21 @@ internal fun MuiLiveTvScreen(
             val r = previewRect
             // Inside MuiScale a dp is bigger or smaller than a real one: size the video from the scaled density.
             val sd = LocalDensity.current
-            val videoModifier = when {
-                full -> Modifier.fillMaxSize()
-                settings.showPreview && r != null -> Modifier
-                    .absoluteOffset { IntOffset((r.left - rootPos.x).roundToInt(), (r.top - rootPos.y).roundToInt()) }
-                    .size(with(sd) { r.width.toDp() }, with(sd) { r.height.toDp() })
-                    .clip(RoundedCornerShape(14.dp))
-                else -> Modifier.size(1.dp)
+            // The video's window always has the size of the whole screen, and the preview is that window drawn smaller. So
+            // going to full screen and back is one step (see VideoShrink), whatever the side menu does to this page.
+            val host = androidx.compose.ui.platform.LocalView.current
+            val videoModifier = Modifier.layout { measurable, constraints ->
+                val placeable = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(host.width.coerceAtLeast(1), host.height.coerceAtLeast(1)))
+                layout(constraints.maxWidth, constraints.maxHeight) {
+                    val at = coordinates?.positionInWindow() ?: Offset.Zero
+                    placeable.place(-at.x.roundToInt(), -at.y.roundToInt())
+                }
+            }
+            val shrink = when {
+                full || host.width <= 0 || host.height <= 0 -> null
+                settings.showPreview && r != null -> com.nuvio.tv.livetv.ui.VideoShrink(r.left, r.top, r.width / host.width, r.height / host.height)
+                // No place for it (yet): out of sight, but there.
+                else -> com.nuvio.tv.livetv.ui.VideoShrink(0f, 0f, 2f / host.width, 2f / host.height)
             }
             // A recording/replay in full screen: a fresh surface (see archiveSurface).
             androidx.compose.runtime.key(full && archiveSurface) { LivePlayerSurface(
@@ -722,7 +730,9 @@ internal fun MuiLiveTvScreen(
                 useSurfaceView = true,
                 modifier = videoModifier,
                 // The mini player has rounded corners like the panel around it; full screen is square.
-                cornerRadiusPx = if (!full && settings.showPreview && r != null) with(sd) { 14.dp.toPx() } else 0f,
+                // (Measured before it's drawn smaller.)
+                cornerRadiusPx = if (shrink != null && settings.showPreview && r != null) with(sd) { 14.dp.toPx() } / shrink.scaleX else 0f,
+                shrink = shrink,
                 onAttached = {
                     vm.playback.onSurfaceAttached()
                     if (full && archiveSurface) archiveAttached?.complete(Unit)

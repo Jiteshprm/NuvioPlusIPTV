@@ -89,7 +89,10 @@ internal object WebScreen {
 
     private fun place(v: View, scale: Float): RectF {
         val at = IntArray(2).also(v::getLocationOnScreen)
-        return RectF(at[0] * scale, at[1] * scale, (at[0] + v.width) * scale, (at[1] + v.height) * scale)
+        // Drawn smaller than it's laid out, as Live TV's preview is.
+        var x = 1f; var y = 1f; var up: View? = v
+        while (up != null) { x *= up.scaleX; y *= up.scaleY; up = up.parent as? View }
+        return RectF(at[0] * scale, at[1] * scale, (at[0] + v.width * x) * scale, (at[1] + v.height * y) * scale)
     }
 
     private fun fitted(b: Bitmap, into: RectF, keepShape: Boolean): RectF {

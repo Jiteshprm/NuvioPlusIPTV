@@ -9,6 +9,7 @@ uses the box instead and leaves this file alone.
 -->
 
 ## Live TV
+- From the preview in the guide to full screen and back (OK, Back, hold Back): the picture changes size in one step, also with the older side menu showing, and with a picture size like Crop or Slight Zoom. The preview keeps its rounded corners, and its shape on 4:3 channels.
 - WebView page: Stream works on radio channels, those that are only MP3 or AAC and the BBC's (DASH). The page shows the station's name instead of a picture.
 - A radio recording has no loud pops: not at its beginning, and not where the station puts an advert in.
 - WebView page: each tab opens on what the TV plays: the channel in its group, the recording among the recorded, the movie or series in its group of On Demand, marked PLAYING. When the TV goes on to something else the page follows, unless you used it in the last 15 seconds or searched for something.
