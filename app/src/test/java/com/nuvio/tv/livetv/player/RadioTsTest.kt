@@ -16,7 +16,8 @@ class RadioTsTest {
     /** 128 kbps MP3 at 44.1 kHz: 417 bytes and 26 ms each. */
     private fun mp3(n: Int) = frames(n, 417, 0xFF, 0xFB, 0x90, 0x00)
     private fun aac(n: Int) = frames(n, 300, 0xFF, 0xF1, 0x4C, 0x80, 300 shr 3, (300 and 7 shl 5) or 0x1F, 0xFC)
-    private fun frames(n: Int, size: Int, vararg head: Int) = (0 until n).map { i -> ByteArray(size) { at -> if (at < head.size) head[at].toByte() else ((i + at) % 71).toByte() } }.reduce { a, b -> a + b }
+    // An MP3 frame's layout (32 bytes behind its header) is left empty: no sound, and nothing from the frames before it.
+    private fun frames(n: Int, size: Int, vararg head: Int) = (0 until n).map { i -> ByteArray(size) { at -> if (at < head.size) head[at].toByte() else if (at < 36 && size == 417) 0 else ((i + at) % 71).toByte() } }.reduce { a, b -> a + b }
     private fun feed(b: ByteArray, step: Int = 1_000) { for (i in b.indices step step) radio.write(b, i, minOf(step, b.size - i)) }
     private fun packets() = taken.toByteArray().toList().chunked(188).map { it.toByteArray() }
     private fun pid(p: ByteArray) = (p[1].toInt() and 0x1F shl 8) or (p[2].toInt() and 0xFF)
@@ -50,6 +51,33 @@ class RadioTsTest {
         }
     }
 
+    /** A frame with [sound] bytes of sound, the first [back] of them in the frames before it. */
+    private fun MutableList<ByteArray>.frame(back: Int, sound: Int) = add(mp3(1).also { f ->
+        f[4] = (back shr 1).toByte(); f[5] = ((back and 1) shl 7).toByte()
+        // The length of the first of its four parts, 12 bits from the 20th on.
+        val bits = sound * 8; f[6] = (bits shr 8 and 0x0F).toByte(); f[7] = bits.toByte()
+    })
+    private fun quiet(f: ByteArray) = f.copyOf().also { it.fill(0, 4, 36) }
+
+    @Test fun `a cut in the middle of the stream doesn't pop, and the sound goes on behind it`() {
+        val a = ArrayList<ByteArray>(); a.frame(0, 281); repeat(29) { a.frame(100, 381) }
+        val whole = a.reduce { x, y -> x + y }
+        // Two pieces of it put together at places that don't fit, as when an advert goes in.
+        feed(whole.copyOf(417 * 10 + 200) + whole.copyOfRange(417 * 15 + 90, whole.size), 333); radio.finish()
+        val got = sound().toList().chunked(417).map { it.toByteArray() }
+        // The ten before it; the one that was cut, silent; the first after it needs what's gone, silent as well; the rest.
+        assertEquals(10 + 1 + 14, got.size)
+        for (i in 0 until 10) assertArrayEquals("$i", a[i], got[i])
+        assertTrue(got[10].sliceArray(4 until 36).all { it == 0.toByte() }); assertArrayEquals(quiet(a[16]), got[11])
+        for (i in 12 until 25) assertArrayEquals("$i", a[i + 5], got[i])
+    }
+
+    @Test fun `it begins without a pop when the first frames need what went before`() {
+        val a = ArrayList<ByteArray>(); a.frame(300, 300); a.frame(500, 600); a.frame(100, 381); a.frame(100, 381); a.frame(100, 381)
+        for (f in a) feed(f); radio.finish()
+        assertArrayEquals(quiet(a[0]) + quiet(a[1]) + a[2] + a[3] + a[4], sound())
+    }
+
     @Test fun `TS goes through as it is, also when it holds sound frames or starts part way into a packet`() {
         val ts = (0 until 60).map { n -> ByteArray(188) { if (it == 0) 0x47 else if (it in 1..3) 0 else mp3(1)[(it + n) % 417] } }.reduce { a, b -> a + b }.drop(50).toByteArray()
         feed(ts, 333)
@@ -63,7 +91,7 @@ class RadioTsTest {
 
     @Test fun `another connection carries the clock on, and something in between is skipped`() {
         feed(mp3(100)); radio.reconnected(); taken.reset()
-        feed(mp3(20).copyOfRange(200, 417 * 20) + ByteArray(500) { 9 } + mp3(20)); radio.finish()
+        feed(mp3(20).copyOfRange(200, 417 * 20) + "TAG".toByteArray() + ByteArray(125) { 9 } + mp3(20)); radio.finish()
         assertArrayEquals(mp3(20).copyOfRange(417, 417 * 20) + mp3(20), sound())
         val first = packets().first { pid(it) == 0x100 }
         assertTrue("Goes on from where it was", TsSegmenter.clockAt(first, 6) - 81_000L in 220_000L..236_000L)

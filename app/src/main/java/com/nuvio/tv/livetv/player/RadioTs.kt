@@ -4,10 +4,15 @@ package com.nuvio.tv.livetv.player
  * Radio streams are often nothing but sound frames, one after the other (MP3 or AAC), and [TsSegmenter] can only cut
  * MPEG-TS. This stands before it: TS goes through as it is, and plain sound is packed into TS, unchanged, with a clock
  * counted from its own frames.
+ *
+ * A station can cut its stream in the middle of a frame (where an advert goes in), and a recording begins in the middle of
+ * it. An MP3 frame keeps part of its sound in the ones before it, so what's left of the two sides doesn't fit together and
+ * comes out as a loud pop. Those frames are kept, for their time and for what the next ones need, but made silent.
  */
 internal class RadioTs(private val out: (ByteArray, Int, Int) -> Unit) {
     private enum class Kind { UNKNOWN, AS_IT_IS, SOUND }
-    private class Frame(val size: Int, val samples: Int, val rate: Int, val streamType: Int, val mark: Int)
+    /** [side]: where the layout of an MP3 frame's sound begins in it, and [sideSize] its length; 0 for other sound. */
+    private class Frame(val size: Int, val samples: Int, val rate: Int, val streamType: Int, val mark: Int, val side: Int = 0, val sideSize: Int = 0)
 
     private var kind = Kind.UNKNOWN
     private var buf = ByteArray(16 * 1024)
@@ -21,6 +26,9 @@ internal class RadioTs(private val out: (ByteArray, Int, Int) -> Unit) {
     /** Samples packed so far, which is the clock. */
     private var samples = 0L
     private var clockBefore = 0L
+    /** How much sound the MP3 frames so far had room for, and up to where it's used. */
+    private var room = 0L
+    private var used = 0L
     private val pes = java.io.ByteArrayOutputStream()
     private var pesSamples = 0
     private var pesCount = 0L
@@ -40,14 +48,18 @@ internal class RadioTs(private val out: (ByteArray, Int, Int) -> Unit) {
 
     /** Another connection comes next: what's half in is dropped, and the clock carries on. */
     fun reconnected() {
-        if (kind == Kind.SOUND) flush()
-        from = 0; to = 0
+        finish()
+        from = 0; to = 0; used = room
         // The other end can send something else now (another copy of the channel).
         kind = Kind.UNKNOWN
     }
 
-    /** The end: what's still waiting for a full packet goes out. */
-    fun finish() { if (kind == Kind.SOUND) flush() }
+    /** The end: what's still waiting for a full packet, or for the frame after it, goes out. */
+    fun finish() {
+        if (kind != Kind.SOUND) return
+        frameAt(from)?.takeIf { it.mark == mark && from + it.size <= to }?.let(::take)
+        flush()
+    }
 
     private fun keep(bytes: ByteArray, off: Int, len: Int) {
         if (to + len > buf.size) {
@@ -75,7 +87,7 @@ internal class RadioTs(private val out: (ByteArray, Int, Int) -> Unit) {
         }
     }
 
-    private fun firstOfThree(): Int? = (from until to - 4).firstOrNull { i ->
+    private fun firstOfThree(only: Int = -1): Int? = (if (only >= 0) only..only else from until to - 4).firstOrNull { i ->
         var at = i
         val first = frameAt(i) ?: return@firstOrNull false
         repeat(2) {
@@ -87,12 +99,89 @@ internal class RadioTs(private val out: (ByteArray, Int, Int) -> Unit) {
 
     private fun pack() {
         while (to - from >= HEADER) {
-            val f = frameAt(from)?.takeIf { it.mark == mark }
+            val f = frameAt(from)
             if (f == null) { from++; continue }
-            if (from + f.size > to) break
-            pes.write(buf, from, f.size); from += f.size
-            pesSamples += f.samples
-            if (pesSamples * 1000L >= rate * PES_MS || pes.size() > PES_MOST) flush()
+            if (f.mark != mark) {
+                // Sound of another kind from here on, or something that only looks like it.
+                if (to - from < f.size * 3 + HEADER) return
+                if (firstOfThree(only = from) == null) { from++; continue }
+                flush(); pesCount = 0; kind = Kind.UNKNOWN; decide()
+                if (kind != Kind.SOUND) return
+                continue
+            }
+            val next = from + f.size
+            if (next + HEADER > to) return
+            val after = frameAt(next)
+            if (after != null && after.mark != mark && to - next < after.size * 3 + HEADER) return
+            // A tag can stand between two songs.
+            val whole = after != null && (after.mark == mark || firstOfThree(only = next) != null) || TAGS.any { t -> t.indices.all { buf[next + it] == t[it].code.toByte() } }
+            if (whole) { take(f); continue }
+            // It was cut off, and what comes after the cut is on its way inside it already.
+            if (to - from < f.size * 5 + HEADER) return
+            val start = from
+            val goesOn = (start + 1..start + f.size * 2).firstOrNull { firstOfThree(only = it) != null }
+            // (Not when the next one begins where its layout would be.)
+            if (f.side > 0 && (goesOn == null || goesOn - start >= f.side + f.sideSize)) { silence(f); add(f) } else { flush(); samples += f.samples; from += f.size }
+            used = room
+            if (goesOn != null) from = goesOn
+        }
+    }
+
+    /** A whole frame, made silent when what it needs of the ones before it isn't there. */
+    private fun take(f: Frame) {
+        if (f.side > 0) {
+            val sound = soundOf(f)
+            val begins = room - backOf(f); val ends = begins + sound; val end = room + f.size - f.side - f.sideSize
+            when {
+                sound < 0 -> { silence(f); used = end }
+                begins < used -> { silence(f); used = room }
+                ends > end -> { silence(f); used = ends }
+                else -> used = ends
+            }
+        }
+        add(f)
+    }
+
+    private fun add(f: Frame) {
+        pes.write(buf, from, f.size); from += f.size
+        pesSamples += f.samples
+        if (f.side > 0) room += f.size - f.side - f.sideSize
+        if (pesSamples * 1000L >= rate * PES_MS || pes.size() > PES_MOST) flush()
+    }
+
+    private fun bits(at: Int, first: Int, count: Int): Int {
+        var v = 0
+        for (i in first until first + count) v = (v shl 1) or ((buf[at + i / 8].toInt() shr (7 - i % 8)) and 1)
+        return v
+    }
+
+    private fun Frame.one() = streamType == 0x03
+    private fun Frame.single() = sideSize == if (one()) 17 else 9
+
+    /** How far back in the frames before it an MP3 frame's sound begins. */
+    private fun backOf(f: Frame) = bits(from + f.side, 0, if (f.one()) 9 else 8)
+
+    /** How much sound it has, in bytes; -1 when its layout can't be right. */
+    private fun soundOf(f: Frame): Int {
+        val ways = if (f.single()) 1 else 2
+        var at = if (f.one()) (if (ways == 1) 18 else 20) else 8 + ways
+        var all = 0
+        repeat(if (f.one()) 2 * ways else ways) {
+            if (bits(from + f.side, at + 12, 9) > 288) return -1
+            all += bits(from + f.side, at, 12); at += if (f.one()) 59 else 63
+        }
+        return (all + 7) / 8
+    }
+
+    /** No sound in this frame. What it carries for the next ones stays. */
+    private fun silence(f: Frame) {
+        val side = from + f.side
+        buf.fill(0, side, side + f.sideSize)
+        if (f.side == 6) {
+            var crc = 0xFFFF
+            fun add(b: Byte) { crc = crc xor ((b.toInt() and 0xFF) shl 8); repeat(8) { crc = (if (crc and 0x8000 != 0) (crc shl 1) xor 0x8005 else crc shl 1) and 0xFFFF } }
+            add(buf[from + 2]); add(buf[from + 3]); for (i in side until side + f.sideSize) add(buf[i])
+            buf[from + 4] = (crc shr 8).toByte(); buf[from + 5] = crc.toByte()
         }
     }
 
@@ -189,7 +278,11 @@ internal class RadioTs(private val out: (ByteArray, Int, Int) -> Unit) {
         val samples = when { layer == 1 -> 384; layer == 2 || one -> 1152; else -> 576 }
         val size = if (layer == 1) (12_000 * kbps / rate + pad) * 4 else samples / 8 * 1000 * kbps / rate + pad
         if (size < HEADER) return null
-        return Frame(size, samples, rate, if (one) 0x03 else 0x04, (b1 and 0xFE shl 8) or (b2 and 0x0C))
+        val single = b3 shr 6 == 3
+        val side = if (layer != 3) 0 else if (b1 and 1 == 0) 6 else 4
+        val sideSize = if (layer != 3) 0 else if (one) (if (single) 17 else 32) else if (single) 9 else 17
+        if (size < side + sideSize) return null
+        return Frame(size, samples, rate, if (one) 0x03 else 0x04, (b1 and 0xFE shl 8) or (b2 and 0x0C), side, sideSize)
     }
 
     private companion object {
@@ -198,6 +291,10 @@ internal class RadioTs(private val out: (ByteArray, Int, Int) -> Unit) {
         const val HEADER = 7
         const val PID = 0x100
         const val PMT_PID = 0x1000
+        /** The longest there is, of any kind. */
+        const val MOST_FRAME = 8_191
+        /** What comes before or after a song in an MP3 file. */
+        val TAGS = listOf("ID3", "TAG")
         const val PES_MS = 100L
         const val PES_MOST = 32 * 1024
         const val TABLES_EVERY = 5L
