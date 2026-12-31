@@ -163,6 +163,14 @@ private fun RecordingsRoute(navController: NavHostController, route: String) {
     )
 }
 
+private val FORK_PAGES = setOf(Screen.LiveTv.route, Screen.Sports.route, Screen.Recordings.route, Screen.OnDemand.route, Screen.Calendar.route)
+
+/**
+ * Going from one of these pages to another in the menu changes them in one go. Fading one into the other drew both for as
+ * long as it took, while the new one was still being put together: a few uneven frames instead of a fade.
+ */
+internal fun betweenForkPages(from: String, to: String): Boolean = from in FORK_PAGES && to in FORK_PAGES
+
 /**
  * Live TV fork pages that can be menu pages (Live TV, Recordings, On Demand, Sports, Calendar):
  * moved aside for the older side menu only while the menu is showing (not in Live TV full screen,
@@ -241,7 +249,7 @@ private fun PlaybackNavHost(
             val isAutoPlayNav = targetState.arguments
                 ?.getString("autoPlayNav")
                 ?.toBooleanStrictOrNull() == true
-            if (isStreamToPlayer(from, to) && isAutoPlayNav) {
+            if (isStreamToPlayer(from, to) && isAutoPlayNav || betweenForkPages(from, to)) {
                 EnterTransition.None
             } else {
                 fadeIn(animationSpec = tween(NuvioMotion.tokens.durations.medium))
@@ -253,7 +261,7 @@ private fun PlaybackNavHost(
             val isAutoPlayNav = targetState.arguments
                 ?.getString("autoPlayNav")
                 ?.toBooleanStrictOrNull() == true
-            if (isStreamToPlayer(from, to) && isAutoPlayNav) {
+            if (isStreamToPlayer(from, to) && isAutoPlayNav || betweenForkPages(from, to)) {
                 ExitTransition.None
             } else if (isLeavingFramedHeroTrailer()) {
                 fadeOut(animationSpec = tween(NuvioMotion.tokens.durations.medium), targetAlpha = 1f)
@@ -267,7 +275,7 @@ private fun PlaybackNavHost(
             val isAutoPlayNav = initialState.arguments
                 ?.getString("autoPlayNav")
                 ?.toBooleanStrictOrNull() == true
-            if (isPlayerToStream(from, to) && isAutoPlayNav) {
+            if (isPlayerToStream(from, to) && isAutoPlayNav || betweenForkPages(from, to)) {
                 EnterTransition.None
             } else {
                 fadeIn(animationSpec = tween(NuvioMotion.tokens.durations.medium))
@@ -279,7 +287,7 @@ private fun PlaybackNavHost(
             val isAutoPlayNav = initialState.arguments
                 ?.getString("autoPlayNav")
                 ?.toBooleanStrictOrNull() == true
-            if (isPlayerToStream(from, to) && isAutoPlayNav) {
+            if (isPlayerToStream(from, to) && isAutoPlayNav || betweenForkPages(from, to)) {
                 ExitTransition.None
             } else {
                 fadeOut(animationSpec = tween(NuvioMotion.tokens.durations.medium))

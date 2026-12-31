@@ -2011,7 +2011,8 @@ private fun LegacySidebarScaffold(
         !com.nuvio.tv.livetv.ui.LiveTvFullscreen.pending
     val legacySidebarPresence by animateFloatAsState(
         targetValue = if (showSidebar) 1f else 0f,
-        animationSpec = tween(
+        // Live TV fork: full screen is there at once, not with the menu fading out over the picture's left side.
+        animationSpec = if (currentRoute == Screen.LiveTv.route) androidx.compose.animation.core.snap() else tween(
             durationMillis = if (showSidebar) NuvioMotion.tokens.durations.medium else 520,
             easing = FastOutSlowInEasing
         ),
@@ -2149,11 +2150,9 @@ private fun LegacySidebarScaffold(
                         }
                 ) {
                     val isExpanded = drawerValue == DrawerValue.Open
-                    val itemWidth by animateDpAsState(
-                        targetValue = if (isExpanded) openDrawerItemWidth else NuvioTheme.sizes.avatars.md,
-                        animationSpec = tween(durationMillis = NuvioMotion.tokens.durations.fast, easing = NuvioMotion.tokens.easings.standard),
-                        label = "legacySidebarItemWidth"
-                    )
+                    // Live TV fork: open or closed, nothing in between. The menu itself never slid, and growing its items made
+                    // every page beside it stutter: each step laid them all out again.
+                    val itemWidth = if (isExpanded) openDrawerItemWidth else NuvioTheme.sizes.avatars.md
 
                     if (isExpanded) {
                         Column(
