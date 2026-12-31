@@ -14,6 +14,7 @@ import java.io.InputStream
  *    A player that can carry on (VLC) follows instead: it gets new tables and the next clean picture.
  *  - Sound a browser can't play can be handed over as AAC ([Sound.AAC], see [WebSound]), made only while someone wants it.
  *  - A viewer that doesn't keep up skips ahead to a later clean picture. The player never waits for one.
+ *  - A radio channel has no pictures: a viewer can start anywhere, and gets the last seconds first to have some ahead.
  *  - The last clean picture is kept ([keyframe]), for a still when the screen itself can't be copied.
  */
 internal class TsRelay(private val maxQueue: Int = 12 shl 20, private val maxGroup: Int = 8 shl 20,
@@ -26,7 +27,8 @@ internal class TsRelay(private val maxQueue: Int = 12 shl 20, private val maxGro
     /** Gets the packets of one track, in order; must not block. */
     interface Converter { fun put(packet: ByteArray); fun stop() }
 
-    data class Format(val video: String, val audio: String?)
+    /** [video]: null for a channel that is only sound. */
+    data class Format(val video: String?, val audio: String?)
 
     private class Track(val pid: Int, val type: Int, val codec: String, val descriptors: ByteArray)
 
@@ -52,6 +54,9 @@ internal class TsRelay(private val maxQueue: Int = 12 shl 20, private val maxGro
     /** Everything since the last clean picture, while somebody is watching. */
     private var group = ByteArrayOutputStream()
     private var grouping = false
+    /** For sound only: the stretches before [group], and when that one began. */
+    private val before = ArrayDeque<ByteArray>()
+    private var groupPcr = -1L
     /** The clean picture being put together, and how many pictures it has so far. */
     private var building: ByteArrayOutputStream? = null
     private var pictures = 0
@@ -62,7 +67,8 @@ internal class TsRelay(private val maxQueue: Int = 12 shl 20, private val maxGro
     private var converterFailed = false
 
     @get:Synchronized val format: Format?
-        get() = video?.let { v -> Format(v.codec, soundCodec()) }
+        get() = if (video == null && audio == null) null else Format(video?.codec, soundCodec())
+    private val onlySound get() = video == null && audio != null
 
     @get:Synchronized val watching: Int get() = viewers.size
 
@@ -121,7 +127,7 @@ internal class TsRelay(private val maxQueue: Int = 12 shl 20, private val maxGro
     @Synchronized fun watch(sound: Sound, follow: Boolean = false): InputStream = Viewer(sound, follow).also { v ->
         viewers += v
         if (!grouping || group.size() == 0) return@also
-        val packets = group.toByteArray()
+        val packets = before.fold(ByteArray(0)) { all, part -> all + part } + group.toByteArray()
         v.begin(packets)
         // Its sound from there on as well, unless somebody else's is being made already.
         val pid = audio?.pid
@@ -138,18 +144,21 @@ internal class TsRelay(private val maxQueue: Int = 12 shl 20, private val maxGro
         val at = when (control) { 1 -> 4; 3 -> 5 + adaptation; else -> PACKET }
         if (pid == 0) { if (starts && at < PACKET) readPat(p, at); return }
         if (if (pmtPid >= 0) pid == pmtPid else pid in pmtPids) { if (at < PACKET) readPmt(pid, p, at, starts); return }
-        val v = video ?: return
+        val v = video
+        if (v == null && audio == null) return
         if (pid == pcrPid && adaptation >= 7 && (p[5].toInt() and 0x10) != 0 && jumped(clock(p, 6))) restart()
-        val isVideo = pid == v.pid
+        val isVideo = v != null && pid == v.pid
         val isAudio = pid == audio?.pid
         if (!isVideo && !isAudio && pid != pcrPid) return
         if (isAudio && starts && layer == 0 && at < PACKET) layer = mpegLayer(p, at)
-        val clean = isVideo && starts && ((adaptation > 0 && (p[5].toInt() and 0x40) != 0) || (at < PACKET && opensClean(p, at, v.codec)))
+        val clean = if (onlySound) isAudio && starts && (groupPcr < 0 || ((lastPcr - groupPcr) and CLOCK_MASK) >= SOUND_STRETCH || group.size() > MAX_STRETCH)
+            else isVideo && starts && ((adaptation > 0 && (p[5].toInt() and 0x40) != 0) || (at < PACKET && opensClean(p, at, v!!.codec)))
         if (isVideo && starts) picture(clean)
         building?.let { b -> if (!isAudio) { if (b.size() < MAX_STILL) b.write(p, 0, PACKET) else building = null } }
         if (clean) {
-            group = ByteArrayOutputStream(if (viewers.isEmpty()) 32 else 1 shl 20)
-            grouping = viewers.isNotEmpty()
+            if (onlySound) { if (group.size() > 0) before.addLast(group.toByteArray()); if (before.size > STRETCHES) before.removeFirst(); groupPcr = lastPcr }
+            group = ByteArrayOutputStream(if (viewers.isEmpty() || onlySound) 32 else 1 shl 20)
+            grouping = viewers.isNotEmpty() || onlySound
         }
         if (grouping) { if (group.size() < maxGroup) group.write(p, 0, PACKET) else { grouping = false; group = ByteArrayOutputStream() } }
         if (viewers.isNotEmpty()) viewers.forEach { it.offer(p, isAudio, clean) }
@@ -196,6 +205,8 @@ internal class TsRelay(private val maxQueue: Int = 12 shl 20, private val maxGro
     private fun restart() {
         grouping = false
         group = ByteArrayOutputStream()
+        before.clear()
+        groupPcr = -1
         building = null
         stopConverting()
         // Whoever hasn't had anything yet can begin with what comes.
@@ -245,9 +256,10 @@ internal class TsRelay(private val maxQueue: Int = 12 shl 20, private val maxGro
         }
         val v = tracks.firstOrNull { it.codec in VIDEO }
         val a = tracks.firstOrNull { it.codec !in VIDEO }
-        if (pmtPid < 0) { if (v == null) return; pmtPid = pid }
+        // Sound alone only counts as a channel where it's the one there is.
+        if (pmtPid < 0) { if (v == null && (a == null || pmtPids.size > 1)) return; pmtPid = pid }
         if (v?.pid == video?.pid && v?.type == video?.type && a?.pid == audio?.pid && a?.codec == audio?.codec) return
-        val had = video != null
+        val had = video != null || audio != null
         video = v
         audio = a
         layer = 0
@@ -259,7 +271,8 @@ internal class TsRelay(private val maxQueue: Int = 12 shl 20, private val maxGro
 
     /** This program's tables with only the tracks a viewer gets. */
     private fun tables(sound: Sound, count: Int, version: Int): ByteArray {
-        val v = video ?: return ByteArray(0)
+        val v = video
+        if (v == null && audio == null) return ByteArray(0)
         val a = when {
             sound == Sound.NONE -> null
             sound == Sound.AAC && soundCodec() != "aac" -> audio?.let { Track(it.pid, 0x0F, "aac", ByteArray(0)) }
@@ -388,6 +401,10 @@ internal class TsRelay(private val maxQueue: Int = 12 shl 20, private val maxGro
         private const val PMT_OUT = 0x1000
         private const val MAX_STILL = 4 shl 20
         private const val STILL_PICTURES = 4
+        /** Sound only: a place to begin every two seconds, and the last of these kept for who comes in. */
+        private const val SOUND_STRETCH = 2 * 90_000L
+        private const val MAX_STRETCH = 256 * 1024
+        private const val STRETCHES = 4
         /** Nothing came in for this long: the channel has stopped. */
         private const val SILENCE_MS = 20_000L
         /** Someone who follows waits through a slow channel, or one that's changed a few times. */

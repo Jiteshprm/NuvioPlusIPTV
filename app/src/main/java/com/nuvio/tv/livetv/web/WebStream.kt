@@ -7,8 +7,10 @@ import android.os.Build
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
+import com.nuvio.tv.livetv.player.RadioTs
 import com.nuvio.tv.livetv.thumbs.NativeThumbs
 import com.nuvio.tv.livetv.thumbs.SeekThumbDecoders
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 
@@ -95,36 +97,92 @@ internal object WebStream {
         }
     }
 
+    /**
+     * A radio channel has no transport stream to copy: its sound is packed into one, as for a recording. The same one for
+     * all the pieces of a channel, so that its clock goes on.
+     */
+    private class Radio(val id: Long) {
+        private var sent = 0
+        private val ts = RadioTs(::pass)
+        val mp4 = SoundMp4()
+        private fun pass(bytes: ByteArray, off: Int, len: Int) { if (isSound()) relay.feed(id, bytes, off, len) }
+        private fun isSound() = ts.isSound
+        @Synchronized fun next() { if (sent > 0) ts.reconnected(); sent = 0 }
+        @Synchronized fun write(bytes: ByteArray, off: Int, len: Int) { sent += len; ts.write(bytes, off, len) }
+        @Synchronized fun whole(piece: ByteArray) {
+            val had = mp4.picture
+            mp4.frames(piece)?.let { ts.write(it, 0, it.size) }
+            // A TV channel after all: its sound alone is of no use.
+            if (mp4.picture && !had) relay.leave(id)
+        }
+    }
+    private var radio: Radio? = null
+    /** The stream that had a transport stream in it: what else it comes with (a playlist, sound of its own) is no radio. */
+    private var television = -1L
+
+    @Synchronized private fun radio(id: Long): Radio? =
+        if (television == id || (radio?.id ?: -1L) > id) null else radio?.takeIf { it.id == id } ?: Radio(id).also { radio = it }
+
     /** One response. Its first bytes say whether it's a transport stream; a playlist, a key or an MP4 is left alone. */
     internal class Piece(private val id: Long) {
         private var start: ByteArray? = ByteArray(PROBE)
         private var size = 0
         private var passes = false
+        private var sound: Radio? = null
+        /** A piece of MP4, put together until it's whole. */
+        private var mp4: ByteArrayOutputStream? = null
 
         fun read(buffer: ByteArray, offset: Int, length: Int) {
             runCatching {
                 val probe = start
-                if (probe == null) { if (passes) relay.feed(id, buffer, offset, length); return }
+                if (probe == null) { more(buffer, offset, length); return }
                 val n = minOf(length, PROBE - size)
                 System.arraycopy(buffer, offset, probe, size, n)
                 size += n
                 if (size < PROBE) return
                 start = null
-                passes = isTransportStream(probe) && claim()
-                if (!passes) return
-                relay.newPiece()
-                relay.feed(id, probe, 0, PROBE)
-                if (length > n) relay.feed(id, buffer, offset + n, length - n)
+                if (isTransportStream(probe)) {
+                    passes = claim()
+                    if (!passes) return
+                    synchronized(WebStream) { television = id; radio = null }
+                    relay.newPiece()
+                } else {
+                    val own = radio(id)?.takeIf { !it.mp4.picture && claim() } ?: return
+                    sound = own
+                    if (SoundMp4.looksLike(probe)) mp4 = ByteArrayOutputStream(256 * 1024) else own.next()
+                }
+                more(probe, 0, PROBE)
+                if (length > n) more(buffer, offset + n, length - n)
+            }
+        }
+
+        private fun more(buffer: ByteArray, offset: Int, length: Int) {
+            if (passes) { relay.feed(id, buffer, offset, length); return }
+            val own = sound ?: return
+            val piece = mp4
+            when {
+                piece == null -> own.write(buffer, offset, length)
+                // No radio station's piece is as long as this.
+                piece.size() + length > MOST_SOUND -> { sound = null; mp4 = null }
+                else -> piece.write(buffer, offset, length)
             }
         }
 
         /** One at a time per stream (its sound can come as a stream of its own); a newer stream doesn't wait for an older. */
         private fun claim(): Boolean = synchronized(WebStream) { (reading.let { it == null || it.id < id }).also { if (it) reading = this } }
 
-        fun close() = synchronized(WebStream) { if (reading === this) reading = null }
+        fun close() {
+            val probe = start
+            // One shorter than what it takes to tell: the first piece of a DASH channel can be.
+            if (probe != null && size >= 8 && SoundMp4.looksLike(probe)) { start = null; radio(id)?.takeIf { !it.mp4.picture }?.whole(probe.copyOf(size)) }
+            else mp4?.let { p -> runCatching { sound?.whole(p.toByteArray()) } }
+            mp4 = null; sound = null
+            synchronized(WebStream) { if (reading === this) reading = null }
+        }
     }
 
     private const val PROBE = 188 * 4
+    private const val MOST_SOUND = 2 * 1024 * 1024
     private const val MOST_PIECE = 64L * 1024 * 1024
 
     internal fun isTransportStream(b: ByteArray): Boolean =

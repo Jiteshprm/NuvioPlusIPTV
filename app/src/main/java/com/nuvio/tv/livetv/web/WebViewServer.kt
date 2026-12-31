@@ -160,7 +160,7 @@ internal class WebViewServer(
     private fun trouble(session: IHTTPSession) {
         fun clean(text: String?, most: Int) = text.orEmpty().filter { !it.isISOControl() }.take(most)
         val format = WebStream.relay.format
-        com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Web page: \"${liveTv.playingName()}\" (${format?.video}, ${format?.audio}) " +
+        com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Web page: \"${liveTv.playingName()}\" (${format?.let { it.video ?: "no picture" }}, ${format?.audio}) " +
             (if (session.parms["played"] == "1") "stopped" else "didn't start") + " in a browser with ${clean(session.parms["with"], 10)}: ${clean(session.parms["why"], 160)} · ${clean(session.headers["user-agent"], 160)}")
     }
 

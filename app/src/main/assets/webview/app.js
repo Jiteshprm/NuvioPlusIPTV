@@ -190,6 +190,7 @@ function stopStream(why) {
   clearTimeout(retryTimer);
   drop();
   $('video').hidden = true;
+  $('radio').hidden = true;
   $('stream').textContent = 'Stream';
   $('refresh').disabled = false;
   $('shot').hidden = !shotUrl;
@@ -210,6 +211,7 @@ function drop() {
 async function connect() {
   clearTimeout(retryTimer);
   drop();
+  $('radio').hidden = true;
   if (!streaming) return;
   let s;
   try { s = (await api('state')).stream; } catch (e) { return retry(e.message); }
@@ -219,10 +221,13 @@ async function connect() {
   const video = $('video');
   const native = kind() === 'native';
   const can = (type) => !!type && (native ? !!video.canPlayType(type) : canPlay(type));
-  if (!can(VIDEO[s.video])) return stopStream(`This channel's video is ${NAMES[s.video] || s.video}, which this browser can't play. The picture can still be refreshed.`);
+  // Radio: there's no picture to wait for.
+  const radio = !s.video;
+  if (!radio && !can(VIDEO[s.video])) return stopStream(`This channel's video is ${NAMES[s.video] || s.video}, which this browser can't play. The picture can still be refreshed.`);
   const plays = !!s.audio && can(AUDIO[s.audio]);
   // Sound this browser doesn't have is made into AAC on the box, where it can.
   const sound = !s.audio ? '0' : plays ? '1' : s.aac ? 'aac' : '0';
+  if (radio && sound === '0') return stopStream(`This channel's sound is ${NAMES[s.audio] || s.audio}, which this browser can't play.`);
   $('shot').hidden = true;
   $('stage-note').hidden = false;
   $('stage-note').textContent = 'Starting…';
@@ -233,6 +238,8 @@ async function connect() {
     failures = 0;
     video.hidden = false;
     $('stage-note').hidden = true;
+    $('radio').hidden = !radio;
+    $('radio-name').textContent = (state && state.channel && state.channel.name) || '';
     stageStatus(sound === 'aac' ? `Streaming from the TV's playback, with its ${NAMES[s.audio] || s.audio} sound converted for this browser.`
       : !s.audio || sound === '1' ? 'Streaming from the TV\'s playback.'
         : `Streaming without sound: this channel's sound is ${NAMES[s.audio] || s.audio}, which this browser can't play.`);
@@ -257,7 +264,7 @@ async function connect() {
   // The iPhone's kind of player needs to know that it won't be sent on to another screen.
   if (!window.MediaSource) video.disableRemotePlayback = true;
   mine = mpegts.createPlayer(
-    { type: 'mpegts', isLive: true, url: new URL(`stream.ts?audio=${sound}&t=${Date.now()}`, location.href).href },
+    { type: 'mpegts', isLive: true, ...(radio ? { hasVideo: false, hasAudio: true } : {}), url: new URL(`stream.ts?audio=${sound}&t=${Date.now()}`, location.href).href },
     { enableWorker: false, customLoader: TidyLoader, lazyLoad: false, autoCleanupSourceBuffer: true, autoCleanupMaxBackwardDuration: 60, autoCleanupMinBackwardDuration: 30, enableStashBuffer: true, stashInitialSize: 128 * 1024 },
   );
   player = mine;
@@ -280,6 +287,7 @@ function begin(video, current) {
 
 function retry(text, ms) {
   drop();
+  $('radio').hidden = true;
   if (!streaming) return;
   if (failures > 9) return stopStream('The stream keeps stopping. Try again, or refresh the picture.');
   $('stage-note').hidden = false;
@@ -311,7 +319,7 @@ async function drawAbout() {
   if (rows.length && streaming && !v.hidden) {
     const drops = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null;
     const ahead = v.buffered.length ? v.buffered.end(v.buffered.length - 1) - v.currentTime : 0;
-    rows.push({ name: 'On this page', value: [v.videoWidth && `${v.videoWidth} × ${v.videoHeight}`, kind() === 'native' ? 'browser\'s own player' : 'mpegts.js', `${Math.max(0, Math.round(ahead))} s buffered`,
+    rows.push({ name: 'On this page', value: [v.videoWidth > 0 && `${v.videoWidth} × ${v.videoHeight}`, kind() === 'native' ? 'browser\'s own player' : 'mpegts.js', `${Math.max(0, Math.round(ahead))} s buffered`,
       drops && drops.droppedVideoFrames > 0 && `${drops.droppedVideoFrames} of ${drops.totalVideoFrames} frames dropped`].filter(Boolean).join(' · ') });
   }
   $('about-rows').replaceChildren(...(rows.length ? rows.flatMap((r) => [el('span', '', r.name), el('b', '', r.value)]) : [el('div', 'empty', 'Nothing is playing on the TV.')]));

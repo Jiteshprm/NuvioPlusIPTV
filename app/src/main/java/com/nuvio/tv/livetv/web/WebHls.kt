@@ -68,6 +68,7 @@ internal class WebHls(private val watch: (TsRelay.Sound) -> InputStream, private
             var first = -1L
             var last = 0L
             var pictures = 0
+            var sound = true
             fun seconds() = if (pictures < 2) 0.04 else (last / 90_000.0) * pictures / (pictures - 1)
             while (alive) {
                 var n = 0
@@ -86,7 +87,9 @@ internal class WebHls(private val watch: (TsRelay.Sound) -> InputStream, private
                     }
                     version = v
                     piece.write(pat); pat = null
-                } else timeOfPicture(p)?.let { t ->
+                } else timeOf(p, sound)?.let { t ->
+                    // Its pictures are what counts. Without any (radio), its sound does.
+                    if (isPicture(p)) sound = false
                     if (first < 0) first = t
                     // Pictures can come in another order than they're shown, and the clock starts over now and then.
                     val d = (t - first) and MASK
@@ -97,11 +100,14 @@ internal class WebHls(private val watch: (TsRelay.Sound) -> InputStream, private
             }
         }
 
-        private fun timeOfPicture(p: ByteArray): Long? {
+        private fun unitAt(p: ByteArray): Int? = when ((p[3].toInt() shr 4) and 3) { 1 -> 4; 3 -> 5 + (p[4].toInt() and 0xFF); else -> null }
+        private fun isPicture(p: ByteArray): Boolean = unitAt(p)?.let { p[it + 3].toInt() and 0xF0 == 0xE0 } == true
+
+        private fun timeOf(p: ByteArray, sound: Boolean): Long? {
             if (p[1].toInt() and 0x40 == 0) return null
-            val at = when ((p[3].toInt() shr 4) and 3) { 1 -> 4; 3 -> 5 + (p[4].toInt() and 0xFF); else -> return null }
+            val at = unitAt(p) ?: return null
             if (at + 14 > p.size || p[at].toInt() != 0 || p[at + 1].toInt() != 0 || p[at + 2].toInt() != 1) return null
-            if (p[at + 3].toInt() and 0xF0 != 0xE0 || p[at + 7].toInt() and 0x80 == 0) return null
+            if (p[at + 3].toInt() and 0xF0 != 0xE0 && !(sound && p[at + 3].toInt() and 0xE0 == 0xC0) || p[at + 7].toInt() and 0x80 == 0) return null
             return ((p[at + 9].toLong() shr 1) and 7 shl 30) or ((p[at + 10].toLong() and 0xFF) shl 22) or ((p[at + 11].toLong() and 0xFE) shl 14) or
                 ((p[at + 12].toLong() and 0xFF) shl 7) or ((p[at + 13].toLong() and 0xFE) shr 1)
         }
