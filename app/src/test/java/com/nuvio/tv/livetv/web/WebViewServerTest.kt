@@ -123,6 +123,8 @@ class WebViewServerTest {
         assertEquals(200, ask("/api/recording?id=r+1&do=rename&title=A+%26+B", "POST").first)
         assertEquals("Saving", ask("/api/schedule?id=s&do=change&title=T&start=5&stop=9&days=2,4,x&all=1", "POST").second.getString("message"))
         assertEquals(200, ask("/api/rule?id=x&do=keep&value=3", "POST").first)
+        coEvery { recordings.recording("r", "end", "", 9L) } returns "Until nine"; assertEquals("Until nine", ask("/api/recording?id=r&do=end&stop=9", "POST").second.getString("message"))
+        coEvery { guide.recordNow("c", "Mine", 9L) } returns "On"; assertEquals("On", ask("/api/recordnow?channel=c&title=Mine&to=9", "POST").second.getString("message")); assertEquals(405, ask("/api/recordnow?channel=c&to=9").first)
         assertEquals("In the past", ask("/api/record?channel=c&start=5&stop=9", "POST").second.getString("error"))
     }
 

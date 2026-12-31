@@ -132,6 +132,7 @@ function strip(r) {
   box.append(el('span', 'dot'), what, bar(r.progress));
   box.append(button('Watch', () => play(r, 'play'), 'main'));
   if (!r.catchup) box.append(button('Live', () => play(r, 'live')));
+  if (!r.otherTv && !r.catchup) box.append(button('End time', () => changeEnd(r.id, r.title, r.untilStopped ? null : r.ends)));
   if (!r.otherTv) box.append(button('Stop', () => confirmThen(`Stop recording “${r.title}”?`, 'What\'s recorded so far is kept.', 'Stop recording', () => act('recording', { id: r.id, do: 'stop' }, 'Stopped'))));
   box.append(moreButton(r));
   return box;
@@ -400,6 +401,44 @@ function times({ title, start, stop, days = [], canRepeat = true }) {
       return { title: name.value.trim(), start: a, stop: b, days: on.join(',') };
     },
   };
+}
+
+/** Only an end: the next time it's that late. One that isn't touched stays as it is, to the second. */
+function ending(stop) {
+  const at = new Date(stop);
+  const shown = `${two(at.getHours())}:${two(at.getMinutes())}`;
+  const ends = input('time', shown);
+  return {
+    field: field('Ends', ends),
+    read() {
+      const now = Date.now() + skew;
+      if (ends.value === shown && stop > now) return stop;
+      const [h, m] = ends.value.split(':').map(Number);
+      if (!(h >= 0) || !(m >= 0)) throw new Error('Pick when it ends.');
+      const then = new Date(now);
+      then.setHours(h, m, 0, 0);
+      if (then.getTime() <= now) then.setDate(then.getDate() + 1);
+      return then.getTime();
+    },
+  };
+}
+
+/** Another end for a recording that's running. [stop]: the one it has; none when it goes on until it's stopped. */
+function changeEnd(id, title, stop, after) {
+  const e = ending(stop || Math.ceil((Date.now() + skew) / 3600000) * 3600000);
+  form('Change when it ends', stop ? `${title}, until ${clock(stop)} now` : `${title}, until it's stopped`, [e.field], 'Save', async () => {
+    const answer = await api('recording', { id, do: 'end', stop: e.read() }, 'POST');
+    toast(answer.message || 'Saved');
+    if (after) after();
+  });
+}
+
+/** Records from now, as Record does on the TV. [show]: what's on; [extra]: the minutes the TV's settings add. [save] does it. */
+function recordFromNow(title, detail, stop, extra, save) {
+  const name = input('text', title);
+  name.maxLength = 200;
+  const e = ending(stop);
+  form('Record now', detail, [field('Name', name), e.field, ...(extra ? [el('p', 'hint', `It goes on ${extra} min longer, as set on the TV.`)] : [])], 'Record', () => save(name.value.trim(), e.read()));
 }
 
 function changeSchedule(s, all) {

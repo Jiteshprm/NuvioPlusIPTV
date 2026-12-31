@@ -175,7 +175,7 @@ button.held { background: var(--focus) !important; color: #111 !important; }
 .showing .more small { display: block; margin-bottom: 6px; }
 .showing .options { display: flex; flex-wrap: wrap; gap: 6px; }
 .showing .options button { padding: 7px 12px; font-size: 14px; background: #414147; } .showing .options button:hover { background: #55555c; }
-.showing .options button.main { background: var(--focus); } .showing .options .red { color: #ff8c90; }
+.showing .options button.main { background: var(--focus); } .showing .options .red, #guide-head .buttons .red { color: #ff8c90; }
 .showing time { width: 48px; flex: none; color: var(--dim); font-variant-numeric: tabular-nums; }
 .showing .mid { flex: 1; min-width: 0; }
 .showing .name { overflow-wrap: anywhere; }

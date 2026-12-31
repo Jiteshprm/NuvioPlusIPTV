@@ -572,6 +572,11 @@ class LiveTvViewModel @Inject constructor(
         return true
     }
 
+    override fun onWebRecord(channel: LiveChannel, show: EpgProgram?, name: String, stopAtMs: Long, said: (String) -> Unit): Boolean {
+        startRecording(channel, stopAtMs, show, said, name)
+        return true
+    }
+
     override fun onWebSavePast(channel: LiveChannel, program: EpgProgram, times: com.nuvio.tv.livetv.record.PickedTimes?): Boolean = recordPast(channel, program, times)
 
     /** A past show from its start or, with [between], a stretch of catch-up that goes back to live at its end. */

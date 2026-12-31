@@ -22,16 +22,20 @@ import com.nuvio.tv.livetv.record.LiveTvRecorder
 import com.nuvio.tv.livetv.record.LiveTvRecordingScheduler
 import com.nuvio.tv.livetv.record.PickedTimes
 import com.nuvio.tv.livetv.record.RecordingLaunch
+import com.nuvio.tv.livetv.record.RecordingPriority
 import com.nuvio.tv.livetv.record.RecordingStatus
 import com.nuvio.tv.livetv.sports.SportsLaunch
 import com.nuvio.tv.livetv.ui.LiveTvFullscreen
+import com.nuvio.tv.livetv.ui.formatClock
 import com.nuvio.tv.livetv.ui.guideSeasonEpisode
 import com.nuvio.tv.livetv.ui.stationNote
 import com.nuvio.tv.livetv.ui.titleMarks
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -79,7 +83,12 @@ class WebGuide @Inject constructor(
         if (p.descriptionText.isNullOrBlank()) p.copy(description = repository.programDetails(c.key, p.startMs - shift())?.description) else p
 
     private fun recordingOf(base: String, p: EpgProgram) =
-        recorder.recordings.value.firstOrNull { it.channelKey == base && it.programStartMs == p.startMs && it.status != RecordingStatus.FAILED }
+        recorder.recordings.value.filter { it.channelKey == base && it.programStartMs == p.startMs && it.status != RecordingStatus.FAILED }
+            // Recorded before and recording again: the one that's running.
+            .let { l -> l.firstOrNull { it.isRecording } ?: l.firstOrNull() }
+
+    /** What's being recorded on this channel as it airs, whichever show it began with. */
+    private fun running(base: String) = recorder.recordings.value.firstOrNull { it.channelKey == base && it.isRecording && !it.fromOtherTv && !it.fromCatchup }
 
     /** Every show of [key]'s channel: from the one on now, or with catch-up from as far back as the provider keeps them. */
     suspend fun channelShows(key: String): JSONObject {
@@ -87,19 +96,21 @@ class WebGuide @Inject constructor(
         val settings = prefs.currentSettings()
         val base = ChannelPlacement.baseKeyOf(c.key)
         val now = System.currentTimeMillis()
+        val recordingNow = running(base) != null
         val from = c.catchup?.let { now - it.days.coerceAtLeast(1) * DAY } ?: now
         val set = scheduler.schedules.value.filter { it.channel.key == base }.mapTo(HashSet()) { it.listedStartMs }
         val reminders = prefs.userState.first().reminders.filter { it.channelKey == base }.mapTo(HashSet()) { it.startMs }
         return JSONObject().put("key", c.key).put("name", c.name).put("number", c.number).put("group", c.group)
             .put("logo", (c.logo?.takeIf { it.isNotBlank() } ?: c.logoBackup)?.takeIf { it.startsWith("http") })
-            .put("catchup", c.catchup != null)
+            .put("catchup", c.catchup != null).put("extra", settings.recordPostMinutes.coerceAtLeast(0))
+            .put("running", running(base)?.let { json(it) })
             .put("shows", JSONArray().apply {
                 listed(c, from, now + settings.epgFutureDays.coerceAtLeast(1) * DAY).forEach { p ->
                     val rec = recordingOf(base, p)
                     put(JSONObject().put("title", titleMarks(p.title).title).put("episode", p.episode?.takeIf { it.isNotBlank() }).put("start", p.startMs).put("stop", p.stopMs)
                         .put("replay", (p.stopMs <= now && CatchupUrlBuilder.isAvailable(c, p, now)).orNull())
                         .put("mark", when {
-                            rec?.isRecording == true -> "recording"
+                            rec?.isRecording == true || (recordingNow && p.isLive(now)) -> "recording"
                             rec != null -> "recorded"
                             p.startMs in set -> "scheduled"
                             p.startMs in reminders -> "reminder"
@@ -109,6 +120,8 @@ class WebGuide @Inject constructor(
                 }
             })
     }
+
+    private fun json(r: com.nuvio.tv.livetv.record.LiveTvRecording) = JSONObject().put("id", r.id).put("title", r.title).put("stop", r.stopAtMs).put("untilStopped", r.recordsUntilStopped)
 
     private fun Boolean.orNull() = if (this) true else null
 
@@ -142,6 +155,11 @@ class WebGuide @Inject constructor(
             }
             p.startMs <= now -> {
                 option("watch", R.string.mui_watch_now)
+                val running = running(base)
+                if (running == null) option("record", R.string.livetv_backups_record) else {
+                    option("stop", R.string.livetv_backups_stop_recording, JSONObject().put("id", running.id))
+                    option("end", R.string.iptv_recording_stop_time_change, json(running))
+                }
                 copies(c).takeIf { it.isNotEmpty() }?.let { l ->
                     val names = prefs.playlists.first().associate { it.id to it.name }
                     option("copies", R.string.mpb_backups, JSONObject().put("copies", JSONArray().apply {
@@ -159,7 +177,7 @@ class WebGuide @Inject constructor(
             }
         }
         return JSONObject().put("title", titleMarks(p.title).title).put("episode", p.episode?.takeIf { it.isNotBlank() }).put("start", p.startMs).put("stop", p.stopMs)
-            .put("channel", c.name).put("description", p.descriptionText?.takeIf { it.isNotBlank() }).put("past", past)
+            .put("channel", c.name).put("description", p.descriptionText?.takeIf { it.isNotBlank() }).put("past", past).put("extra", prefs.currentSettings().recordPostMinutes.coerceAtLeast(0))
             // A portal's archive is saved as it is, so there are no times to ask for.
             .put("whole", past && c.stalkerRef != null).put("options", options)
     }
@@ -200,7 +218,7 @@ class WebGuide @Inject constructor(
                     check(c, from, to, now, aired = what == "recordbetween")
                     return save(c, about(c, p), PickedTimes(name, from, to))
                 }
-                if (p.startMs <= now) refuse("It's on already. Record it from the TV, or with New recording under Recordings.")
+                if (p.startMs <= now) return recordNow(c, about(c, p), name, to)
                 if (days.any { it !in 1..7 }) refuse("Unknown day")
                 length(from, to)
                 if (to <= now) refuse("That's in the past.")
@@ -216,6 +234,46 @@ class WebGuide @Inject constructor(
             "find" -> { search(c, about(c, p)); return null }
             else -> refuse("Unknown action")
         }
+    }
+
+    /** Records [key]'s channel from now until [to]: what's on, when the guide knows it. */
+    suspend fun recordNow(key: String, title: String, to: Long): String {
+        val c = channel(key)
+        val now = System.currentTimeMillis()
+        val show = listed(c, now, now + 1).firstOrNull { it.isLive(now) }?.let { about(c, it) }
+        return recordNow(c, show, title.trim().take(MAX_NAME).ifEmpty { show?.let { titleMarks(it.title).title } ?: c.name }, to)
+    }
+
+    /** As Record on the TV: the end that's picked and the extra minutes of its settings, with the connection that's playing it. */
+    private suspend fun recordNow(c: LiveChannel, show: EpgProgram?, name: String, to: Long): String {
+        val now = System.currentTimeMillis()
+        if (to - now < 60_000L) refuse("It has to end after now.")
+        if (to - maxOf(now, show?.stopMs ?: now) > MAX_MS) refuse("That's ${MAX_MS / 3_600_000} hours at most.")
+        val base = ChannelPlacement.baseKeyOf(c.key)
+        if (running(base) != null) refuse(R.string.iptv_guide_already_recording)
+        val settings = prefs.currentSettings()
+        val stop = to + settings.recordPostMinutes.coerceAtLeast(0) * 60_000L
+        val said = Channel<String>(Channel.UNLIMITED)
+        if (withContext(Dispatchers.Main) { hooks.recordFromWeb(c, show, name, stop) { said.trySend(it) } }) {
+            // First that it's starting, then how that went: a drive that sleeps takes a while.
+            val first = withTimeoutOrNull(SAID_MS) { said.receive() }
+            val then = withTimeoutOrNull(START_MS) { said.receive() }
+            if (then != null && running(base) == null) refuse(then)
+            return then ?: first ?: context.getString(R.string.iptv_rec_starting_recording_now, name)
+        }
+        // No Live TV screen is open.
+        val room = RecordingPriority.makeRoom(c)
+        val rec = try {
+            withContext(Dispatchers.IO) {
+                recorder.start(c, c.url, name, show?.episode, show?.description, show?.startMs ?: 0L, show?.stopMs ?: 0L, stop, startDelayMs = room?.delayMs ?: 0L)
+            }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            room?.giveBack()
+            refuse(context.getString(R.string.iptv_rec_couldnt_start_recording, name, e.message ?: context.getString(R.string.iptv_rec_start_failure_storage)))
+        }
+        room?.recording(context, recorder, rec)
+        if (!rec.isRecording) refuse(rec.problem ?: context.getString(R.string.iptv_guide_recording_could_not_start))
+        return context.getString(R.string.iptv_guide_recording_until_time, name, formatClock(stop, settings.use24HourClock))
     }
 
     private fun length(from: Long, to: Long) {
@@ -280,5 +338,7 @@ class WebGuide @Inject constructor(
         const val MAX_MS = 8 * 60 * 60_000L
         const val BELL_MS = 2_500L
         const val FIND_MS = 6_000L
+        const val SAID_MS = 1_000L
+        const val START_MS = 15_000L
     }
 }

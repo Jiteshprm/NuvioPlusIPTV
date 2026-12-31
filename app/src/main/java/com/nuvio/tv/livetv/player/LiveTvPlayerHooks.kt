@@ -62,7 +62,13 @@ class LiveTvPlayerHooks @Inject constructor(
         fun onWebReplay(channel: LiveChannel, program: com.nuvio.tv.livetv.model.EpgProgram, between: Boolean): Boolean = false
         /** Record on a past show in the web view, while what plays here holds the provider's last connection. True: this screen stopped that and shows the download. */
         fun onWebSavePast(channel: LiveChannel, program: com.nuvio.tv.livetv.model.EpgProgram, times: com.nuvio.tv.livetv.record.PickedTimes?): Boolean = false
+        /** Record now, asked for in the web view: [show] on [channel] until [stopAtMs]. [said] gets all there is to say about it. False: it can't. */
+        fun onWebRecord(channel: LiveChannel, show: com.nuvio.tv.livetv.model.EpgProgram?, name: String, stopAtMs: Long, said: (String) -> Unit): Boolean = false
     }
+
+    /** Main thread. */
+    internal fun recordFromWeb(channel: LiveChannel, show: com.nuvio.tv.livetv.model.EpgProgram?, name: String, stopAtMs: Long, said: (String) -> Unit): Boolean =
+        newestOwner()?.onWebRecord(channel, show, name, stopAtMs, said) == true
 
     /** Main thread. */
     internal fun zapFromWeb(channel: LiveChannel): Boolean = newestOwner()?.onWebZap(channel) == true

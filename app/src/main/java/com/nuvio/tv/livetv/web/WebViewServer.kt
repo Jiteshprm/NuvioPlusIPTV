@@ -145,7 +145,8 @@ internal class WebViewServer(
             "link" -> json(onDemand.link(q["id"].orEmpty(), q["season"]?.toIntOrNull(), q["episode"]?.toIntOrNull(), before = q["before"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0, anyway = q["anyway"] == "1"))
             "trouble" -> { trouble(session); json(JSONObject()) }
             "recordings" -> json(recordings.list(opened = q["opened"] == "1"))
-            "recording" -> said(recordings.recording(q["id"].orEmpty(), q["do"].orEmpty(), q["title"].orEmpty()))
+            "recording" -> said(recordings.recording(q["id"].orEmpty(), q["do"].orEmpty(), q["title"].orEmpty(), time(q["stop"])))
+            "recordnow" -> said(guide.recordNow(q["channel"].orEmpty(), q["title"].orEmpty(), time(q["to"])))
             "schedule" -> said(recordings.schedule(q["id"].orEmpty(), q["do"].orEmpty(), q["title"].orEmpty(), time(q["start"]), time(q["stop"]), days(q["days"]), q["all"] == "1"))
             "rule" -> said(recordings.rule(q["id"].orEmpty(), q["do"].orEmpty(), q["value"]?.toIntOrNull() ?: Int.MIN_VALUE))
             "record" -> said(recordings.add(q["channel"].orEmpty(), q["title"].orEmpty(), time(q["start"]), time(q["stop"]), days(q["days"])))
@@ -230,7 +231,7 @@ internal class WebViewServer(
         private const val TAG = "WebViewServer"
         private const val TS = "video/mp2t"
         /** What changes something, or gives away what a page's address bar shouldn't hold: only on a POST. */
-        private val CHANGES = setOf("key", "zap", "recording", "schedule", "rule", "record", "watch", "act", "trouble", "link")
+        private val CHANGES = setOf("key", "zap", "recording", "schedule", "rule", "record", "recordnow", "watch", "act", "trouble", "link")
         private const val HLS = "application/vnd.apple.mpegurl"
         private val PIECE = Regex("/hls/(\\d+)/(\\d+)\\.ts")
         val FILES = mapOf(

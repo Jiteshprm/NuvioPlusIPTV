@@ -32,6 +32,7 @@ import com.nuvio.tv.livetv.record.shortDayLabel
 import com.nuvio.tv.livetv.record.sizeLabel
 import com.nuvio.tv.livetv.ui.LiveTvFullscreen
 import com.nuvio.tv.livetv.ui.LiveTvSearchBridge
+import com.nuvio.tv.livetv.ui.formatClock
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -151,7 +152,7 @@ class WebRecordings @Inject constructor(
         return JSONObject().put("id", r.id).put("title", r.title).put("episode", r.episode?.takeIf { it.isNotBlank() })
             .put("description", recordingAbout(r, emptyMap())).put("channel", r.channelName).put("logo", web(r.channelLogo)).put("poster", posterOf(r))
             .put("start", aired).put("stop", r.shownStopMs).put("day", shortDayLabel(context, aired, now))
-            .put("began", r.startedAtMs).put("ended", r.endedAtMs)
+            .put("began", r.startedAtMs).put("ended", r.endedAtMs).put("ends", if (r.isRecording) r.stopAtMs else null)
             .put("seconds", r.durationSec).put("length", if (r.durationSec > 0) durationLabel(context, r.durationSec) else null)
             .put("size", if (r.sizeBytes > 0) sizeLabel(r.sizeBytes) else null)
             .put("missing", r.missingNote(context)).put("recording", r.isRecording).put("failed", failed)
@@ -197,12 +198,20 @@ class WebRecordings @Inject constructor(
     private fun refuse(why: Int, vararg args: Any): Nothing = refuse(context.getString(why, *args))
 
     /** Does [what] with the recording [id]; says something back when there's something to say. */
-    suspend fun recording(id: String, what: String, title: String): String? {
+    suspend fun recording(id: String, what: String, title: String, stop: Long = 0L): String? {
         val r = recorder.recordings.value.firstOrNull { it.id == id } ?: refuse("That recording isn't there any more.")
         when (what) {
             "play", "start" -> play(r, fromStart = what == "start")
             "live" -> if (r.fromCatchup || !liveTv.zap(r.channelKey)) refuse(R.string.iptv_sports_channel_gone)
             "stop" -> if (r.fromOtherTv) refuse(R.string.iptv_rec_other_tv_stop_there) else recorder.stop(id)
+            "end" -> {
+                if (!r.isRecording || r.fromOtherTv || r.fromCatchup) refuse(R.string.iptv_recording_stop_time_ended)
+                val left = stop - System.currentTimeMillis()
+                if (left < 60_000L) refuse("It has to end after now.")
+                if (left > LiveTvRecording.UNTIL_STOPPED_MAX_MS) refuse("That's ${LiveTvRecording.UNTIL_STOPPED_MAX_MS / 3_600_000} hours from now at most.")
+                if (!withContext(Dispatchers.IO) { recorder.extend(id, stop) }) refuse(R.string.iptv_recording_stop_time_ended)
+                return context.getString(R.string.iptv_guide_recording_until_time, r.title, formatClock(stop, prefs.currentSettings().use24HourClock))
+            }
             "delete" -> if (r.fromOtherTv && r.isRecording) refuse(R.string.iptv_rec_other_tv_delete_when_done) else recorder.delete(id)
             "keep", "unkeep" -> if (r.fromOtherTv || r.isRecording) refuse("This one can't be changed.") else recorder.setKeepForever(id, what == "keep")
             "watched" -> RecordingResume.markWatched(context, id)

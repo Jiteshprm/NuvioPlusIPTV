@@ -120,6 +120,14 @@ class WebRecordingsTest {
         verify(exactly = 1) { recorder.stop(any()); recorder.delete(any()) }
     }
 
+    @Test fun `a running one can end at another time`() = runBlocking {
+        every { recorder.extend(any(), any(), any()) } returns true
+        assertNotNull(web.recording("n", "end", "", now + hour)); verify { recorder.extend("n", now + hour, false) }
+        assertEquals(now + hour / 2, web.list(false).list("now")[0].getLong("ends"))
+        for ((id, at) in listOf("n" to now, "n" to now + 13 * hour, "f" to now + hour, "o" to now + hour)) refused { web.recording(id, "end", "", at) }
+        every { recorder.extend(any(), any(), any()) } returns false; refused { web.recording("n", "end", "", now + hour) }
+    }
+
     @Test fun `changes and cancels what's set`() = runBlocking {
         assertEquals("one", web.schedule("s1", "change", "T", now + hour, now + 2 * hour, setOf(2), false)); verify { scheduler.change("s1", "T", now + hour, now + 2 * hour, setOf(2)) }
         assertEquals("all", web.schedule("s2", "change", "T", now + hour, now + 2 * hour, setOf(2), true)); verify { scheduler.changeRepeat("m1", "T", now + hour, now + 2 * hour, setOf(2)) }

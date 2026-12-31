@@ -66,8 +66,10 @@ function drawGuide(g, title, fresh) {
   mid.append(name, el('small', '', on ? (title ? `On the TV: ${title}` : 'On the TV') : dots(g.number && String(g.number), g.group)));
   const buttons = el('div', 'buttons');
   if (!on) buttons.append(button('▶ Watch', () => zap(g), 'main'));
-  head.replaceChildren(logo(g), mid, buttons);
   const live = g.shows.find((s) => s.start <= now && s.stop > now);
+  // No show to press Record on: it's asked for here.
+  if (!live) buttons.append(...recordButtons(g));
+  head.replaceChildren(logo(g), mid, buttons);
   if (live) { const line = el('div', 'on-now'); line.append(el('b', '', 'NOW'), el('span', '', `${live.title} · ${clock(live.start)} – ${clock(live.stop)}`)); head.append(line); }
   const list = $('guide');
   const at = list.scrollTop;
@@ -80,6 +82,27 @@ function drawGuide(g, title, fresh) {
   }
   if (!g.shows.length) list.append(el('div', 'empty', others && guideKey ? 'There is no guide for this channel: the box doesn\'t keep one for what\'s hidden on the TV.' : 'There is no guide for this channel.'));
   if (fresh) toNow(false); else list.scrollTop = at;
+}
+
+/** The guide again, now and once the box has saved what changed; also the channels' red dots. */
+function guideAgain() {
+  const again = () => { guideText = ''; loadGuide(); };
+  again(); setTimeout(again, 1200);
+  loadRecordings(); refreshShows();
+}
+
+/** Record, or Stop and another end, for a channel without a guide (most radio). */
+function recordButtons(g) {
+  const run = g.running;
+  if (!run) return [button('● Record', () => recordFromNow(g.name, g.name, Date.now() + skew + 3600000, g.extra, async (title, to) => {
+    const answer = await api('recordnow', { channel: g.key, title, to }, 'POST');
+    toast(answer.message || 'Recording'); guideAgain();
+  }), 'red')];
+  return [button('■ Stop recording', () => stopRecording(run.id, guideAgain), 'red'), button('Change end', () => changeEnd(run.id, run.title, run.untilStopped ? null : run.stop, guideAgain))];
+}
+
+async function stopRecording(id, after) {
+  try { await api('recording', { id, do: 'stop' }, 'POST'); toast('Recording stopped. What was recorded is kept.'); after(); } catch (e) { toast(e.message); }
 }
 
 function showing(g, s, now) {
@@ -140,14 +163,15 @@ function more(g, s, x) {
   if (!x) { box.append(el('p', '', 'Loading…')); return box; }
   const when = dots(dateName(s.start), `${clock(s.start)} – ${clock(s.stop)}`, g.name);
   box.append(el('small', '', `${clock(s.start)} – ${clock(s.stop)} · ${Math.round((s.stop - s.start) / 60000)} min`), el('p', '', x.description || 'There is no description.'));
+  // Schedules are saved a moment after the answer. Its buttons change with it.
+  const changed = () => {
+    const again = () => { if (opened && opened.start === s.start) loadShow(g, s, showTicket); };
+    guideAgain(); again(); setTimeout(again, 1200);
+  };
   const act = async (what, more, done) => {
     const answer = await api('act', { channel: g.key, start: s.start, do: what, ...more }, 'POST');
     if (answer.message || done) toast(answer.message || done);
-    guideText = '';
-    // Schedules are saved a moment after the answer. Its buttons change with it.
-    const again = () => { guideText = ''; loadGuide(); if (opened && opened.start === s.start) loadShow(g, s, showTicket); };
-    again(); setTimeout(again, 1200);
-    if (recsOpen) loadRecordings();
+    changed();
   };
   const now = (what, more, done) => () => act(what, more, done).catch((e) => toast(e.message));
   const plays = (what, more) => async () => {
@@ -161,16 +185,18 @@ function more(g, s, x) {
       if (what === 'playbetween') { followTv(); hereToo(); shotSoon(4000); setTimeout(poll, 900); }
     });
   };
-  const own = (id, what) => async () => {
-    try { await api('recording', { id, do: what }, 'POST'); toast(what === 'play' ? `Playing ${s.title} on the TV` : 'Recording stopped'); guideText = ''; loadGuide(); loadRecordings(); if (what === 'play') { shotSoon(4000); setTimeout(poll, 900); } } catch (e) { toast(e.message); }
+  const own = (id) => async () => {
+    try { await api('recording', { id, do: 'play' }, 'POST'); toast(`Playing ${s.title} on the TV`); changed(); shotSoon(4000); setTimeout(poll, 900); } catch (e) { toast(e.message); }
   };
+  const live = s.start <= Date.now() + skew && s.stop > Date.now() + skew;
   const does = {
     watch: () => () => zap(g),
     copies: (o) => () => pickCopy(g, o.copies),
     play: () => plays('play'),
-    recording: (o) => own(o.id, 'play'),
-    stop: (o) => own(o.id, 'stop'),
-    record: () => (x.whole ? now('record') : ask(x.past ? 'Record from catch-up' : 'Record', 'Record', 'record', !x.past)),
+    recording: (o) => own(o.id),
+    stop: (o) => () => stopRecording(o.id, changed),
+    end: (o) => () => changeEnd(o.id, o.title, o.untilStopped ? null : o.stop, changed),
+    record: () => (live ? () => recordFromNow(s.title, when, s.stop, x.extra, (title, to) => act('record', { title, to })) : x.whole ? now('record') : ask(x.past ? 'Record from catch-up' : 'Record', 'Record', 'record', !x.past)),
     cancel: () => now('cancel'),
     playbetween: () => ask('Play between', 'Play', 'playbetween', false),
     recordbetween: () => ask('Record between', 'Record', 'recordbetween', false),
@@ -185,7 +211,7 @@ function more(g, s, x) {
   if (list.children.length) box.append(list);
   return box;
 }
-const SIGNS = { watch: '▶ ', play: '▶ ', playbetween: '▶ ', recording: '▶ ', record: '● ', recordbetween: '● ', cancel: '● ', stop: '■ ' };
+const SIGNS = { end: '◷ ', watch: '▶ ', play: '▶ ', playbetween: '▶ ', recording: '▶ ', record: '● ', recordbetween: '● ', cancel: '● ', stop: '■ ' };
 
 /** The same channel from elsewhere, or in another quality. */
 function pickCopy(g, copies) {
