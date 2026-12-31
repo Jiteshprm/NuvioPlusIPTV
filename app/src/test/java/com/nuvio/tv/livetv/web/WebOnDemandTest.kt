@@ -53,6 +53,24 @@ class WebOnDemandTest {
         assertEquals(listOf(false, false, true, false), g.list("groups").map { it.getBoolean("locked") }); assertEquals("Without the locked one", 30, g.getInt("count"))
     }
 
+    private fun film(link: String, id: String? = null, s: Int? = null, e: Int? = null) = object : NowOnDemand.Source {
+        override val url = link; override val contentId = id; override val name = "Its own name"; override val season = s; override val episode = e; override val player = null; override val info = com.nuvio.tv.ui.screens.player.PlayerMediaInfo()
+    }
+
+    @Test fun `what Nuvio's player has on is found in the lists, and nothing is told of a locked one`() = runBlocking {
+        coEvery { repo.uidOfLink(any()) } answers { when (firstArg<String>()) { "a" -> "movie:p:a"; "h" -> "movie:p:h"; "x" -> "movie:p:x"; "s1", "s2" -> "series:p:s"; else -> null } }
+        every { live.film() } returns null; assertNull(web.playing())
+        every { live.film() } returns film("a"); web.playing()!!.let { assertEquals("movie:p:a", it.getString("id")); assertEquals("movie:p:1", it.getString("group")); assertEquals("movie", it.getString("kind")); assertFalse(it.getBoolean("others")); assertEquals("8k", it.getString("provider")); assertEquals("http://better/a.jpg", it.getString("poster")) }
+        web.playing(); coVerify(exactly = 1) { repo.uidOfLink("a") }
+        every { live.film() } returns film("h"); assertTrue(web.playing()!!.getBoolean("others"))
+        every { live.film() } returns film("x"); assertEquals("{}", web.playing().toString())
+        every { live.film() } returns film("s1", s = 2, e = 5); web.playing()!!.let { assertEquals("series:p:s", it.getString("id")); assertEquals("series", it.getString("kind")); assertEquals(5, it.getInt("episode")) }
+        every { live.film() } returns film("s2", s = 2, e = 6); assertEquals(6, web.playing()!!.getInt("episode"))
+        every { live.film() } returns film("other", "tt1"); web.playing()!!.let { assertFalse(it.has("id")); assertEquals("Its own name", it.getString("name")) }
+        every { live.film() } returns film("saved file", VodHomeIds.metaId("movie:p:a")); assertEquals("movie:p:a", web.playing()!!.getString("id"))
+        assertFalse("No link", web.playing().toString().contains("saved file"))
+    }
+
     @Test fun `titles come from what's shown only, and without a link`() = runBlocking {
         coEvery { repo.items(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns listOf(titles[0])
         val t = web.titles(VodKind.MOVIE, "", "", 0, 60)

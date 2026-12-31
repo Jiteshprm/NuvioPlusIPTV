@@ -12,6 +12,7 @@ import com.nuvio.tv.livetv.ondemand.OnDemandDatabase
 import com.nuvio.tv.livetv.ondemand.OnDemandRepository
 import com.nuvio.tv.livetv.ondemand.VodCategory
 import com.nuvio.tv.livetv.ondemand.VodGroupNames
+import com.nuvio.tv.livetv.ondemand.VodHomeIds
 import com.nuvio.tv.livetv.ondemand.VodItem
 import com.nuvio.tv.livetv.ondemand.VodKind
 import com.nuvio.tv.livetv.ondemand.VodMatchJson
@@ -152,6 +153,32 @@ class WebOnDemand @Inject constructor(
             })
     }
 
+    private class Playing(val link: String, val atMs: Long, val user: LiveUserState, val json: JSONObject)
+    @Volatile private var playing: Playing? = null
+
+    /**
+     * What Nuvio's player has on, and where that is in these lists when it's one of theirs. Of one that's locked nothing is
+     * told but that something plays. Asked every other second, so it's looked up once in a while.
+     */
+    suspend fun playing(): JSONObject? {
+        val now = liveTv.film() ?: return null
+        val user = prefs.userState.first()
+        val link = "${now.url} ${now.season} ${now.episode}"
+        playing?.takeIf { it.link == link && it.user == user && System.currentTimeMillis() - it.atMs in 0..KEEP_MS }?.let { return it.json }
+        val uid = repository.uidOfLink(now.url) ?: now.contentId?.let(VodHomeIds::uidOf)
+        val known = uid?.let { repository.itemByUid(it) }
+        val item = known?.let { try { allowed(it.uid) } catch (e: WebRemote.Refused) { null } }
+        val json = when {
+            known != null && item == null -> JSONObject()
+            item == null -> JSONObject().put("name", now.name).put("season", now.season).put("episode", now.episode)
+            else -> JSONObject().put("id", item.uid).put("name", OnDemandDatabase.displayTitle(item.name)).put("season", now.season).put("episode", now.episode)
+                .put("kind", item.kind.key).put("group", item.group).put("others", user.leavesOut(item.group)).put("year", item.year).put("rating", rating(item.rating))
+                .put("poster", web(repository.cachedPosters(listOf(item))[item.uid]) ?: web(item.icon)).put("provider", providers()[item.playlistId])
+        }
+        playing = Playing(link, System.currentTimeMillis(), user, json)
+        return json
+    }
+
     /** Plays it on the TV, straight from the provider, where it was left. */
     suspend fun watch(id: String, season: Int?, episode: Int?) {
         val item = allowed(id)
@@ -214,5 +241,8 @@ class WebOnDemand @Inject constructor(
     /** "7.834" is 7.8, and none is none. */
     private fun rating(text: String?): String? = text?.trim()?.toDoubleOrNull()?.takeIf { it > 0 }?.let { "%.1f".format(java.util.Locale.US, it) }
 
-    private companion object { const val LOOK_MS = 4_000L }
+    private companion object {
+        const val LOOK_MS = 4_000L
+        const val KEEP_MS = 30_000L
+    }
 }

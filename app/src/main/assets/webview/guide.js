@@ -21,12 +21,12 @@ function pickGuide(key) {
 }
 
 /** Another channel was put on the TV from here: its guide comes along. */
-function followTv() { guideKey = null; }
+function followTv() { guideKey = null; followSoon = Date.now() + 10000; }
 
 async function loadGuide() {
   const key = guideKey || playingKey();
   const ticket = ++guideTicket;
-  if (!key) { guideShown = null; guideText = ''; $('guide-head').hidden = true; $('guide').replaceChildren(el('div', 'empty', 'Nothing is playing. Pick a channel from the list to see its guide.')); return; }
+  if (!key) { guideShown = null; guideText = ''; $('guide-head').hidden = true; $('guide').replaceChildren(el('div', 'empty', state && state.ondemand ? `The TV is playing ${filmName(state.ondemand)}. Pick a channel from the list to see its guide.` : 'Nothing is playing. Pick a channel from the list to see its guide.')); return; }
   const fresh = key !== guideShown;
   try {
     const answer = await api('guide', { channel: key });

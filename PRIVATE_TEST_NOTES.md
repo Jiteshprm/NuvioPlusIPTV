@@ -9,6 +9,7 @@ uses the box instead and leaves this file alone.
 -->
 
 ## Live TV
+- WebView page: each tab opens on what the TV plays: the channel in its group, the recording among the recorded, the movie or series in its group of On Demand, marked PLAYING. When the TV goes on to something else the page follows, unless you used it in the last 15 seconds or searched for something.
 - WebView page: Video and audio, under the picture, opens to what Stream info says on the TV: resolution, frame rate, codecs, sound and bitrate. For a movie from On Demand as well.
 - WebView page, the guide on the right: the show that's on now has Record, which asks for a name and an end (the show's own to begin with). While it records there are Stop recording and Change recording stop time, there and under Recordings. A channel without a guide has Record beside its name.
 - Radio channels record now, also those that are only MP3 or AAC and the BBC's (DASH): record one for a few minutes, then play it, skip in it and stop it part way.

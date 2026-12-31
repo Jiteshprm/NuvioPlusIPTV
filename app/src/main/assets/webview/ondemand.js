@@ -39,6 +39,37 @@ async function openOnDemand() {
   } catch (e) { if (kind !== odKind) return; $('od-note').textContent = ''; $('od-titles').replaceChildren(el('div', 'empty', e.message)); }
 }
 
+const episodeName = (t) => (t.season && t.episode ? `Season ${t.season} episode ${t.episode}` : null);
+const filmName = (t) => dots(t.name || 'something from On Demand', episodeName(t));
+
+/** The movie or series the TV plays: its kind and its group, with the title itself in front of the group's others. */
+async function followTitle(what) {
+  const t = state.ondemand;
+  const at = (t.others ? 'other-' : '') + (t.kind === 'series' ? 'series' : 'movie');
+  if (at !== odKind) pickKind(at, t.group); else odGroup = t.group;
+  if (!odGroups) await openOnDemand(); else { if (!odGroups.some((g) => g.id === odGroup)) odGroup = ''; drawOdGroups(); loadTitles(true); }
+  if (plays.ondemand() === what) reveal($('od-groups'), $('od-groups').querySelector('.row.on'));
+}
+
+/** What the TV plays, in front of its group's titles and of what was added last. */
+function drawOdPlaying() {
+  const box = $('od-titles');
+  const old = box.querySelector('.title-card.playing');
+  const cards = [...box.querySelectorAll('.title-card')].filter((c) => c !== old);
+  const t = state && state.ondemand;
+  const what = t && t.id && `${t.id} ${episodeName(t)}`;
+  if (old && old.what !== what) old.remove();
+  for (const c of cards) c.hidden = false;
+  if (!t || !t.id || !cards.length || odQuery || (t.others ? 'other-' : '') + (t.kind === 'series' ? 'series' : 'movie') !== odKind || (odGroup && odGroup !== t.group)) return;
+  for (const c of cards) c.hidden = c.titleId === t.id;
+  if (old && old.isConnected) return;
+  const card = titleCard(t);
+  card.what = what;
+  card.classList.add('playing');
+  card.insertBefore(el('span', 'tag', dots('PLAYING', episodeName(t))), card.querySelector('.name'));
+  box.prepend(card);
+}
+
 const PROVIDER_COLORS = ['#8ab4ff', '#ffb86b', '#7ed9a0', '#f29ac6', '#c3a6ff', '#6fd6d6'];
 const providerColor = (name) => PROVIDER_COLORS[Math.max(0, odProviders.indexOf(name)) % PROVIDER_COLORS.length];
 function providerTag(name) {
@@ -84,6 +115,7 @@ async function loadTitles(first) {
     if (first) $('od-titles').replaceChildren(...cards); else $('od-titles').append(...cards);
     odCount += answer.read;
     odEnd = answer.end;
+    drawOdPlaying();
     if (first && !cards.length) $('od-titles').replaceChildren(el('div', 'empty', odQuery ? `Nothing found for “${odQuery}”.` : 'Nothing in this group.'));
   } catch (e) {
     if (ticket === odTicket) { if (first) $('od-titles').replaceChildren(el('div', 'empty', e.message)); else toast(e.message); }
@@ -102,6 +134,7 @@ function titleCard(t) {
   if (t.provider && odProviders.length > 1) card.append(providerTag(t.provider));
   card.append(picture(t, t.name), el('span', 'name', t.name), el('small', '', dots(t.year, t.rating && `★ ${t.rating}`)));
   card.title = t.name;
+  card.titleId = t.id;
   card.onclick = () => openTitle(t);
   return card;
 }
@@ -183,12 +216,16 @@ async function playTitle(id, name, episode) {
   } catch (e) { toast(e.message); }
 }
 
+/** Movies, Series or the hidden ones of these; [at]: the group to open there. */
+function pickKind(name, at) {
+  odKind = name;
+  odGroup = at || ''; odGroups = null; odTicket++; odLoading = false; odEnd = true;
+  $('od-groups').replaceChildren(); $('od-titles').replaceChildren(el('div', 'empty', 'Loading…'));
+}
 for (const b of document.querySelectorAll('[data-od]')) b.onclick = () => {
   if (odKind === b.dataset.od) return;
-  odKind = b.dataset.od;
+  pickKind(b.dataset.od);
   keepSetting('od-kind', odKind);
-  odGroup = ''; odGroups = null; odTicket++; odLoading = false; odEnd = true;
-  $('od-groups').replaceChildren(); $('od-titles').replaceChildren(el('div', 'empty', 'Loading…'));
   openOnDemand();
 };
 let odTimer = 0;

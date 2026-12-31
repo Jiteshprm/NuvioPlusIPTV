@@ -163,13 +163,34 @@ class WebLiveTv @Inject constructor(
     suspend fun otherChannels(group: String, query: String, offset: Int, limit: Int): JSONObject {
         val user = prefs.userState.first()
         val settings = prefs.currentSettings()
-        val all = withContext(Dispatchers.Default) {
+        return page(otherList(group, query, user, settings), offset, limit, user, settings, emptyMap())
+    }
+
+    private suspend fun otherList(group: String, query: String, user: LiveUserState, settings: LiveTvSettings): List<LiveChannel> =
+        withContext(Dispatchers.Default) {
             val locked = HashMap<String, Boolean>()
             val list = hidden(user).filter { (group == OTHERS || it.groupId == group) && (query.isEmpty() || it.name.contains(query, true)) }
                 .filter { c -> !locked.getOrPut(c.groupId) { ParentalControls.isLocked(c.groupId, c.group, settings, user.lockedGroups) } }.toList()
             sortLiveTvChannels(list, settings.channelSort)
         }
-        return page(all, offset, limit, user, settings, emptyMap())
+
+    /**
+     * Where [key]'s channel is in the lists: in [group] of the page's when it's there, else in its own group, which can be
+     * one that's hidden on the TV. Nothing when it isn't in any (or is too far down to go to).
+     */
+    suspend fun place(key: String, group: String, others: Boolean): JSONObject {
+        val base = ChannelPlacement.baseKeyOf(key)
+        fun List<LiveChannel>.found(inOthers: Boolean, group: String): JSONObject? {
+            val at = indexOfFirst { it.key == key }.let { i -> if (i >= 0) i else indexOfFirst { ChannelPlacement.baseKeyOf(it.key) == base } }
+            return if (at !in 0 until FAR) null else JSONObject().put("others", inOthers).put("group", group).put("index", at).put("key", this[at].key)
+        }
+        val (ui, user, settings) = list(null)
+        val shown = ui.groups.filter { !isLocked(it) }.mapTo(HashSet()) { it.id }
+        suspend fun own(g: String) = if (g in shown) list(g).first.channels.found(false, g) else null
+        if (group.isNotEmpty()) (if (others) otherList(group, "", user, settings).found(true, group) else own(group))?.let { return it }
+        val c = channelStore.displayedChannel(key) ?: channelStore.displayedChannel(base) ?: return JSONObject()
+        if (c.groupId in user.hiddenGroups || c.key in user.hiddenChannels) return otherList(c.groupId, "", user, settings).found(true, c.groupId) ?: JSONObject()
+        return own(c.groupId) ?: ui.selectedGroupId?.let { own(it) } ?: JSONObject()
     }
 
     private fun json(list: List<FavoriteSeparator>?) = JSONArray().apply { list?.forEach { put(JSONObject().put("text", it.text).put("icon", it.icon)) } }
@@ -237,6 +258,7 @@ class WebLiveTv @Inject constructor(
             .put("use24h", prefs.currentSettings().use24HourClock)
             .put("channel", channel?.let { JSONObject().put("key", s.channelKey).put("name", it.name) })
             .put("title", s.catchupTitle)
+            .put("saved", playback.savedRecordingId.takeIf { channel != null })
             .put("paused", s.userPaused).put("buffering", s.isBuffering).put("error", s.error)
             .put("stream", stream(channel != null, s.userPaused))
             .put("drive", WebDrive.json(System.currentTimeMillis()))
@@ -282,5 +304,6 @@ class WebLiveTv @Inject constructor(
     private companion object {
         const val KEPT = 4
         const val OTHERS = "__others__"
+        const val FAR = 3_000
     }
 }

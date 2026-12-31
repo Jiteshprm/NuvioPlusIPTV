@@ -25,8 +25,25 @@ function openTab(name) {
   if (recsOpen) loadRecordings(true);
   if (tab === 'ondemand') openOnDemand();
   if (tab === 'sports') openSports();
+  follow(true);
 }
 for (const t of Object.keys(PARTS)) $(`tab-${t}`).onclick = () => openTab(t);
+
+const isPlaying = (r) => !!state && !!state.saved && state.saved === r.id;
+const playingTag = () => el('span', 'tag', 'PLAYING');
+
+/** The recording the TV plays, open on the right. */
+async function followRecording(id) {
+  if (!recs || !findRecording(id)) await loadRecordings();
+  if (!recs || plays.recordings() !== id) return;
+  const show = recs.shows.find((s) => s.episodes.some((r) => r.id === id));
+  if (show) { recTab = 'recorded'; showKey = show.key; }
+  drawRecordings();
+  if (!show) return;
+  const [list, detail] = $('rec-body').children;
+  reveal(list, list.querySelector('.on'));
+  reveal(detail, detail.querySelector('.line.playing'));
+}
 
 async function loadRecordings(opened) {
   const ticket = ++recsTicket;
@@ -129,7 +146,9 @@ function strip(r) {
   const what = el('div', 'what');
   what.append(el('b', '', dots(r.title, r.episode)));
   what.append(el('small', '', dots(r.channel, r.untilStopped ? `since ${clock(r.start)}, until it's stopped` : `${clock(r.start)} – ${clock(r.stop)}`, r.length ? `${r.length} recorded` : 'Starting…', r.problem)));
-  box.append(el('span', 'dot'), what, bar(r.progress));
+  box.append(el('span', 'dot'), what);
+  if (isPlaying(r)) box.append(playingTag());
+  box.append(bar(r.progress));
   box.append(button('Watch', () => play(r, 'play'), 'main'));
   if (!r.catchup) box.append(button('Live', () => play(r, 'live')));
   if (!r.otherTv && !r.catchup) box.append(button('End time', () => changeEnd(r.id, r.title, r.untilStopped ? null : r.ends)));
@@ -163,6 +182,7 @@ function drawRecorded() {
     }
     row.append(picture({ poster: s.poster, logo: r.logo }, s.title), mid);
     if (!s.series && r.watched) { const b = el('span', 'badge', '✓'); b.title = 'Watched'; row.append(b); }
+    if (s.episodes.some(isPlaying)) row.append(playingTag());
     row.onclick = () => { showKey = s.key; drawRecordings(); $('rec-body').children[1].scrollTop = 0; };
     list.append(row);
   }
@@ -194,6 +214,7 @@ function drawTitle(s) {
     for (const e of s.episodes) card.append(episode(e));
     return card;
   }
+  if (isPlaying(r)) words.append(playingTag());
   words.append(el('div', 'dim', dots(r.episode, r.day, `${clock(r.start)} – ${clock(r.stop)}`, r.length, r.size)));
   words.append(el('div', 'dim', dots(r.channel, seen(r), r.keep && 'Kept for good', r.otherTv && 'Recorded by another TV')));
   if (r.problem) words.append(el('p', r.failed ? 'bad' : '', r.problem));
@@ -209,12 +230,13 @@ function drawTitle(s) {
 }
 
 function episode(r) {
-  const line = el('div', 'line');
+  const line = el('div', `line${isPlaying(r) ? ' playing' : ''}`);
   const mid = el('div', 'mid');
   mid.append(el('div', 'name', r.episode || r.day), el('small', r.failed ? 'bad' : '', r.failed ? r.problem : dots(r.episode && r.day, r.length, r.size, seen(r), r.keep && 'Kept for good')));
   if (r.description) mid.append(el('small', '', r.description));
   if (r.resume && !r.watched) mid.append(bar(r.resume / 1000 / r.seconds));
   line.append(mid);
+  if (isPlaying(r)) line.append(playingTag());
   if (!r.failed) line.append(button(r.resume && !r.watched ? '▶ Resume' : '▶ Play', () => play(r, 'play')));
   line.append(moreButton(r));
   return line;

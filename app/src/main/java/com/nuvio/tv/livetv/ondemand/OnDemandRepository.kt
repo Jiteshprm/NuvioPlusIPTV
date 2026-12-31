@@ -937,6 +937,18 @@ class OnDemandRepository @Inject constructor(
         return "${pl.xtreamBase()}/movie/${enc(pl.xtreamUsername)}/${enc(pl.xtreamPassword)}/${item.id}.${item.ext ?: "mp4"}"
     }
 
+    /** The title [url] plays, when it's a link made by [movieUrl] or [episodeUrl] since the app started; null for any other. */
+    suspend fun uidOfLink(url: String): String? = withContext(Dispatchers.IO) {
+        // An episode's link says nothing about its series, but the series was looked up to play it.
+        val series = synchronized(infoCache) { infoCache.entries.firstOrNull { (_, info) -> info.episodes.any { it.url == url } }?.key }
+        if (series != null) return@withContext (itemByUid(series) ?: itemByUid(series.substringBeforeLast(':')))?.uid
+        val id = url.substringBefore('?').substringAfterLast('/').substringBeforeLast('.')
+        for (pl in prefs.playlists.first()) for (known in listOf(id, M3U_ID + url)) {
+            itemByUid("${VodKind.MOVIE.key}:${pl.id}:$known")?.takeIf { movieUrl(it) == url }?.let { return@withContext it.uid }
+        }
+        null
+    }
+
     suspend fun episodeUrl(episode: VodEpisode): String? =
         if (episode.stalkerRef != null) com.nuvio.stalker.StalkerPlaybackLocator(episode.playlistId, episode.stalkerRef).encode()
         else episode.url

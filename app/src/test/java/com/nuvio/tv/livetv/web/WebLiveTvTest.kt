@@ -133,6 +133,21 @@ class WebLiveTvTest {
         user.value = LiveUserState(); assertEquals(0, live.otherGroups().list("groups").size); assertFalse(live.otherGroups().has("selected"))
     }
 
+    @Test fun `a channel is found in the page's group, else in its own, also when that's hidden`() = runBlocking {
+        suspend fun at(key: String, group: String = "", others: Boolean = false) = live.place(key, group, others).let { if (it.has("index")) "${it.getString("group")} ${it.getInt("index")} ${it.getBoolean("others")} ${it.getString("key")}" else "" }
+        assertEquals("The page shows the favorites, and it's one", "${ChannelGroup.FAVORITES} 1 false c1", at("c1", ChannelGroup.FAVORITES))
+        assertEquals("It isn't one", "News 6 false c7", at("c7", ChannelGroup.FAVORITES)); assertEquals("News 6 false c7", at("c7")); assertEquals("News 6 false c7", at("c7", "gone"))
+        assertEquals("Its group is locked", "", at("c31", "Adults")); assertEquals("", at("none"))
+        user.value = LiveUserState(hiddenChannels = setOf("c2", "c5"))
+        assertEquals("News 1 true c5", at("c5", "News")); assertEquals("News 1 true c5", at("c5", "News", others = true)); assertEquals("From the hidden ones back to the TV's", "News 1 false c3", at("c3", "News", others = true))
+    }
+
+    @Test fun `a recording that plays is told apart from its channel`() = runBlocking {
+        every { playback.savedRecordingId } returns "rec1"; assertFalse("Nothing plays", live.state().has("saved"))
+        playing.value = LivePlaybackState(channelKey = "c1", catchupTitle = "Show"); assertEquals("rec1", live.state().getString("saved"))
+        every { playback.savedRecordingId } returns null; assertFalse(live.state().has("saved"))
+    }
+
     private fun film(name: String = "Film", link: String = "http://p/movie/u/p/1.mkv") = object : NowOnDemand.Source {
         override val url = link; override val contentId: String? = null; override val name = name; override val season: Int? = null; override val episode: Int? = null; override val player = null
         override val info = PlayerMediaInfo(videoCodec = "HEVC", videoWidth = 3840, videoHeight = 1600, audioCodec = "TrueHD", audioProfiles = listOf("Atmos"), audioChannels = 8, hdr = listOf("DV", "HDR10"), bitDepth = 10)

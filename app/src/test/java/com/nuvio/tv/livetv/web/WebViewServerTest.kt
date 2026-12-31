@@ -31,6 +31,7 @@ class WebViewServerTest {
     private val server = WebViewServer(mockk(), "127.0.0.1", port, live, recordings, sports, onDemand, guide)
 
     @Before fun open() {
+        coEvery { onDemand.playing() } returns null
         coEvery { live.state() } returns JSONObject().put("app", "TV")
         coEvery { live.channels(any(), any(), any(), any()) } answers { JSONObject().put("asked", args.dropLast(1).joinToString("|")) }
         coEvery { live.zap("a|b c") } returns true
@@ -68,6 +69,13 @@ class WebViewServerTest {
         coEvery { onDemand.titles(any(), any(), any(), any(), any(), any()) } answers { JSONObject().put("asked", args.dropLast(1).joinToString("|")) }
         assertEquals("SERIES|g|a b|0|200|false", ask("/api/titles?kind=series&group=g&q=a%20b&offset=-3&limit=999").second.getString("asked"))
         assertEquals("MOVIE|||0|60|true", ask("/api/titles?kind=movie&others=1").second.getString("asked"))
+    }
+
+    @Test fun `what plays, where it is and what it looks like`() {
+        assertFalse(ask("/api/state").second.has("ondemand"))
+        coEvery { onDemand.playing() } returns JSONObject().put("name", "Film"); assertEquals("Film", ask("/api/state").second.getJSONObject("ondemand").getString("name"))
+        coEvery { live.info() } returns JSONObject().put("rows", 2); assertEquals(2, ask("/api/info").second.getInt("rows"))
+        coEvery { live.place("a|b", "g", true) } returns JSONObject().put("index", 7); assertEquals(7, ask("/api/place?channel=a%7Cb&group=g&others=1").second.getInt("index"))
     }
 
     @Test fun `the page tells whether it's used, and a press is use as well`() {

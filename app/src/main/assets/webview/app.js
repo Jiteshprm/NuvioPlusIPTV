@@ -615,10 +615,14 @@ async function zap(c) {
   } catch (e) { markPlaying(); toast(e.message); }
 }
 
+/** The same channel can be in a group of the user's own under another key: the one it was found by there. */
+let placed = null;
+
 function markPlaying(key) {
-  const playing = key || (state && state.channel && state.channel.key);
+  const now = key || (state && state.channel && state.channel.key);
+  const playing = placed && placed.of === now ? placed.key : now;
   for (const row of $('channels').querySelectorAll('.channel')) {
-    const on = row.channelKey === playing;
+    const on = row.channelKey === now || row.channelKey === playing;
     row.classList.toggle('on', on);
     row.querySelector('.tag').textContent = on ? 'PLAYING' : '';
     row.querySelector('.watch').hidden = on;
@@ -635,6 +639,59 @@ $('search').addEventListener('input', () => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => { query = $('search').value.trim(); loadChannels(true); }, 300);
 });
+
+// ---------------------------------------------------------------- going along with what plays
+
+const QUIET_MS = 15000;
+const followed = {};         // for each tab, what it was last put on
+let followSoon = 0;          // until then it goes along at once: it was started from this page
+
+const plays = {
+  live: () => (state.channel && !state.saved ? state.channel.key : null),
+  recordings: () => state.saved || null,
+  ondemand: () => (state.ondemand && state.ondemand.id ? [state.ondemand.id, state.ondemand.season, state.ondemand.episode].join(' ') : null),
+};
+const looking = { live: () => query || $('search').value, recordings: () => false, ondemand: () => odQuery || $('od-search').value };
+
+/**
+ * Puts the open tab on what the TV plays, once for each thing it plays: when the page or the tab is opened, and when the
+ * TV goes on to something else. Someone who is busy in the list isn't taken away from it, nor from what they searched for.
+ */
+function follow(opened) {
+  if (!state || !plays[tab] || dialog.open) return;
+  const what = plays[tab]();
+  if (!what) { if (followed[tab]) followed[tab] = null; return; }
+  if (followed[tab] === what || looking[tab]()) return;
+  if (followed[tab] !== undefined && !opened && Date.now() > followSoon && Date.now() - usedAt < QUIET_MS) return;
+  followed[tab] = what;
+  ({ live: followChannel, recordings: followRecording, ondemand: followTitle })[tab](what).catch(() => { followed[tab] = undefined; });
+}
+
+/** Scrolls [list], and nothing else, until [row] is in it. */
+function reveal(list, row) {
+  if (!list || !row) return;
+  const l = list.getBoundingClientRect();
+  const r = row.getBoundingClientRect();
+  if (r.top < l.top || r.bottom > l.bottom) list.scrollTop += r.top - l.top - (l.height - r.height) / 2;
+}
+
+async function followChannel(key) {
+  const at = await api('place', liveAsk({ channel: key, group }));
+  if (plays.live() !== key || at.index === undefined) return;
+  placed = { of: key, key: at.key };
+  if (guideKey) { followTv(); loadGuide(); }
+  if (at.others !== others) await showOthers(at.others);
+  if (group !== at.group) { group = at.group; markGroup(); await loadChannels(true); }
+  while (rows.length <= at.index && rows.length < total) {
+    const had = rows.length;
+    await loadChannels(false);
+    if (rows.length === had || group !== at.group) break;
+  }
+  markPlaying();
+  if (group !== at.group) return;
+  reveal($('groups'), $('groups').querySelector('.group.on'));
+  reveal($('channels'), $('channels').querySelectorAll('.channel')[at.index]);
+}
 
 /** What's on now moves on: the channels in view get their shows again. */
 async function refreshShows() {
@@ -729,10 +786,14 @@ async function poll() {
     drawStream();
     drawAbout();
     const c = state.channel;
-    $('playing-name').textContent = c ? c.name + (state.paused ? ' · paused' : state.buffering ? ' · loading' : '') : '';
+    const film = state.ondemand;
+    $('playing-name').textContent = film ? filmName(film) : c ? c.name + (state.paused ? ' · paused' : state.buffering ? ' · loading' : '') : '';
     const changed = !before || (before.channel && before.channel.key) !== (c && c.key) || before.title !== state.title;
+    if ((before && before.saved) !== state.saved && recs) drawRecordings();
+    if (JSON.stringify(before && before.ondemand) !== JSON.stringify(film)) { drawOdPlaying(); if (!c) loadGuide(); }
     if (changed) { markPlaying(); loadGuide(); if (before) shotSoon(2500); }
     if (!before) { await loadGroups(); await loadChannels(true); takeShot(true); }
+    follow();
   } catch (e) {
     if (++misses > 1) { $('link').textContent = 'Not connected'; $('link').className = 'off'; $('tv').hidden = $('drive').hidden = true; }
   }

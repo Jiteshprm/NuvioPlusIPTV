@@ -118,8 +118,9 @@ internal class WebViewServer(
         // What's asked for by pressing something. The tablet app's own playing has nothing to do with the TV's.
         if (changes && what != "trouble" && what != "link") WebUse.seen(0)
         when (what) {
-            "state" -> { q["idle"]?.toLongOrNull()?.let { WebUse.seen(it) }; json(liveTv.state().put("http", doors.http).put("https", doors.https)) }
+            "state" -> { q["idle"]?.toLongOrNull()?.let { WebUse.seen(it) }; json(liveTv.state().put("ondemand", onDemand.playing()).put("http", doors.http).put("https", doors.https)) }
             "info" -> json(liveTv.info())
+            "place" -> json(liveTv.place(q["channel"].orEmpty(), q["group"].orEmpty(), others = q["others"] == "1"))
             "groups" -> json(if (q["others"] == "1") liveTv.otherGroups() else liveTv.groups())
             "channels" -> {
                 val offset = (q["offset"]?.toIntOrNull() ?: 0).coerceAtLeast(0)
