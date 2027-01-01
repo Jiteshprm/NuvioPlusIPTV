@@ -69,6 +69,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.flowOn
 import coil3.compose.AsyncImage
 import com.nuvio.tv.livetv.ui.LIVE_RED
 import com.nuvio.tv.livetv.ui.LiveText
@@ -197,7 +198,8 @@ class RecordingsViewModel @Inject constructor(
         kotlinx.coroutines.flow.combine(liveRepository.channels, livePrefs.userState) { all, user ->
             val byKey = all.associateBy { it.key }
             (user.favorites + user.recent).distinct().mapNotNull { byKey[it] }.take(80)
-        }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), emptyList())
+        // (Tens of thousands of channels: not on the screen's thread, as the page opens.)
+        }.flowOn(Dispatchers.Default).stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** The channels as the guide shows them (the playlist's or the guide's logo, as chosen), for the logos here. */
     val displayChannels: kotlinx.coroutines.flow.StateFlow<List<com.nuvio.tv.livetv.model.LiveChannel>> = channelStore.displayChannels
@@ -690,7 +692,12 @@ fun RecordingsScreen(
     var manualFor by remember { mutableStateOf<com.nuvio.tv.livetv.model.LiveChannel?>(null) }
     val pickerChannels by viewModel.pickerChannels.collectAsStateWithLifecycle()
     val displayChannels by viewModel.displayChannels.collectAsStateWithLifecycle()
-    val logoByKey = remember(displayChannels) { displayChannels.associate { it.key to it.logo } }
+    // Only those the Scheduled and Series tabs show: a table of every channel, made as the page opened, held it up.
+    val logoByKey by androidx.compose.runtime.produceState(emptyMap<String, String?>(), displayChannels, schedules, seriesRules, repeatRules) {
+        val wanted = HashSet<String>()
+        schedules.mapTo(wanted) { it.channel.key }; seriesRules.mapTo(wanted) { it.channel.key }; repeatRules.mapTo(wanted) { it.channel.key }
+        value = kotlinx.coroutines.withContext(Dispatchers.Default) { channelLogos(displayChannels, wanted) }
+    }
     val use24h by viewModel.use24h.collectAsStateWithLifecycle()
     val newButton = remember { FocusRequester() }
     val first = remember { FocusRequester() }

@@ -102,6 +102,16 @@ private val EPISODE_ORDER = compareBy<LiveTvRecording>(
     { airedMs(it) }
 )
 
+private val SPACES = Regex("\\s+")
+
+/** The logos of the [wanted] channels (by key), as the guide shows them. */
+internal fun channelLogos(channels: List<com.nuvio.tv.livetv.model.LiveChannel>, wanted: Set<String>): Map<String, String?> {
+    if (wanted.isEmpty()) return emptyMap()
+    val out = HashMap<String, String?>()
+    for (c in channels) if (c.key in wanted) out[c.key] = c.logo
+    return out
+}
+
 /** Where a guide title splits into the show and the rest: "South Park - City Endings", "Show: Special". */
 private val SHOW_PART_SPLIT = Regex("""\s+[-\u2013\u2014|]\s+|:\s+""")
 
@@ -121,7 +131,7 @@ internal fun recordingTitleRest(title: String): String? =
  * matched the same show in Nuvio ([posters]: the same poster).
  */
 internal fun groupRecorded(done: List<LiveTvRecording>, posters: Map<String, String> = emptyMap()): List<RecordedEntry> {
-    fun norm(t: String) = t.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+    fun norm(t: String) = t.trim().lowercase(Locale.ROOT).replace(SPACES, " ")
     fun foldable(r: LiveTvRecording) = r.status == RecordingStatus.DONE && r.title.isNotBlank()
     val byTitle = done.filter { foldable(it) }.groupBy { norm(it.title) }
     fun showOf(r: LiveTvRecording): String {

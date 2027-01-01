@@ -9,6 +9,7 @@ too. Typing in the box uses the box instead and leaves this file alone.
 -->
 
 ## Live TV
+- WebView page, the guide on the right: the show that's on now has Record, which asks for a name and an end (the show's own to begin with). While it records there are Stop recording and Change recording stop time, there and under Recordings. A channel without a guide has Record beside its name.
 - A radio recording, and Stream on the WebView page, has its sound from the first moment on and right after an advert: no second of silence there (Sunrise Radio had one at the beginning).
 - A radio channel plays on when it goes from the preview to full screen: it isn't started again for having no picture.
 - Radio channels whose station sends song titles (Lyca Radio, Sunrise): Stream on the WebView page plays without gaps, and so does a recording started while you're listening.

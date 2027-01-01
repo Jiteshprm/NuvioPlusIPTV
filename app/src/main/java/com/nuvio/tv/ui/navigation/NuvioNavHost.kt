@@ -163,6 +163,18 @@ private fun RecordingsRoute(navController: NavHostController, route: String) {
     )
 }
 
+/**
+ * Whether a page has the older side menu beside it: right from its first frame, and as it was while the page is on its way
+ * out (another page's menu, or none, is no reason to lay this one out again).
+ */
+internal class BesideMenu(private val route: String) {
+    private var last: Boolean? = null
+    fun now(menu: com.nuvio.tv.MenuPages): Boolean {
+        if (menu.current == route) last = route in menu.pages
+        return last ?: (route in menu.pages)
+    }
+}
+
 private val FORK_PAGES = setOf(Screen.LiveTv.route, Screen.Sports.route, Screen.Recordings.route, Screen.OnDemand.route, Screen.Calendar.route)
 
 /**
@@ -186,7 +198,9 @@ private fun NavGraphBuilder.forkPageComposable(
             active || com.nuvio.tv.livetv.ui.LiveTvFullscreen.pending
         } else false
         // Full screen must fill its first frame, without waiting for the sidebar inset animation.
-        val inset = if (liveTvFullscreen) 0.dp else com.nuvio.tv.LocalForkPageInset.current
+        val room = com.nuvio.tv.LocalForkPageInset.current
+        val beside = androidx.compose.runtime.remember { BesideMenu(route) }
+        val inset = if (!liveTvFullscreen && beside.now(com.nuvio.tv.LocalMenuPages.current)) room else 0.dp
         Box(modifier = Modifier.padding(start = inset)) {
             content(backStackEntry)
         }

@@ -264,8 +264,12 @@ import kotlinx.coroutines.launch
 val LocalSidebarExpanded = compositionLocalOf { false }
 val LocalRootContentInset = compositionLocalOf { 0.dp }
 
-/** Live TV fork pages' room for the older side menu (only while the menu is showing). */
+/** Live TV fork pages' room for the older side menu, for a page that has the menu beside it ([LocalMenuPages]). */
 val LocalForkPageInset = compositionLocalOf { 0.dp }
+
+/** The page on the screen, and the pages that have the older side menu beside them while they're on it. */
+class MenuPages(val current: String?, val pages: Set<String>)
+val LocalMenuPages = compositionLocalOf { MenuPages(null, emptySet()) }
 
 /** Opens Nuvio's side menu from a screen (used by Live TV's back button). */
 val LocalOpenSidebar = compositionLocalOf<() -> Unit> { {} }
@@ -2324,18 +2328,11 @@ private fun LegacySidebarScaffold(
             animationSpec = tween(NuvioMotion.tokens.durations.medium),
             label = "rootContentInset"
         )
-        // Live TV fork pages keep the old rule: room for the menu only while it's showing.
-        // Not taken away for Live TV's full screen: that leaves it out itself, and animating it back afterwards laid the
-        // whole page out again for each frame.
-        val forkPageInset by animateDpAsState(
-            targetValue = if (currentRoute in rootRoutes && !sidebarCollapsed) {
-                NuvioLayout.tokens.sidebarContentOffset
-            } else {
-                NuvioTheme.spacing.none
-            },
-            animationSpec = tween(NuvioMotion.tokens.durations.medium),
-            label = "forkPageInset"
-        )
+        // Live TV fork pages keep the old rule: room for the menu only while it's showing. Which page that goes for they work
+        // out themselves (forkPageComposable). Never animated, and not one value for all of them: each step laid out both
+        // the page that came and the one that left all over again, the whole guide included.
+        val forkPageInset = if (sidebarCollapsed) NuvioTheme.spacing.none else NuvioLayout.tokens.sidebarContentOffset
+        val menuPages = remember(currentRoute, rootRoutes) { MenuPages(currentRoute, rootRoutes) }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -2392,6 +2389,7 @@ private fun LegacySidebarScaffold(
                 LocalSidebarExpanded provides (drawerState.currentValue == DrawerValue.Open),
                 LocalRootContentInset provides rootContentInset,
                 LocalForkPageInset provides forkPageInset,
+                LocalMenuPages provides menuPages,
                 LocalContentFocusRequester provides contentFocusRequester,
                 LocalOpenSidebar provides {
                     pendingSidebarFocusRequest = true
