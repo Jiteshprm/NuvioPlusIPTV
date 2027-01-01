@@ -103,6 +103,16 @@ class StuckPictureControllerTest {
         seconds(8); assertEquals(listOf("c"), failures); verify(exactly = 1) { player.prepare() }
     }
 
+    private fun moved(radio: Boolean) = playing {
+        every { player.currentTracks } returns mockk { every { isTypeSelected(any()) } returns true; every { containsType(any()) } returns !radio; every { isTypeSupported(any()) } returns true; every { groups } returns com.google.common.collect.ImmutableList.of() }
+        counters = null; state = Player.STATE_READY; sound = true
+        controller.onSurfaceAttached(); seconds(5)
+        verify(exactly = if (radio) 0 else 1) { player.stop() }
+    }
+
+    @Test fun `on another screen, a radio channel plays on`() = moved(radio = true)
+    @Test fun `on another screen, a channel whose picture doesn't come is started clean`() = moved(radio = false)
+
     @Test fun `paused, its picture may stand still`() = playing {
         state = Player.STATE_READY; sound = true
         repeat(5) { counters!!.renderedOutputBufferCount += 25; seconds(1) }

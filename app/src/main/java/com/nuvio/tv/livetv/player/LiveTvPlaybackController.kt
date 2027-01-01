@@ -3165,6 +3165,8 @@ class LiveTvPlaybackController @Inject constructor(
 
     private fun stuck(p: ExoPlayer, requireReady: Boolean): Boolean {
         if (!awaitingFrame || !p.playWhenReady || currentChannel == null || _state.value.error != null) return false
+        // A radio channel: no picture is going to come.
+        if (p.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO) && !p.currentTracks.containsType(C.TRACK_TYPE_VIDEO)) return false
         return if (requireReady) p.playbackState == Player.STATE_READY && p.isPlaying
         else p.playbackState == Player.STATE_BUFFERING || p.playbackState == Player.STATE_READY
     }
