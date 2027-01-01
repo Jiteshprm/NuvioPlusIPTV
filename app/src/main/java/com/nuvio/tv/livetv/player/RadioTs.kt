@@ -26,8 +26,9 @@ internal class RadioTs(private val out: (ByteArray, Int, Int) -> Unit) {
     /** Samples packed so far, which is the clock. */
     private var samples = 0L
     private var clockBefore = 0L
-    /** How much sound the MP3 frames so far had room for, and up to where it's used. */
+    /** How much sound the MP3 frames so far had room for, from where on all of that is there, and up to where it's used. */
     private var room = 0L
+    private var intact = 0L
     private var used = 0L
     private val pes = java.io.ByteArrayOutputStream()
     private var pesSamples = 0
@@ -49,7 +50,7 @@ internal class RadioTs(private val out: (ByteArray, Int, Int) -> Unit) {
     /** Another connection comes next: what's half in is dropped, and the clock carries on. */
     fun reconnected() {
         finish()
-        from = 0; to = 0; used = room
+        from = 0; to = 0; intact = room; used = room
         // The other end can send something else now (another copy of the channel).
         kind = Kind.UNKNOWN
     }
@@ -122,7 +123,7 @@ internal class RadioTs(private val out: (ByteArray, Int, Int) -> Unit) {
             val goesOn = (start + 1..start + f.size * 2).firstOrNull { firstOfThree(only = it) != null }
             // (Not when the next one begins where its layout would be.)
             if (f.side > 0 && (goesOn == null || goesOn - start >= f.side + f.sideSize)) { silence(f); add(f) } else { flush(); samples += f.samples; from += f.size }
-            used = room
+            intact = room; used = room
             if (goesOn != null) from = goesOn
         }
     }
@@ -132,12 +133,12 @@ internal class RadioTs(private val out: (ByteArray, Int, Int) -> Unit) {
         if (f.side > 0) {
             val sound = soundOf(f)
             val begins = room - backOf(f); val ends = begins + sound; val end = room + f.size - f.side - f.sideSize
-            when {
-                sound < 0 -> { silence(f); used = end }
-                begins < used -> { silence(f); used = room }
-                ends > end -> { silence(f); used = ends }
-                else -> used = ends
-            }
+            // Something in it doesn't add up: it was cut somewhere, and what it carries for the next one can't be trusted.
+            val cut = sound < 0 || ends > end || begins in intact until used
+            if (cut || begins < intact) silence(f)
+            // The next one's sound begins where this one's ends, also when this one can't be heard: after a frame or two
+            // all they need is there again, however far back they reach.
+            if (cut) { intact = end; used = end } else used = ends
         }
         add(f)
     }
@@ -173,10 +174,13 @@ internal class RadioTs(private val out: (ByteArray, Int, Int) -> Unit) {
         return (all + 7) / 8
     }
 
-    /** No sound in this frame. What it carries for the next ones stays. */
+    /** No sound in this frame. What it carries for the next ones stays, and so does what the ones before it carry for them. */
     private fun silence(f: Frame) {
         val side = from + f.side
+        val back = minOf(backOf(f).toLong(), room - intact).toInt()
         buf.fill(0, side, side + f.sideSize)
+        // (A player drops everything up to there.)
+        if (f.one()) { buf[side] = (back shr 1).toByte(); buf[side + 1] = ((back and 1) shl 7).toByte() } else buf[side] = back.toByte()
         if (f.side == 6) {
             var crc = 0xFFFF
             fun add(b: Byte) { crc = crc xor ((b.toInt() and 0xFF) shl 8); repeat(8) { crc = (if (crc and 0x8000 != 0) (crc shl 1) xor 0x8005 else crc shl 1) and 0xFFFF } }

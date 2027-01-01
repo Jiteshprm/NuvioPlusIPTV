@@ -57,7 +57,7 @@ class RadioTsTest {
         // The length of the first of its four parts, 12 bits from the 20th on.
         val bits = sound * 8; f[6] = (bits shr 8 and 0x0F).toByte(); f[7] = bits.toByte()
     })
-    private fun quiet(f: ByteArray) = f.copyOf().also { it.fill(0, 4, 36) }
+    private fun quiet(f: ByteArray, back: Int = 0) = f.copyOf().also { it.fill(0, 4, 36); it[4] = (back shr 1).toByte(); it[5] = ((back and 1) shl 7).toByte() }
 
     @Test fun `a cut in the middle of the stream doesn't pop, and the sound goes on behind it`() {
         val a = ArrayList<ByteArray>(); a.frame(0, 281); repeat(29) { a.frame(100, 381) }
@@ -68,14 +68,20 @@ class RadioTsTest {
         // The ten before it; the one that was cut, silent; the first after it needs what's gone, silent as well; the rest.
         assertEquals(10 + 1 + 14, got.size)
         for (i in 0 until 10) assertArrayEquals("$i", a[i], got[i])
-        assertTrue(got[10].sliceArray(4 until 36).all { it == 0.toByte() }); assertArrayEquals(quiet(a[16]), got[11])
+        assertArrayEquals(quiet(got[10], 100), got[10]); assertArrayEquals(quiet(a[16]), got[11])
         for (i in 12 until 25) assertArrayEquals("$i", a[i + 5], got[i])
     }
 
     @Test fun `it begins without a pop when the first frames need what went before`() {
         val a = ArrayList<ByteArray>(); a.frame(300, 300); a.frame(500, 600); a.frame(100, 381); a.frame(100, 381); a.frame(100, 381)
         for (f in a) feed(f); radio.finish()
-        assertArrayEquals(quiet(a[0]) + quiet(a[1]) + a[2] + a[3] + a[4], sound())
+        assertArrayEquals(quiet(a[0]) + quiet(a[1], 381) + a[2] + a[3] + a[4], sound())
+    }
+
+    @Test fun `only the first two are silent when all of them reach far back`() {
+        val a = ArrayList<ByteArray>(); repeat(40) { a.frame(500, 381) }
+        for (f in a) feed(f); radio.finish()
+        assertArrayEquals((listOf(quiet(a[0]), quiet(a[1], 381)) + a.drop(2)).reduce { x, y -> x + y }, sound())
     }
 
     @Test fun `TS goes through as it is, also when it holds sound frames or starts part way into a packet`() {

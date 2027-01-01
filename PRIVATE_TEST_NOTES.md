@@ -9,6 +9,7 @@ uses the box instead and leaves this file alone.
 -->
 
 ## Live TV
+- A radio recording, and Stream on the WebView page, has its sound from the first moment on and right after an advert: no second of silence there (Sunrise Radio had one at the beginning).
 - A radio channel plays on when it goes from the preview to full screen: it isn't started again for having no picture.
 - Radio channels whose station sends song titles (Lyca Radio, Sunrise): Stream on the WebView page plays without gaps, and so does a recording started while you're listening.
 - From one menu page to another (Live TV, Sports, Recordings, On Demand, Calendar): the page changes at once, without a fade. The older side menu opens and closes at once too.
