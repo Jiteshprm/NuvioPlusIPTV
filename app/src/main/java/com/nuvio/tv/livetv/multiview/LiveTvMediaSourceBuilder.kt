@@ -104,7 +104,8 @@ internal class LiveTvMediaSourceBuilder(
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(20_000), headers, headers["User-Agent"] ?: LiveTvRepository.DEFAULT_UA),
             headers, headers["User-Agent"] ?: LiveTvRepository.DEFAULT_UA)
-        val routed = if (stalkerPolicy == null) com.nuvio.tv.livetv.player.XtreamMediaDataSourceFactory(baseHttp) else baseHttp
+        val routed = (if (stalkerPolicy == null) com.nuvio.tv.livetv.player.XtreamMediaDataSourceFactory(baseHttp) else baseHttp)
+            .let { if (progressive) com.nuvio.tv.livetv.player.WithoutSongTitles(it) else it }
         val http = httpDecorator?.invoke(routed) ?: routed
         val configuration = checkNotNull(item.localConfiguration)
         // Closed captions: TV channels usually carry them inside the video (CEA-608/708) without

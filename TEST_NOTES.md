@@ -9,6 +9,7 @@ too. Typing in the box uses the box instead and leaves this file alone.
 -->
 
 ## Live TV
+- Radio channels whose station sends song titles (Lyca Radio, Sunrise): Stream on the WebView page plays without gaps, and so does a recording started while you're listening.
 - From one menu page to another (Live TV, Sports, Recordings, On Demand, Calendar): the page changes at once, without a fade. The older side menu opens and closes at once too.
 - From the preview in the guide to full screen and back (OK, Back, hold Back): the picture changes size in one step, also with the older side menu showing, and with a picture size like Crop or Slight Zoom. The preview keeps its rounded corners, and its shape on 4:3 channels.
 - WebView page: Stream works on radio channels, those that are only MP3 or AAC and the BBC's (DASH). The page shows the station's name instead of a picture.
