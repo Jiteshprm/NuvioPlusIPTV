@@ -9,6 +9,7 @@ uses the box instead and leaves this file alone.
 -->
 
 ## Live TV
+- Fixed: the first channel, recording or movie opened from the WebView page after starting the app could bring the last channel instead, in a second copy of the app on top of the first. Start the app from its icon, go to Recordings, and open a channel other than the last one from the page: it plays, and Back never leads to another guide underneath. The same with a recording, a movie, a channel from a home screen row, and with the app closed or in the background.
 - With three or more shows recording and Active recordings shown on All, open Recordings and press Watch or Live on the third strip, then Back: the highlight is on that strip's Watch again. (It went to the first recording in the list below; only the first two strips got it back.)
 - Settings: the WebView page is under Live TV & extras › Internet & app, next to Connection.
 - WebView page: recordings of channels that are locked (Parental controls) aren't listed there either, until the PIN is entered on the TV.

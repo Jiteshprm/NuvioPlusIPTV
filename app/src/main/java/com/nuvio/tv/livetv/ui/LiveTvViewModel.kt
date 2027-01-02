@@ -3070,6 +3070,7 @@ class LiveTvViewModel @Inject constructor(
         val s = prefs.currentSettings()
         // Stopped because the TV is off: the guide it closed to doesn't start it again.
         if (!s.resumeLastInPreview || !s.showPreview || playback.asleep) return null
+        if (com.nuvio.tv.livetv.startup.OpeningLink.inProgress()) return null
         val profile = prefs.currentProfile
         val key = prefs.userState.first().lastChannelKey ?: return null
         val channels = withTimeoutOrNull(15_000) {
@@ -3098,6 +3099,7 @@ class LiveTvViewModel @Inject constructor(
     internal suspend fun autoPlayCandidate(waitForChannelsMs: Long = 15_000L, consumeOnMiss: Boolean = true): LiveChannel? {
         val open = LiveTvAppOpens.count
         if (session.autoPlayedForOpen == open || playback.asleep) return null
+        if (com.nuvio.tv.livetv.startup.OpeningLink.inProgress()) { session.autoPlayedForOpen = open; return null }
         if (consumeOnMiss) session.autoPlayedForOpen = open
         val profile = prefs.currentProfile
         if (!prefs.currentSettings().autoPlayLastChannel) return null

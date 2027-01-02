@@ -28,6 +28,7 @@ import com.nuvio.tv.livetv.player.LiveTvPlayerHooks
 import com.nuvio.tv.livetv.player.PictureShape
 import com.nuvio.tv.livetv.power.TvPower
 import com.nuvio.tv.livetv.record.LiveTvRecorder
+import com.nuvio.tv.livetv.startup.AppCopies
 import com.nuvio.tv.livetv.ui.LiveTvFullscreen
 import com.nuvio.tv.livetv.ui.LiveTvUiState
 import com.nuvio.tv.livetv.ui.buildUi
@@ -294,7 +295,10 @@ class WebLiveTv @Inject constructor(
 
     /** Opens one of the app's own links on the TV. False when another app is on it, and the box isn't rooted. */
     suspend fun open(link: Uri): Boolean {
-        val target = ComponentName(context.packageName, "com.nuvio.tv.MainActivity")
+        // The screen that is there takes the link, or else the one its icon opens (see AppCopies).
+        val target = AppCopies.open.newest()?.componentName
+            ?: runCatching { context.packageManager.getLaunchIntentForPackage(context.packageName)?.component }.getOrNull()
+            ?: ComponentName(context.packageName, "com.nuvio.tv.MainActivity")
         if (WebScreen.inFront()) return runCatching {
             context.startActivity(Intent(Intent.ACTION_VIEW, link).setComponent(target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
         }.isSuccess

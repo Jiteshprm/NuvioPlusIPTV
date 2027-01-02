@@ -471,6 +471,9 @@ open class MainActivity : ComponentActivity(), com.nuvio.tv.remote.RemoteInputOw
 
     /** True until the first onResume after onCreate completes. */
     private var isFirstResumeAfterCreate = false
+
+    /** Live TV fork: this was opened on top of the app's own screen, and is going again. */
+    private var handedOver = false
     private var launchAnimation: LaunchAnimationState? = null
 
     @OptIn(ExperimentalTvMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -500,6 +503,15 @@ open class MainActivity : ComponentActivity(), com.nuvio.tv.remote.RemoteInputOw
         }
         val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
+        // Live TV fork: opened on top of the app's own screen: that one takes what this was opened with.
+        com.nuvio.tv.livetv.startup.AppCopies.under(this, restored = savedInstanceState != null)?.let { screen ->
+            handedOver = true
+            intent?.let(screen::take)
+            finish()
+            return
+        }
+        com.nuvio.tv.livetv.startup.AppCopies.open.add(this)
+        if (savedInstanceState == null) com.nuvio.tv.livetv.startup.OpeningLink.startOver(null)
         isFirstResumeAfterCreate = true
         window?.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
 
@@ -1258,6 +1270,7 @@ open class MainActivity : ComponentActivity(), com.nuvio.tv.remote.RemoteInputOw
                             // Cleared only once it's open: clearing it restarts this effect, which would
                             // cancel open() while it waits for channels or games.
                             runCatching { com.nuvio.tv.livetv.home.LiveTvLauncherRows.open(context, navController, url) }
+                            com.nuvio.tv.livetv.startup.OpeningLink.opened(url)
                             pendingDeepLinkUrl.compareAndSet(url, null)
                             return@LaunchedEffect
                         }
@@ -1887,6 +1900,10 @@ open class MainActivity : ComponentActivity(), com.nuvio.tv.remote.RemoteInputOw
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        take(intent)
+    }
+
+    private fun take(intent: Intent) {
         setIntent(intent)
         captureDeepLinkIntent(intent)
         captureLaunchIntent(intent)
@@ -1896,6 +1913,7 @@ open class MainActivity : ComponentActivity(), com.nuvio.tv.remote.RemoteInputOw
         // A VPN profile file opened from a file manager: Settings › VPN imports it.
         if (com.nuvio.tv.ui.screens.settings.VpnOpenedFile.offer(this, intent)) return
         val url = intent?.dataString?.trim()?.takeIf(String::isNotBlank) ?: return
+        com.nuvio.tv.livetv.startup.OpeningLink.asked(url)
         pendingDeepLinkUrl.value = url
     }
 
@@ -1991,8 +2009,9 @@ open class MainActivity : ComponentActivity(), com.nuvio.tv.remote.RemoteInputOw
 
     override fun onDestroy() {
         remoteInputRouter.close()
+        com.nuvio.tv.livetv.startup.AppCopies.open.remove(this)
         super.onDestroy()
-        PluginRuntimeHooks.onActivityDestroy()
+        if (!handedOver) PluginRuntimeHooks.onActivityDestroy()
     }
 }
 
