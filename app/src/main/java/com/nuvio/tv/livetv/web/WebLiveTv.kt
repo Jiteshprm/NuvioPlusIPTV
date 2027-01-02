@@ -103,16 +103,46 @@ class WebLiveTv @Inject constructor(
 
     private fun isLocked(g: ChannelGroup) = g.locked && g.id !in ParentalControls.unlocked.value
 
-    /** Channels [offset] on, [limit] of them, of [group], those with [query] in their name. */
-    suspend fun channels(group: String, query: String, offset: Int, limit: Int): JSONObject {
+    /** Channels [offset] on, [limit] of them, of [group], those with [query] in their name. [catchup]: only channels whose past shows can be watched. */
+    suspend fun channels(group: String, query: String, offset: Int, limit: Int, catchup: Boolean = false): JSONObject {
         val (ui, user, settings) = list(group)
         // A locked group is opened with the PIN on the TV, never from here.
         val locked = ui.groups.any { it.id == group && isLocked(it) }
-        val all = if (locked) emptyList() else ui.channels.let { l -> if (query.isEmpty()) l else l.filter { it.name.contains(query, true) } }
-        val separated = group == ChannelGroup.FAVORITES && query.isEmpty() &&
+        val all = if (locked) emptyList() else ui.channels.let { l -> if (query.isEmpty() && !catchup) l else l.filter { it.name.contains(query, true) && (!catchup || it.catchup != null) } }
+        val separated = group == ChannelGroup.FAVORITES && query.isEmpty() && !catchup &&
             (settings.channelSort == ChannelSort.PLAYLIST || ChannelGroup.FAVORITES in user.ownOrderLists)
         val separators = if (!separated) emptyMap() else FavoriteSeparators.above(user.favoriteSeparators, user.favorites, all.map { it.key })
         return page(all, offset, limit, user, settings, separators)
+    }
+
+    /** What [search] found last: the page asks for it a part at a time, and again to keep its shows up to date. */
+    private class Found(val among: List<LiveChannel>, val group: String, val query: String, val catchup: Boolean, val channels: List<LiveChannel>)
+
+    @Volatile private var found: Found? = null
+
+    /**
+     * As [channels], of every group: the TV's own or, with [others], the ones hidden there. Nothing of a locked group.
+     * [query]: words that are all in the name, in any order. Those of [group], the one that was on screen, come first.
+     */
+    suspend fun search(group: String, query: String, catchup: Boolean, others: Boolean, offset: Int, limit: Int): JSONObject {
+        val user = prefs.userState.first()
+        val settings = prefs.currentSettings()
+        fun List<LiveChannel>.matching(own: (LiveChannel) -> Boolean): List<LiveChannel> {
+            val words = ChannelWords(query)
+            return filter { (!catchup || it.catchup != null) && words.isIn(it.name) }.partition(own).let { (first, rest) -> first + rest }
+        }
+        if (others) {
+            val all = otherList(OTHERS, user, settings)
+            return page(withContext(Dispatchers.Default) { all.matching { it.groupId == group } }, offset, limit, user, settings, emptyMap())
+        }
+        val among = list(null).first.allVisibleChannels
+        val last = found?.takeIf { it.among === among && it.group == group && it.query == query && it.catchup == catchup }
+            ?: run {
+                // Favorites and groups of the user's own hold channels of other groups.
+                val own = list(group).first.channels.mapTo(HashSet()) { ChannelPlacement.baseKeyOf(it.key) }
+                withContext(Dispatchers.Default) { Found(among, group, query, catchup, among.matching { it.key in own }) }
+            }.also { found = it }
+        return page(last.channels, offset, limit, user, settings, emptyMap())
     }
 
     private suspend fun page(all: List<LiveChannel>, offset: Int, limit: Int, user: LiveUserState, settings: LiveTvSettings, separators: Map<String, List<FavoriteSeparator>>): JSONObject {
@@ -162,16 +192,16 @@ class WebLiveTv @Inject constructor(
     }
 
     /** As [channels], of a group of [otherGroups]. */
-    suspend fun otherChannels(group: String, query: String, offset: Int, limit: Int): JSONObject {
+    suspend fun otherChannels(group: String, query: String, offset: Int, limit: Int, catchup: Boolean = false): JSONObject {
         val user = prefs.userState.first()
         val settings = prefs.currentSettings()
-        return page(otherList(group, query, user, settings), offset, limit, user, settings, emptyMap())
+        return page(otherList(group, user, settings) { it.name.contains(query, true) && (!catchup || it.catchup != null) }, offset, limit, user, settings, emptyMap())
     }
 
-    private suspend fun otherList(group: String, query: String, user: LiveUserState, settings: LiveTvSettings): List<LiveChannel> =
+    private suspend fun otherList(group: String, user: LiveUserState, settings: LiveTvSettings, wanted: (LiveChannel) -> Boolean = { true }): List<LiveChannel> =
         withContext(Dispatchers.Default) {
             val locked = HashMap<String, Boolean>()
-            val list = hidden(user).filter { (group == OTHERS || it.groupId == group) && (query.isEmpty() || it.name.contains(query, true)) }
+            val list = hidden(user).filter { (group == OTHERS || it.groupId == group) && wanted(it) }
                 .filter { c -> !locked.getOrPut(c.groupId) { ParentalControls.isLocked(c.groupId, c.group, settings, user.lockedGroups) } }.toList()
             sortLiveTvChannels(list, settings.channelSort)
         }
@@ -189,15 +219,15 @@ class WebLiveTv @Inject constructor(
         val (ui, user, settings) = list(null)
         val shown = ui.groups.filter { !isLocked(it) }.mapTo(HashSet()) { it.id }
         suspend fun own(g: String) = if (g in shown) list(g).first.channels.found(false, g) else null
-        if (group.isNotEmpty()) (if (others) otherList(group, "", user, settings).found(true, group) else own(group))?.let { return it }
+        if (group.isNotEmpty()) (if (others) otherList(group, user, settings).found(true, group) else own(group))?.let { return it }
         val c = channelStore.displayedChannel(key) ?: channelStore.displayedChannel(base) ?: return JSONObject()
-        if (c.groupId in user.hiddenGroups || c.key in user.hiddenChannels) return otherList(c.groupId, "", user, settings).found(true, c.groupId) ?: JSONObject()
+        if (c.groupId in user.hiddenGroups || c.key in user.hiddenChannels) return otherList(c.groupId, user, settings).found(true, c.groupId) ?: JSONObject()
         return own(c.groupId) ?: ui.selectedGroupId?.let { own(it) } ?: JSONObject()
     }
 
     private fun json(list: List<FavoriteSeparator>?) = JSONArray().apply { list?.forEach { put(JSONObject().put("text", it.text).put("icon", it.icon)) } }
 
-    private fun json(c: LiveChannel) = JSONObject().put("key", c.key).put("name", c.name).put("number", c.number).put("group", c.group)
+    private fun json(c: LiveChannel) = JSONObject().put("key", c.key).put("name", c.name).put("number", c.number).put("group", c.group).put("playlist", c.sourceName)
         .put("logo", (c.logo?.takeIf { it.isNotBlank() } ?: c.logoBackup)?.takeIf { it.startsWith("http") })
 
     private fun json(p: EpgProgram) = JSONObject().put("title", titleMarks(p.title).title).put("start", p.startMs).put("stop", p.stopMs).put("episode", p.episode)
@@ -310,5 +340,25 @@ class WebLiveTv @Inject constructor(
         const val KEPT = 4
         const val OTHERS = "__others__"
         const val FAR = 3_000
+    }
+}
+
+/**
+ * What's typed to find a channel: every word of it, anywhere in the name. Names are full of small raised letters and
+ * accents ("ᴴᴰ", "Memória"), which count as the plain ones that a keyboard has.
+ */
+internal class ChannelWords(query: String) {
+    private val words = plain(query).split(' ', '\u00a0').filter { it.isNotEmpty() }
+
+    fun isIn(name: String): Boolean {
+        if (words.isEmpty()) return true
+        val text = plain(name)
+        return words.all { it in text }
+    }
+
+    private companion object {
+        val MARKS = Regex("\\p{Mn}+")
+        fun plain(text: String): String =
+            (if (text.all { it.code < 128 }) text else java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFKD).replace(MARKS, "")).lowercase(java.util.Locale.ROOT)
     }
 }

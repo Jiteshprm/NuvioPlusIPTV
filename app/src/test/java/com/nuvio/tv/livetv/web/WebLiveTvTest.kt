@@ -133,6 +133,26 @@ class WebLiveTvTest {
         user.value = LiveUserState(); assertEquals(0, live.otherGroups().list("groups").size); assertFalse(live.otherGroups().has("selected"))
     }
 
+    @Test fun `every group is searched at once, by words in any order, and for catch-up only`() = runBlocking {
+        fun on(n: Int, group: String, name: String, past: Boolean = false, source: String = "s") = channel(n, "$source::$group")
+            .copy(sourceId = source, sourceName = if (source == "s") "8k" else "MegaTv", group = group, name = name, catchup = if (past) CatchupInfo("xc", null, 2) else null)
+        shown.value = listOf(on(1, "News", "PT: RTP 1 ᴴᴰ ◉", past = true), on(2, "News", "|PT|  SPORT TV 1 4K"), on(3, "Films", "PT: RTP Memória"),
+            on(4, "Films", "RTP 1 hidden", past = true), on(5, "Music", "RTP 1", past = true, source = "m"), on(6, "Adults", "RTP 1 locked", past = true))
+        user.value = LiveUserState(hiddenChannels = setOf("c4"), favorites = listOf("c5"))
+        suspend fun keys(q: String, catchup: Boolean = false, others: Boolean = false, offset: Int = 0, group: String = "") =
+            live.search(group, q, catchup, others, offset, 50).list("channels").map { it.getString("key") }
+        assertEquals("Nothing hidden or locked", listOf("c1", "c5"), keys("rtp 1")); assertEquals(listOf("c1"), keys("hd RTP"))
+        assertEquals(listOf("c2"), keys("tv 1 sport")); assertEquals(listOf("c3"), keys("memoria")); assertEquals(listOf("c3"), keys("Memória"))
+        assertEquals(listOf("c1", "c5"), keys("", catchup = true)); assertEquals(listOf("c5"), keys("rtp", catchup = true, offset = 1)); assertEquals(emptyList<String>(), keys("sport", catchup = true))
+        assertEquals("Those of the group on screen first", listOf("c5", "c1", "c3"), keys("rtp", group = "m::Music")); assertEquals(listOf("c1", "c3", "c5"), keys("rtp", group = "s::News")); assertEquals(listOf("c5", "c1", "c3"), keys("rtp", group = ChannelGroup.FAVORITES))
+        suspend fun of(group: String) = live.channels(group, "", 0, 50, catchup = true).list("channels").map { it.getString("key") }
+        assertEquals("In one group", listOf("c1"), of("s::News")); assertEquals(emptyList<String>(), of("s::Films")); assertEquals(listOf("c4"), live.otherChannels("s::Films", "", 0, 50, catchup = true).list("channels").map { it.getString("key") })
+        assertEquals("The hidden ones, in their own tab", listOf("c4"), keys("rtp", others = true)); assertEquals(listOf("c4"), keys("", catchup = true, others = true))
+        val one = live.search("", "rtp 1", false, false, 1, 50); assertEquals(2, one.getInt("total"))
+        assertEquals("MegaTv", one.list("channels").single().getString("playlist")); assertEquals("Music", one.list("channels").single().getString("group")); assertTrue(one.list("channels").single().getBoolean("favorite"))
+        shown.value = shown.value.drop(1); assertEquals("Looked for again in a new list", listOf("c5"), keys("rtp 1"))
+    }
+
     @Test fun `a channel is found in the page's group, else in its own, also when that's hidden`() = runBlocking {
         suspend fun at(key: String, group: String = "", others: Boolean = false) = live.place(key, group, others).let { if (it.has("index")) "${it.getString("group")} ${it.getInt("index")} ${it.getBoolean("others")} ${it.getString("key")}" else "" }
         assertEquals("The page shows the favorites, and it's one", "${ChannelGroup.FAVORITES} 1 false c1", at("c1", ChannelGroup.FAVORITES))

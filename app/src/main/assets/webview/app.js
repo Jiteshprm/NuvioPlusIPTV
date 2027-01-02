@@ -11,7 +11,8 @@ const SEPARATOR_ICONS = {
 let state = null;       // the last answer of /api/state
 let group = null;       // the group on screen
 let others = false;     // the groups and channels hidden on the TV, instead of its own; asked for only once their tab is pressed
-let query = '';
+let query = '';         // looked for in every group; without it the group is on screen
+let catchupOnly = false;
 let rows = [];          // the channels loaded so far
 let total = 0;
 let listTicket = 0;     // an answer for a list no longer wanted is dropped
@@ -451,6 +452,8 @@ addEventListener('blur', () => { for (const key of [...held]) release(key, docum
 let groupsText = '';
 
 const liveAsk = (more) => ({ others: others ? 1 : null, ...more });
+/** The channels on screen: those of the group, or what was found in all of them (its own first). */
+const channelsAsk = (more) => api('channels', liveAsk({ group, q: query || null, all: query ? 1 : null, catchup: catchupOnly ? 1 : null, ...more }));
 
 async function loadGroups() {
   const which = others;
@@ -487,39 +490,39 @@ async function showOthers(on) {
   if (on === others) return;
   others = on;
   for (const b of document.querySelectorAll('[data-live]')) b.setAttribute('aria-selected', String((b.dataset.live === 'other') === on));
-  group = null; groupsText = ''; query = ''; $('search').value = '';
+  group = null; groupsText = '';
   listTicket++; loading = false; rows = []; total = 0;
   $('groups').replaceChildren(); $('live-note').textContent = ''; $('group-name').textContent = 'Channels'; $('group-count').textContent = '';
   $('channels').replaceChildren(el('div', 'empty', 'Loading…'));
   try {
     await loadGroups();
     if (on !== others) return;
-    if (group === null) $('channels').replaceChildren(el('div', 'empty', on ? 'There are no hidden channels.' : 'There are no channels.')); else await loadChannels(true);
+    if (group === null && !query) $('channels').replaceChildren(el('div', 'empty', on ? 'There are no hidden channels.' : 'There are no channels.')); else await loadChannels(true);
   } catch (e) { if (on === others) $('channels').replaceChildren(el('div', 'empty', e.message)); }
 }
 for (const b of document.querySelectorAll('[data-live]')) b.onclick = () => showOthers(b.dataset.live === 'other');
 
 function markGroup() {
-  for (const row of $('groups').querySelectorAll('.group')) row.classList.toggle('on', row.dataset.id === group);
+  for (const row of $('groups').querySelectorAll('.group')) row.classList.toggle('on', !query && row.dataset.id === group);
   const on = $('groups').querySelector('.group.on .name');
-  $('group-name').textContent = on ? on.textContent : 'Channels';
+  $('group-name').textContent = query ? (others ? 'All hidden channels' : 'All channels') : on ? on.textContent : 'Channels';
 }
 
 /** The first channels of the group (fresh), or the ones after those already here. */
 async function loadChannels(fresh) {
-  if (group === null || (loading && !fresh)) return;
+  if ((group === null && !query) || (loading && !fresh)) return;
   const ticket = ++listTicket;
   loading = true;
   const offset = fresh ? 0 : rows.length;
   try {
-    const answer = await api('channels', liveAsk({ group, q: query || null, offset, limit: PAGE }));
+    const answer = await channelsAsk({ offset, limit: PAGE });
     if (ticket !== listTicket) return;
     total = answer.total;
     if (fresh) { rows = []; $('channels').replaceChildren(); $('channels').scrollTop = 0; }
     rows.push(...answer.channels);
     for (const c of answer.channels) addChannel(c);
     if (rows.length >= total) for (const s of answer.end || []) $('channels').append(separator(s));
-    if (!rows.length) $('channels').append(el('div', 'empty', query ? 'No channels by that name in this group.' : 'No channels in this group.'));
+    if (!rows.length) $('channels').append(el('div', 'empty', nothing()));
     $('group-count').textContent = total;
     markPlaying();
   } catch (e) {
@@ -528,6 +531,9 @@ async function loadChannels(fresh) {
     if (ticket === listTicket) loading = false;
   }
 }
+
+const nothing = () => (!query ? catchupOnly ? 'No channels with catch-up in this group. Type a name to look in all of them.' : 'No channels in this group.'
+  : `No ${others ? 'hidden ' : ''}channels by that name${catchupOnly ? ' with catch-up' : ''}.${others ? '' : ' Those hidden on the TV are under Other Channels.'}`);
 
 function separator(s) {
   const e = el('div', 'sep');
@@ -580,7 +586,9 @@ function fillChannel(row, c) {
   name.append(el('span', 'name', c.name));
   if (c.catchup) name.append(catchupIcon());
   if (c.favorite) name.append(el('span', 'star', '★'));
-  mid.append(name, el('div', 'now', c.now ? `${c.now.title} · ${clock(c.now.start)} – ${clock(c.now.stop)}` : others ? c.group : 'No information'));
+  mid.append(name);
+  if (query) mid.append(el('div', 'where', [c.playlist, c.group].filter(Boolean).join(' · ')));
+  mid.append(el('div', 'now', c.now ? `${c.now.title} · ${clock(c.now.start)} – ${clock(c.now.stop)}` : others && !query ? c.group : 'No information'));
   if (c.now) mid.append(progress(c.now));
   pick.append(mid);
   if (c.recording) { const d = el('span', 'dot'); d.title = 'Recording'; pick.append(d); }
@@ -642,11 +650,19 @@ $('channels').addEventListener('scroll', () => {
   const l = $('channels');
   if (rows.length < total && l.scrollTop + l.clientHeight > l.scrollHeight - 600) loadChannels(false);
 });
+/** What's typed is looked for in every group. Empty again, the group from before is back. */
 let searchTimer = 0;
-$('search').addEventListener('input', () => {
+function find() {
   clearTimeout(searchTimer);
-  searchTimer = setTimeout(() => { query = $('search').value.trim(); loadChannels(true); }, 300);
-});
+  const text = $('search').value.trim();
+  if (text === query) return;
+  query = text;
+  markGroup();
+  if (group === null && !query) $('channels').replaceChildren(el('div', 'empty', others ? 'There are no hidden channels.' : 'There are no channels.')); else loadChannels(true);
+}
+$('search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(find, 300); });
+$('search').addEventListener('keydown', (e) => { if (e.key === 'Enter') find(); });
+$('only-catchup').addEventListener('change', () => { catchupOnly = $('only-catchup').checked; loadChannels(true); });
 
 // ---------------------------------------------------------------- going along with what plays
 
@@ -659,7 +675,7 @@ const plays = {
   recordings: () => state.saved || null,
   ondemand: () => (state.ondemand && state.ondemand.id ? [state.ondemand.id, state.ondemand.season, state.ondemand.episode].join(' ') : null),
 };
-const looking = { live: () => query || $('search').value, recordings: () => false, ondemand: () => odQuery || $('od-search').value };
+const looking = { live: () => query || $('search').value || catchupOnly, recordings: () => false, ondemand: () => odQuery || $('od-search').value };
 
 /**
  * Puts the open tab on what the TV plays, once for each thing it plays: when the page or the tab is opened, and when the
@@ -685,7 +701,7 @@ function reveal(list, row) {
 
 async function followChannel(key) {
   const at = await api('place', liveAsk({ channel: key, group }));
-  if (plays.live() !== key || at.index === undefined) return;
+  if (plays.live() !== key || at.index === undefined || query || catchupOnly) return;
   placed = { of: key, key: at.key };
   if (guideKey) { followTv(); loadGuide(); }
   if (at.others !== others) await showOthers(at.others);
@@ -709,7 +725,7 @@ async function refreshShows() {
   const all = [...list.querySelectorAll('.channel')];
   const first = Math.max(0, all.findIndex((r) => r.offsetTop + r.offsetHeight > list.scrollTop + list.offsetTop) - 5);
   try {
-    const answer = await api('channels', liveAsk({ group, q: query || null, offset: first, limit: 40 }));
+    const answer = await channelsAsk({ offset: first, limit: 40 });
     if (ticket !== listTicket) return;
     answer.channels.forEach((c, i) => {
       const row = all[first + i];

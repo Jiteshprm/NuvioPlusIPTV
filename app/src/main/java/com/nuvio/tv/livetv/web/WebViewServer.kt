@@ -127,7 +127,12 @@ internal class WebViewServer(
                 val limit = (q["limit"]?.toIntOrNull() ?: 100).coerceIn(1, 200)
                 val group = q["group"].orEmpty()
                 val text = q["q"].orEmpty().trim()
-                json(if (q["others"] == "1") liveTv.otherChannels(group, text, offset, limit) else liveTv.channels(group, text, offset, limit))
+                val catchup = q["catchup"] == "1"
+                json(when {
+                    q["all"] == "1" -> liveTv.search(group, text, catchup, others = q["others"] == "1", offset = offset, limit = limit)
+                    q["others"] == "1" -> liveTv.otherChannels(group, text, offset, limit, catchup)
+                    else -> liveTv.channels(group, text, offset, limit, catchup)
+                })
             }
             "guide" -> json(guide.channelShows(q["channel"].orEmpty()))
             "show" -> json(guide.show(q["channel"].orEmpty(), time(q["start"])))

@@ -127,7 +127,9 @@ button.held { background: var(--focus) !important; color: #111 !important; }
 .col { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .col-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px 8px; font-weight: 600; }
 .col-head #group-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.col-head input { margin-left: auto; width: min(210px, 45%); background: var(--raised); border: 1px solid transparent; border-radius: 10px; padding: 6px 10px; font-weight: 400; }
+.col-head input[type=search] { width: min(210px, 45%); background: var(--raised); border: 1px solid transparent; border-radius: 10px; padding: 6px 10px; font-weight: 400; }
+#only { display: flex; align-items: center; gap: 6px; flex: none; margin-left: auto; padding: 4px 4px 4px 0; font-size: 14px; font-weight: 400; cursor: pointer; }
+#only-catchup { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); color-scheme: dark; cursor: pointer; }
 .list { overflow-y: auto; padding: 0 8px 10px; flex: 1; scrollbar-color: #4a4a50 transparent; }
 .row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border-radius: 12px; background: transparent; border: 1px solid transparent; text-align: left; cursor: pointer; }
 .row:hover { background: #2a2a2e; }
@@ -145,6 +147,7 @@ button.held { background: var(--focus) !important; color: #111 !important; }
 .channel .mid { flex: 1; min-width: 0; }
 .channel .name, .channel .now { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .channel .now { font-size: 13px; color: var(--dim); }
+.channel .where { font-size: 12px; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .channel .title { display: flex; align-items: center; gap: 6px; }
 .channel .name { min-width: 0; }
 .channel .star { color: var(--star); flex: none; }
@@ -326,6 +329,7 @@ dialog .actions select { width: auto; max-width: 100%; }
   .keys button { min-height: 46px; }
   #panel { grid-template-columns: minmax(0, 1fr); }
   #groups-col { height: 260px; }
+  #channels-col .col-head { flex-wrap: wrap; } #channels-col .col-head #group-name { max-width: calc(100% - 50px); } #channels-col .col-head #search { flex: 1 1 150px; width: auto; min-width: 0; order: 1; } #only { order: 2; margin-left: 0; } #group-count { margin-right: auto; } #channels-col .col-head::after { content: ""; flex-basis: 100%; order: 0; }
   #rec-body.two { grid-template-columns: minmax(0, 1fr); height: auto; }
   #rec-body.two > .card:first-child { max-height: 300px; }
   .detail .poster { width: 90px; height: 135px; }

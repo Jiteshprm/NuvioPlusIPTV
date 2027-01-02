@@ -33,7 +33,7 @@ class WebViewServerTest {
     @Before fun open() {
         coEvery { onDemand.playing() } returns null
         coEvery { live.state() } returns JSONObject().put("app", "TV")
-        coEvery { live.channels(any(), any(), any(), any()) } answers { JSONObject().put("asked", args.dropLast(1).joinToString("|")) }
+        coEvery { live.channels(any(), any(), any(), any(), any()) } answers { JSONObject().put("asked", args.dropLast(2).joinToString("|")) }
         coEvery { live.zap("a|b c") } returns true
         coEvery { live.zap("gone") } returns false
         coEvery { live.zap("locked") } throws WebRemote.Refused("Locked")
@@ -115,7 +115,10 @@ class WebViewServerTest {
     @Test fun `asks for channels within bounds`() {
         assertEquals("a group|é x|0|200", ask("/api/channels?group=a%20group&q=%C3%A9+x&offset=-5&limit=9999").second.getString("asked"))
         assertEquals("||0|100", ask("/api/channels").second.getString("asked"))
-        coEvery { live.otherChannels("g", "", 0, 100) } returns JSONObject().put("asked", "others"); coEvery { live.otherGroups() } returns JSONObject().put("asked", "other groups")
+        coEvery { live.otherChannels("g", "", 0, 100, false) } returns JSONObject().put("asked", "others"); coEvery { live.otherChannels("g", "", 0, 100, true) } returns JSONObject().put("asked", "others with catch-up"); coEvery { live.otherGroups() } returns JSONObject().put("asked", "other groups")
+        coEvery { live.search("g", "rtp 1", true, false, 0, 100) } returns JSONObject().put("asked", "all with catch-up"); coEvery { live.search("", "x", false, true, 50, 10) } returns JSONObject().put("asked", "all hidden")
+        assertEquals("all with catch-up", ask("/api/channels?all=1&group=g&q=rtp+1&catchup=1").second.getString("asked")); assertEquals("all hidden", ask("/api/channels?all=1&others=1&q=x&offset=50&limit=10").second.getString("asked"))
+        assertEquals("others with catch-up", ask("/api/channels?group=g&others=1&catchup=1").second.getString("asked"))
         assertEquals("others", ask("/api/channels?group=g&others=1").second.getString("asked")); assertEquals("other groups", ask("/api/groups?others=1").second.getString("asked"))
     }
 
