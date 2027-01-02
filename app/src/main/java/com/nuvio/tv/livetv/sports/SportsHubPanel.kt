@@ -80,7 +80,7 @@ internal fun LeagueChip(league: League?, label: String, selected: Boolean, modif
                 contentAlignment = Alignment.Center
             ) {
                 if (league != null) LeagueMark(league, 30.dp)
-                else LiveText("All", color = Color.White, size = 13.sp, weight = FontWeight.Black)
+                else LiveText(stringResource(com.nuvio.tv.R.string.stream_filter_all), color = Color.White, size = 13.sp, weight = FontWeight.Black)
             }
             Spacer(Modifier.height(3.dp))
             LiveText(
@@ -218,6 +218,7 @@ internal fun GameTablePanel(
     LaunchedEffect(ev.leagueId, canHave, settings.hideScores) {
         if (!canHave || settings.hideScores || table != null) return@LaunchedEffect
         delay(350)
+        com.nuvio.tv.RemoteMotion.awaitIdle()
         failed = viewModel.repo.standings(ev.leagueId) == null
     }
     Column(modifier) {

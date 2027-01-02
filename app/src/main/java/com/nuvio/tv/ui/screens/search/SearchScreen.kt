@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.search
 
+import com.nuvio.tv.livetv.mui.muiScreenBackground
 import com.nuvio.tv.ui.util.tryRequestFocus
 import com.nuvio.tv.ui.util.isRtlLayout
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -80,12 +81,14 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import com.nuvio.tv.ui.util.recompositionHighlighter
 import com.nuvio.tv.ui.util.dpadRepeatThrottle
 import com.nuvio.tv.ui.util.ImeTeardownKeyBypass
 import com.nuvio.tv.ui.util.imeTeardownKeyBypass
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -641,6 +644,9 @@ fun SearchScreen(
     }
 
     val imeTeardownKeyBypass = remember { ImeTeardownKeyBypass() }
+    val searchOrigin by com.nuvio.tv.livetv.ui.LiveTvSearchBridge.origin.collectAsStateWithLifecycle()
+    val fromOurPages = searchOrigin == com.nuvio.tv.livetv.ui.LiveTvSearchBridge.GUIDE ||
+        searchOrigin == com.nuvio.tv.livetv.ui.LiveTvSearchBridge.ON_DEMAND
 
     Box(
         modifier = Modifier
@@ -654,7 +660,8 @@ fun SearchScreen(
                 }
                 false
             }
-            .background(NuvioTheme.colors.Background),
+            // Live TV fork: opened from the guide or On Demand, it keeps their background.
+            .then(if (fromOurPages) Modifier.muiScreenBackground() else Modifier.background(NuvioTheme.colors.Background)),
         contentAlignment = Alignment.TopCenter
     ) {
         // Live TV fork: a channel picked in the results plays behind them (TiviMate style).
@@ -1348,7 +1355,7 @@ private fun RecentSearchesSection(
 }
 
 @Composable
-private fun SearchInputField(
+internal fun SearchInputField(
     modifier: Modifier = Modifier,
     query: String,
     canMoveToResults: Boolean,
@@ -1519,7 +1526,11 @@ private fun SearchInputField(
         var fieldValue by remember {
             mutableStateOf(TextFieldValue(text = query, selection = TextRange(query.length)))
         }
+        var awaitingQueryLayout by remember { mutableStateOf(false) }
         if (fieldValue.text != query) {
+            // Removing a focused history row can return focus here before Compose measures
+            // the new text. The IME would look up the end cursor in the old, empty layout.
+            awaitingQueryLayout = fieldValue.text.isBlank() && query.isNotBlank()
             // External change (voice, recent search, clear): keep the cursor at the end.
             fieldValue = TextFieldValue(text = query, selection = TextRange(query.length))
         }
@@ -1538,8 +1549,13 @@ private fun SearchInputField(
                 .weight(1f)
                 .focusRequester(searchFocusRequester)
                 .focusProperties {
-                    canFocus = isScreenActive
+                    canFocus = isScreenActive && !awaitingQueryLayout
                 }
+                .then(
+                    if (awaitingQueryLayout) {
+                        Modifier.onGloballyPositioned { awaitingQueryLayout = false }
+                    } else Modifier
+                )
                 .onFocusChanged { focusState ->
                     if (focusState.isFocused) focusGainedAtMs = SystemClock.uptimeMillis()
                     onSearchFieldFocusChanged(focusState.isFocused)

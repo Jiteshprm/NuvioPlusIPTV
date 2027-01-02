@@ -1,5 +1,7 @@
 package com.nuvio.tv.livetv.home
 
+import androidx.compose.ui.graphics.toArgb
+import com.nuvio.tv.livetv.inAppLanguage
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.livetv.data.LiveTvPreferences
@@ -44,7 +46,7 @@ class HomeLiveRowsViewModel @Inject constructor(
     channelStore: com.nuvio.tv.livetv.data.LiveTvChannelStore,
     private val recorder: com.nuvio.tv.livetv.record.LiveTvRecorder,
     private val homeRows: HomeLiveRows,
-    sportsRepo: com.nuvio.tv.livetv.sports.SportsRepository,
+    private val sportsRepo: com.nuvio.tv.livetv.sports.SportsRepository,
     @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
     private val posterResolver: com.nuvio.tv.livetv.data.LiveTvPosterResolver
 ) : ViewModel() {
@@ -62,7 +64,7 @@ class HomeLiveRowsViewModel @Inject constructor(
      * long is left, what's next) over the show's own backdrop from your addons when there is
      * one, else the channel's logo on its colour (drawn on the device, so there's always a picture).
      */
-    fun focusChannel(rowKey: String, entry: LiveTvViewModel.HomeRowEntry) {
+    fun focusChannel(rowKey: String, entry: LiveTvViewModel.HomeRowEntry, showNumber: Boolean = true) {
         val ch = entry.channel
         val p = entry.now
         val cardKey = rowKey + "|" + ch.key
@@ -72,10 +74,18 @@ class HomeLiveRowsViewModel @Inject constructor(
             val clock24 = use24h.value
             val now = System.currentTimeMillis()
             fun hero(backdrop: String, description: String?) =
-                channelHero(appContext, rowKey, entry, clock24, now, backdrop, description)
+                channelHero(appContext, rowKey, entry, clock24, now, backdrop, description, showNumber)
             // Straight away: the channel's own picture (drawn once, then kept).
             val drawn = LiveHeroArt.channel(appContext, ch.logo, ch.name, null)
             drawn?.let { LiveHomeHero.show(hero(it, null)) }
+            // A game: both teams, in the design picked in Sports settings.
+            if (p != null) {
+                val game = kotlinx.coroutines.withContext(Dispatchers.Default) {
+                    if (!sportsRepo.settings.value.showInSidebar) null
+                    else com.nuvio.tv.livetv.record.RecordingGames.find(sportsRepo, ch.key, p)
+                }
+                if (game != null) gameArt(game)?.let { LiveHomeHero.show(hero(it, p.description)); return@launch }
+            }
             // Then the show's own backdrop, when your addons know the show.
             val title = p?.title?.takeIf { it.isNotBlank() } ?: return@launch
             delay(250) // only for a card you stay on
@@ -118,9 +128,9 @@ class HomeLiveRowsViewModel @Inject constructor(
                 pre && ev.hasTime -> {
                     val m = ((ev.startMs - now) / 60_000L).toInt()
                     listOfNotNull(when {
-                        m <= 0 -> appContext.getString(com.nuvio.tv.R.string.home_hero_starting)
-                        m < 60 -> appContext.getString(com.nuvio.tv.R.string.home_hero_starts_in_min, m)
-                        m < 6 * 60 -> appContext.getString(com.nuvio.tv.R.string.home_hero_starts_in_hours, m / 60, m % 60)
+                        m <= 0 -> appContext.inAppLanguage().getString(com.nuvio.tv.R.string.home_hero_starting)
+                        m < 60 -> appContext.inAppLanguage().getString(com.nuvio.tv.R.string.home_hero_starts_in_min, m)
+                        m < 6 * 60 -> appContext.inAppLanguage().getString(com.nuvio.tv.R.string.home_hero_starts_in_hours, m / 60, m % 60)
                         else -> null
                     })
                 }
@@ -133,22 +143,7 @@ class HomeLiveRowsViewModel @Inject constructor(
             val watchOn = game.channels.map { it.channel.name }.distinct().take(3)
                 .ifEmpty { ev.broadcasts.distinct().take(3) }
             val description = listOfNotNull(com.nuvio.tv.livetv.sports.displaySubtitle(appContext, ev), ev.about).firstOrNull { it.isNotBlank() }
-            val away = ev.away
-            val home = ev.home
-            val art = if (away != null && home != null) {
-                fun color(t: com.nuvio.tv.livetv.sports.TeamInfo): Int? =
-                    t.takeIf { it.color != null || it.altColor != null }?.let {
-                        android.graphics.Color.argb(255,
-                            (com.nuvio.tv.livetv.sports.teamColor(it).red * 255).toInt(),
-                            (com.nuvio.tv.livetv.sports.teamColor(it).green * 255).toInt(),
-                            (com.nuvio.tv.livetv.sports.teamColor(it).blue * 255).toInt())
-                    }
-                LiveHeroArt.game(
-                    appContext,
-                    away.team.logo, away.team.abbr.ifBlank { away.team.name }, color(away.team),
-                    home.team.logo, home.team.abbr.ifBlank { home.team.name }, color(home.team)
-                )
-            } else {
+            val art = if (sides.size == 2) gameArt(ev) else {
                 val ch = game.channels.firstOrNull()?.channel
                 val tint = league?.color?.toInt()
                 LiveHeroArt.channel(appContext, ch?.logo, ch?.name ?: league?.name ?: ev.title, tint)
@@ -166,6 +161,19 @@ class HomeLiveRowsViewModel @Inject constructor(
         }
     }
 
+    /** The big picture for a game with two teams (null for other events): the teams in the order and colours of its card. */
+    private suspend fun gameArt(ev: com.nuvio.tv.livetv.sports.SportsEvent): String? {
+        val sport = com.nuvio.tv.livetv.sports.SportsCatalog.league(ev.leagueId)?.sport
+        val sides = if (sport != null) ev.ordered(sport) else ev.sides
+        if (sides.size != 2) return null
+        suspend fun color(t: com.nuvio.tv.livetv.sports.TeamInfo): Int = com.nuvio.tv.livetv.mui.teamPaint(t).toArgb()
+        val (a, b) = sides.map { it.team }
+        return LiveHeroArt.game(
+            appContext, com.nuvio.tv.livetv.mui.CardStyles.current, LiveTvLauncherRows.keptCardColor(appContext),
+            a.logo, a.abbr.ifBlank { a.name }, color(a), b.logo, b.abbr.ifBlank { b.name }, color(b)
+        )
+    }
+
     /** "Today 7:30 PM", "Tomorrow 1:00 PM", "Sat 3:00 PM". */
     private fun dayAndTime(startMs: Long, now: Long, use24h: Boolean): String {
         val clock = com.nuvio.tv.livetv.ui.formatClock(startMs, use24h)
@@ -177,12 +185,12 @@ class HomeLiveRowsViewModel @Inject constructor(
         cal.timeInMillis = startMs
         val day = cal.get(java.util.Calendar.YEAR) * 1000 + cal.get(java.util.Calendar.DAY_OF_YEAR)
         return when (day) {
-            today -> appContext.getString(com.nuvio.tv.R.string.home_rows_upcoming_today, clock)
-            tomorrow -> appContext.getString(com.nuvio.tv.R.string.home_rows_upcoming_tomorrow, clock)
+            today -> appContext.inAppLanguage().getString(com.nuvio.tv.R.string.home_rows_upcoming_today, clock)
+            tomorrow -> appContext.inAppLanguage().getString(com.nuvio.tv.R.string.home_rows_upcoming_tomorrow, clock)
             else -> {
                 val locale = appContext.resources.configuration.locales[0]
                 val weekday = java.text.SimpleDateFormat("EEE", locale).format(java.util.Date(startMs))
-                appContext.getString(com.nuvio.tv.R.string.home_rows_upcoming_day, weekday, clock)
+                appContext.inAppLanguage().getString(com.nuvio.tv.R.string.home_rows_upcoming_day, weekday, clock)
             }
         }
     }
@@ -334,14 +342,11 @@ class HomeLiveRowsViewModel @Inject constructor(
     fun play(channel: LiveChannel, groupId: String?) {
         if (groupId != null) session.currentGroupId.value = groupId
         // Another channel from a provider that's recording: the recording holds a connection.
-        recorder.recordings.value.firstOrNull {
-            it.isRecording && it.channelKey != channel.key &&
-                repository.channels.value.firstOrNull { c -> c.key == it.channelKey }?.sourceId == channel.sourceId
-        }?.let { rec ->
+        recordingElsewhere(recorder.recordings.value, channel, repository.channels.value)?.let { rec ->
             if (playback.playingChannel?.key != channel.key) {
                 com.nuvio.tv.livetv.record.LiveTvNotice.showOnce(
                     "rec-connection:${rec.id}",
-                    appContext.getString(com.nuvio.tv.R.string.iptv_rec_connection_in_use, rec.title)
+                    appContext.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_rec_connection_in_use, rec.title)
                 )
             }
         }
@@ -355,6 +360,8 @@ class HomeLiveRowsViewModel @Inject constructor(
 
     /** Home's On Demand rows, as Nuvio catalog rows (by row id). */
     fun setVodRows(rows: Map<String, com.nuvio.tv.domain.model.CatalogRow>) = homeRows.setVodRows(rows)
+
+    fun setTileRows(rows: Map<String, com.nuvio.tv.domain.model.Collection>) = homeRows.setTileRows(rows)
 
     fun setSavedRows(rows: Map<String, com.nuvio.tv.domain.model.CatalogRow>) = homeRows.setSavedRows(rows)
 
@@ -378,13 +385,14 @@ internal fun channelHero(
     now: Long,
     backdrop: String = "",
     description: String? = null,
+    showNumber: Boolean = true,
 ): LiveHero {
     val ch = entry.channel
     val p = entry.now
     val cardKey = rowKey + "|" + ch.key
     val status = if (p != null) listOfNotNull(
         com.nuvio.tv.livetv.ui.formatClock(p.startMs, clock24) + " – " + com.nuvio.tv.livetv.ui.formatClock(p.stopMs, clock24),
-        ((p.stopMs - now) / 60_000L).toInt().takeIf { it > 0 }?.let { appContext.getString(com.nuvio.tv.R.string.home_hero_min_left, it) }
+        ((p.stopMs - now) / 60_000L).toInt().takeIf { it > 0 }?.let { appContext.inAppLanguage().getString(com.nuvio.tv.R.string.home_hero_min_left, it) }
     ) else emptyList()
     val progress = p?.let { ((now - it.startMs).toFloat() / (it.stopMs - it.startMs).coerceAtLeast(1L)).coerceIn(0f, 1f) }
     val next = entry.next?.takeIf { it.title.isNotBlank() }
@@ -392,7 +400,7 @@ internal fun channelHero(
         rowKey = rowKey, cardKey = cardKey,
         title = p?.title?.takeIf { it.isNotBlank() } ?: ch.name,
         channelLogo = ch.logo?.takeIf { it.isNotBlank() },
-        channelNumber = ch.number.takeIf { it > 0 }?.toString(),
+        channelNumber = ch.number.takeIf { showNumber && it > 0 }?.toString(),
         channelName = ch.name,
         live = p != null,
         status = status,

@@ -115,6 +115,8 @@ internal object BarPart {
     const val NEXT = "next"
     const val RECENT = "recent"
     const val BELL = "bell"
+    /** The Play / Pause button while watching live. It always shows when there is something to resume or move through. */
+    const val PLAY = "play"
 
     /** In the order the toggles show, with what each is called there. */
     val ALL: List<Triple<String, Int, Int?>> = listOf(
@@ -127,7 +129,8 @@ internal object BarPart {
         Triple(CLOCK, R.string.sharing_f_live_clock_mode, null),
         Triple(NEXT, R.string.iptv_settings_bar_up_next, null),
         Triple(RECENT, R.string.iptv_settings_bar_quick_channels, R.string.iptv_settings_bar_quick_channels_hint),
-        Triple(BELL, R.string.iptv_settings_bar_bell, R.string.iptv_settings_bar_bell_hint)
+        Triple(BELL, R.string.iptv_settings_bar_bell, R.string.iptv_settings_bar_bell_hint),
+        Triple(PLAY, R.string.remote_action_play_pause, null)
     )
 
     fun parse(raw: String): Set<String> = raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
@@ -151,7 +154,9 @@ internal object BarPart {
 }
 
 /** Which controls the bar offers: back 30 / forward 30 only where you can skip, and the gear. */
-internal fun panelControls(mode: PanelMode, paused: Boolean, canSkip: Boolean, bell: Boolean = false, pin: Boolean = false, backups: Boolean = false, sports: Boolean = false, game: Boolean = false, recording: Boolean = false, video: Boolean = false, quality: Boolean = false): List<PanelControl> = buildList {
+internal fun panelControls(mode: PanelMode, paused: Boolean, canSkip: Boolean, bell: Boolean = false, pin: Boolean = false, backups: Boolean = false, sports: Boolean = false, game: Boolean = false, recording: Boolean = false, video: Boolean = false, quality: Boolean = false, play: Boolean = true): List<PanelControl> = buildList {
+    // Switched off in Play bar layout: gone only while live and playing, so a paused channel can always be resumed.
+    val showPlay = play || paused || recording || mode != PanelMode.LIVE
     // Modern Interface: Up to seek whenever the buffer can be moved through, a Go live button while behind
     // live, and no 30-second skip buttons; the rest of the bar is the same as the classic one.
     if (ModernLook.on && video) {
@@ -168,7 +173,7 @@ internal fun panelControls(mode: PanelMode, paused: Boolean, canSkip: Boolean, b
         // Multiview, More; plus play/pause (remotes without a play key) and the pin and bell when they apply.
         if (canSkip) add(PanelControl.TIMELINE)
         if (mode != PanelMode.LIVE && !recording) add(PanelControl.LIVE)
-        add(PanelControl.PLAY)
+        if (showPlay) add(PanelControl.PLAY)
         add(PanelControl.GUIDE)
         if (!recording) add(PanelControl.CHANNELS)
         if (game) add(PanelControl.GAME)
@@ -186,7 +191,7 @@ internal fun panelControls(mode: PanelMode, paused: Boolean, canSkip: Boolean, b
     // The timeline itself can be grabbed (Up from the buttons) and moved with ◀ / ▶.
     if (transport && canSkip) add(PanelControl.TIMELINE)
     if (transport && canSkip) add(PanelControl.BACK)
-    add(PanelControl.PLAY)
+    if (showPlay) add(PanelControl.PLAY)
     if (transport && canSkip) add(PanelControl.FORWARD)
     // Sports: the game panel over the video (live table, events, stats), only while a live game is on.
     if (game) add(PanelControl.GAME)
@@ -199,6 +204,10 @@ internal fun panelControls(mode: PanelMode, paused: Boolean, canSkip: Boolean, b
     if (sports) add(PanelControl.SPORTS)
     add(PanelControl.MORE)
 }
+
+/** The button highlighted for [focus]: the first one when Play / Pause is switched off. */
+internal fun shownFocus(focus: PanelControl?, controls: List<PanelControl>): PanelControl? =
+    if (focus == PanelControl.PLAY && focus !in controls) controls.firstOrNull { it != PanelControl.TIMELINE } else focus
 
 /** The glass behind the bar and the gear panel: the theme's background, see-through. */
 @Composable
@@ -301,11 +310,16 @@ internal fun LiveTvPlayerPanel(
     favoriteOn: Boolean = false,
     recordingOn: Boolean = false,
     playingRecording: Boolean = false,
+    /** Modern bar: the seek preview card stays up until this elapsed time (set on every seek). */
+    seekPreviewUntilMs: Long = 0L,
+    /** The game on this channel (or in the replay), for its card in the poster's place. */
+    game: com.nuvio.tv.livetv.sports.SportsEvent? = null,
+    gameAired: Boolean = false,
 ) {
     if (ModernLook.on) {
         ModernPlayBar(
             channel = channel, mode = mode, full = full, title = title, meta = meta, description = description,
-            poster = poster, showPosters = showPosters, timeline = timeline, paused = paused, controls = controls,
+            poster = poster, game = game, gameAired = gameAired, showPosters = showPosters, timeline = timeline, paused = paused, controls = controls,
             focused = focused, clock = clock, resolution = resolution, showNumber = showNumber,
             nextTitle = nextTitle, nextTime = nextTime, catchupAvailable = catchupAvailable,
             recent = recent, recentFocus = recentFocus, games = games, hideScores = hideScores, use24h = use24h,
@@ -314,6 +328,7 @@ internal fun LiveTvPlayerPanel(
             background = background, hidden = hidden, bellOn = bellOn, pinOn = pinOn,
             onBackupsBounds = onBackupsBounds, programAt = programAt,
             audioLabel = audioLabel, favoriteOn = favoriteOn, recordingOn = recordingOn, playingRecording = playingRecording,
+            seekPreviewUntilMs = seekPreviewUntilMs,
         )
         return
     }
@@ -794,11 +809,13 @@ internal fun RowHeader(lists: List<PanelRowTab>, selected: PanelRowTab, pillsFoc
         }
         Spacer(Modifier.width(10.dp))
         val games = selected.kind == PanelRowTab.Kind.GAMES
-        val keys = if (pillsFocused) listOf("◀ ▶" to stringResource(R.string.iptv_panel_hint_switch_list), "▼" to if (games) stringResource(R.string.iptv_panel_hint_games) else stringResource(R.string.iptv_panel_hint_channels), "BACK" to stringResource(R.string.iptv_panel_hint_close_row))
+        // In a mirrored row the pair is laid out right to left; written this way round it still points outward.
+        val sideways = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) "▶ ◀" else "◀ ▶"
+        val keys = if (pillsFocused) listOf(sideways to stringResource(R.string.iptv_panel_hint_switch_list), "▼" to if (games) stringResource(R.string.iptv_panel_hint_games) else stringResource(R.string.iptv_panel_hint_channels), "BACK" to stringResource(R.string.iptv_panel_hint_close_row))
         else listOfNotNull(
             if (lists.size > 1) "▲" to stringResource(R.string.iptv_panel_hint_pick_list) else null,
             if (lists.size > 1) "▼" to stringResource(R.string.iptv_panel_hint_next_list) else null,
-            "◀ ▶" to if (games) stringResource(R.string.iptv_panel_hint_games) else stringResource(R.string.iptv_panel_hint_channels),
+            sideways to if (games) stringResource(R.string.iptv_panel_hint_games) else stringResource(R.string.iptv_panel_hint_channels),
             "OK" to if (games) stringResource(R.string.iptv_panel_hint_game_info) else stringResource(R.string.iptv_panel_hint_watch),
             "BACK" to stringResource(R.string.iptv_panel_hint_close_row)
         )

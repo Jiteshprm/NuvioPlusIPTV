@@ -10,7 +10,9 @@ import com.nuvio.tv.ui.theme.NuvioTheme
 
 import android.graphics.ColorSpace
 import android.os.Build
+import android.os.SystemClock
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -42,6 +44,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -73,6 +76,10 @@ import coil3.request.ImageRequest
 import coil3.request.colorSpace
 import coil3.request.crossfade
 import com.nuvio.tv.domain.model.MetaPreview
+import com.nuvio.tv.ui.screens.home.HERO_BACKDROP_HOLD_MS
+import com.nuvio.tv.ui.screens.home.HeroBackdropSlotController
+import com.nuvio.tv.ui.screens.home.HeroBackdropSlots
+import com.nuvio.tv.ui.screens.home.heroBackdropFadeSpec
 import com.nuvio.tv.ui.util.contentTextDirection
 import com.nuvio.tv.ui.util.formatHeroRuntime
 import com.nuvio.tv.ui.util.LocalRecompositionHighlighterEnabled
@@ -80,6 +87,7 @@ import com.nuvio.tv.ui.util.localizedContentType
 import com.nuvio.tv.ui.util.localizedGenreLabel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.snapshotFlow
 
 private const val AUTO_ADVANCE_INTERVAL_MS = 10000L
@@ -112,7 +120,10 @@ fun HeroCarousel(
     mdbListShowOnHero: Boolean = false,
     mdbListRatingOrder: List<String> = com.nuvio.tv.domain.model.MDBListSettings.DEFAULT_RATING_ORDER,
     descriptionAutoScrollEnabled: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Live TV fork: how tall it is (On Demand's top bar takes the first part), and where its text starts. */
+    height: Dp = 400.dp,
+    textStart: Dp = Dp.Unspecified
 ) {
     if (items.isEmpty()) return
 
@@ -159,7 +170,7 @@ fun HeroCarousel(
                 else
                     Modifier.fillMaxWidth()
             )
-            .height(400.dp)
+            .height(height)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged {
                 isFocused = it.hasFocus || it.isFocused
@@ -199,6 +210,14 @@ fun HeroCarousel(
                 }
             }
     ) {
+        if (showBackdrop) {
+            HeroCarouselBackdrop(
+                item = items[safeActiveIndex],
+                fullPage = false,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
         // Crossfade between slides
         Crossfade(
             targetState = safeActiveIndex,
@@ -209,10 +228,10 @@ fun HeroCarousel(
             HeroCarouselSlide(
                 item = item,
                 showImdbRatings = showImdbRatings,
-                showBackdrop = showBackdrop,
                 mdbListShowOnHero = mdbListShowOnHero,
                 mdbListRatingOrder = mdbListRatingOrder,
                 descriptionAutoScrollEnabled = descriptionAutoScrollEnabled,
+                textStart = textStart,
                 onDescriptionScrollHoldChanged = { hold ->
                     // A slide can only clear its own hold, so the outgoing slide in the
                     // crossfade can't release the new one, and a slide without a
@@ -267,10 +286,10 @@ fun HeroCarousel(
 private fun HeroCarouselSlide(
     item: MetaPreview,
     showImdbRatings: Boolean,
-    showBackdrop: Boolean,
     mdbListShowOnHero: Boolean = false,
     mdbListRatingOrder: List<String> = com.nuvio.tv.domain.model.MDBListSettings.DEFAULT_RATING_ORDER,
     descriptionAutoScrollEnabled: Boolean = false,
+    textStart: Dp = Dp.Unspecified,
     onDescriptionScrollHoldChanged: (Boolean) -> Unit = {}
 ) {
     val highlighterEnabled = LocalRecompositionHighlighterEnabled.current
@@ -333,18 +352,10 @@ private fun HeroCarouselSlide(
             .fillMaxSize()
             .then(if (highlighterEnabled) Modifier.recompositionHighlighter() else Modifier)
     ) {
-        if (showBackdrop) {
-            HeroCarouselBackdrop(
-                item = item,
-                fullPage = false,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = NuvioTheme.spacing.xxxl, bottom = NuvioTheme.spacing.xxxl, end = NuvioTheme.spacing.xxxl)
+                .padding(start = if (textStart != Dp.Unspecified) textStart else NuvioTheme.spacing.xxxl, bottom = NuvioTheme.spacing.xxxl, end = NuvioTheme.spacing.xxxl)
                 .fillMaxWidth(0.42f),
             verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)
         ) {
@@ -514,6 +525,8 @@ internal fun HeroCarouselBackdrop(
             .build()
     }
     val bgColor = NuvioTheme.colors.Background
+    // Live TV fork: in On Demand the picture itself fades out, onto that page's own background.
+    val fadeMode = if (com.nuvio.tv.livetv.mui.LocalPageCoat.current == null) BlendMode.SrcOver else BlendMode.DstOut
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
     Box(
@@ -571,22 +584,40 @@ internal fun HeroCarouselBackdrop(
                 drawRect(
                     brush = bottomGradient,
                     topLeft = Offset(0f, bottomStartY),
-                    size = Size(size.width, size.height - bottomStartY)
+                    size = Size(size.width, size.height - bottomStartY),
+                    blendMode = fadeMode
                 )
                 drawRect(
                     brush = leftGradient,
                     topLeft = Offset(if (isRtl) size.width - leftEndX else 0f, 0f),
-                    size = Size(leftEndX, size.height)
+                    size = Size(leftEndX, size.height),
+                    blendMode = fadeMode
                 )
             }
         }
     ) {
-        AsyncImage(
-            model = backgroundModel,
-            contentDescription = null,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop,
-            alignment = Alignment.TopCenter
+        HeroCarouselPicture(backgroundModel)
+    }
+}
+
+@Composable
+private fun HeroCarouselPicture(model: ImageRequest) {
+    val slots = remember { HeroBackdropSlotController(initialModel = model) }
+    val blend = remember { Animatable(0f) }
+    LaunchedEffect(model) {
+        val requestedAt = SystemClock.uptimeMillis()
+        slots.applyTransition(
+            newModel = model,
+            currentBlend = { blend.value },
+            isTrailerOverlayVisible = { false },
+            snapBlend = { target -> blend.snapTo(target) },
+            animateBlend = { target ->
+                withTimeoutOrNull(HERO_BACKDROP_HOLD_MS) {
+                    snapshotFlow { slots.activeModel == null || slots.loadedImageModel == model }.first { it }
+                }
+                blend.animateTo(targetValue = target, animationSpec = heroBackdropFadeSpec(requestedAt))
+            }
         )
     }
+    HeroBackdropSlots(slots, Alignment.TopCenter) { slot -> slots.slotAlpha(slot, blend.value) }
 }

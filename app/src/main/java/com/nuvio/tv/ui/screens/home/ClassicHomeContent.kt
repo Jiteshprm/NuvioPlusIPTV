@@ -1,5 +1,8 @@
 package com.nuvio.tv.ui.screens.home
 
+import com.nuvio.tv.livetv.mui.LocalPageCoat
+import com.nuvio.tv.livetv.mui.pageCoat
+import com.nuvio.tv.livetv.mui.homeLayoutBackground
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.activity.compose.BackHandler
@@ -71,6 +74,8 @@ import com.nuvio.tv.ui.components.HeroCarouselBackdrop
 import com.nuvio.tv.ui.components.LoadingIndicator
 import com.nuvio.tv.ui.components.LocalStartupSplashEnabled
 import com.nuvio.tv.ui.components.PosterCardStyle
+import com.nuvio.tv.ui.components.continueWatchingImageModel
+import com.nuvio.tv.ui.components.continueWatchingUsesEpisodeThumbnails
 import androidx.compose.ui.res.stringResource
 import androidx.tv.material3.MaterialTheme
 import com.nuvio.tv.R
@@ -114,7 +119,9 @@ fun ClassicHomeContent(
     onSaveFocusState: (Int, Int, String?, Map<String, String>, Map<String, Int>, Map<String, String>, Int, Int) -> Unit,
     onFocusedRowKeyChanged: (String?) -> Unit = {},
     scrollToTopTrigger: Int = 0,
-    onRequestLazyCatalogLoad: (String) -> Unit = {}
+    onRequestLazyCatalogLoad: (String) -> Unit = {},
+    /** Live TV fork: room at the top for On Demand's top bar (the banner's picture still starts behind it). */
+    topInset: androidx.compose.ui.unit.Dp = 0.dp
 ) {
     // Live TV fork: where the Live TV row goes (null = hidden).
     val homeVideos = com.nuvio.tv.mediaextras.rememberHomeVideos(uiState.continueWatchingEnabled)
@@ -376,10 +383,10 @@ fun ClassicHomeContent(
     val stableTrailerPreviewAudioUrls = remember { androidx.compose.runtime.mutableStateOf(trailerPreviewAudioUrls) }
         .apply { value = trailerPreviewAudioUrls }
     var focusedArtwork by remember { mutableStateOf<ClassicFocusArtwork?>(null) }
-    var activeHeroItem by remember(uiState.heroItems.firstOrNull()?.id) {
-        mutableStateOf(uiState.heroItems.firstOrNull())
-    }
     val savedHeroIndex = rememberSaveable { mutableIntStateOf(0) }
+    var activeHeroItem by remember(uiState.heroItems.firstOrNull()?.id) {
+        mutableStateOf(uiState.heroItems.getOrNull(savedHeroIndex.intValue) ?: uiState.heroItems.firstOrNull())
+    }
     val latestOnItemFocus by rememberUpdatedState(onItemFocus)
     val latestOnRequestTrailerPreview by rememberUpdatedState(onRequestTrailerPreview)
 
@@ -391,6 +398,7 @@ fun ClassicHomeContent(
             if (item == null) return@collectLatest
             if (stableTrailerPreviewUrls.value.containsKey(item.id)) return@collectLatest
             delay(150)
+            com.nuvio.tv.RemoteMotion.awaitIdle()
             if (focusedCatalogItem?.id != item.id) return@collectLatest
             latestOnRequestTrailerPreview(item)
         }
@@ -490,13 +498,15 @@ fun ClassicHomeContent(
             }
         }
     }
-    val catalogFocusBackdropVisible = remember(immersiveBackdropAlpha) {
-        derivedStateOf { immersiveBackdropAlpha.value <= 0f }
+    val catalogFocusBackdropVisible = remember(immersiveBackdropAlpha, heroVisible) {
+        derivedStateOf { !heroVisible || immersiveBackdropAlpha.value <= 0f }
     }
     val immersiveBackdropVisible = remember(immersiveBackdropAlpha) {
         derivedStateOf { immersiveBackdropAlpha.value > 0f }
     }
     val backgroundColor = NuvioTheme.colors.Background
+    // Live TV fork: On Demand's own background (null on Home).
+    val pageCoat = LocalPageCoat.current
     CompositionLocalProvider(
         LocalBringIntoViewSpec provides verticalBringIntoViewSpec,
         LocalFastScrollActive provides isFastScrollingState,
@@ -505,7 +515,7 @@ fun ClassicHomeContent(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(backgroundColor)
+            .homeLayoutBackground()
     ) {
     if (heroVisible) {
         ClassicImmersiveHeroBackdrop(
@@ -516,24 +526,30 @@ fun ClassicHomeContent(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .drawBehind {
-                val coverAlpha = 1f - immersiveBackdropAlpha.value
-                if (coverAlpha > 0f && coverAlpha < 1f) {
-                    drawRect(color = backgroundColor, alpha = coverAlpha)
+            .then(
+                if (pageCoat == null) Modifier.drawBehind {
+                    val coverAlpha = 1f - immersiveBackdropAlpha.value
+                    if (coverAlpha > 0f && coverAlpha < 1f) {
+                        drawRect(color = backgroundColor, alpha = coverAlpha)
+                    }
+                } else Modifier.pageCoat(pageCoat) {
+                    val coverAlpha = 1f - immersiveBackdropAlpha.value
+                    if (coverAlpha < 1f) coverAlpha else 0f
                 }
-            }
+            )
     )
     ClassicFocusGradientBackdrop(
         artworkProvider = { focusedArtwork },
         enabled = uiState.classicFocusGradientEnabled,
         visibleProvider = { catalogFocusBackdropVisible.value },
-        updatesPausedProvider = { isVerticalScrollingState.value },
+        updatesPausedProvider = { isFastScrolling },
         modifier = Modifier.fillMaxSize()
     )
     LazyColumn(
         state = columnListState,
         modifier = Modifier
             .fillMaxSize()
+            .padding(top = topInset)
             .onFocusChanged { contentHasFocus.value = it.hasFocus }
             .focusRequester(contentFocusRequester)
             .focusRestorer()
@@ -613,6 +629,7 @@ fun ClassicHomeContent(
                         if (idx >= 0) savedHeroIndex.intValue = idx
                     },
                     showBackdrop = false,
+                    height = 400.dp - topInset,
                     onItemFocus = handleHeroFocus,
                     initialActiveIndex = savedHeroIndex.intValue,
                     onItemClick = { item ->
@@ -640,16 +657,17 @@ fun ClassicHomeContent(
                         cwPendingScrollToStart.intValue = 0
                     }
                 }
+                val cardItems = remember(
+                    uiState.continueWatchingItems,
+                    uiState.customPosterUrlPattern,
+                    uiState.customPosterEnabledScreens,
+                ) {
+                    uiState.continueWatchingItems.withCustomPosterUrls(
+                        com.nuvio.tv.core.poster.patternForScreen(uiState.customPosterUrlPattern, com.nuvio.tv.core.poster.CustomPosterScreen.CONTINUE_WATCHING, uiState.customPosterEnabledScreens)
+                    )
+                }
                 ContinueWatchingSection(
-                    items = remember(
-                        uiState.continueWatchingItems,
-                        uiState.customPosterUrlPattern,
-                        uiState.customPosterEnabledScreens,
-                    ) {
-                        uiState.continueWatchingItems.withCustomPosterUrls(
-                            com.nuvio.tv.core.poster.patternForScreen(uiState.customPosterUrlPattern, com.nuvio.tv.core.poster.CustomPosterScreen.CONTINUE_WATCHING, uiState.customPosterEnabledScreens)
-                        )
-                    },
+                    items = cardItems,
                     onItemClick = { item ->
                         onContinueWatchingClick(item)
                     },
@@ -687,8 +705,8 @@ fun ClassicHomeContent(
                         cwFocusedIndex.intValue = itemIndex
                         onFocusedRowKeyChanged(null)
                         if (uiState.classicFocusGradientEnabled) {
-                            focusedArtwork = uiState.continueWatchingItems.getOrNull(itemIndex)
-                                ?.toClassicFocusArtwork(uiState.focusedPosterBackdropExpandEnabled)
+                            focusedArtwork = cardItems.getOrNull(itemIndex)
+                                ?.toClassicFocusArtwork(uiState.continueWatchingCardStyle, uiState.useEpisodeThumbnailsInCw)
                         }
                     },
                     blurUnwatchedEpisodes = uiState.blurUnwatchedEpisodes,
@@ -723,16 +741,17 @@ fun ClassicHomeContent(
                         upcomingPendingScrollToStart.intValue = 0
                     }
                 }
+                val cardItems = remember(
+                    uiState.upcomingItems,
+                    uiState.customPosterUrlPattern,
+                    uiState.customPosterEnabledScreens,
+                ) {
+                    uiState.upcomingItems.withCustomPosterUrls(
+                        com.nuvio.tv.core.poster.patternForScreen(uiState.customPosterUrlPattern, com.nuvio.tv.core.poster.CustomPosterScreen.CONTINUE_WATCHING, uiState.customPosterEnabledScreens)
+                    )
+                }
                 ContinueWatchingSection(
-                    items = remember(
-                        uiState.upcomingItems,
-                        uiState.customPosterUrlPattern,
-                        uiState.customPosterEnabledScreens,
-                    ) {
-                        uiState.upcomingItems.withCustomPosterUrls(
-                            com.nuvio.tv.core.poster.patternForScreen(uiState.customPosterUrlPattern, com.nuvio.tv.core.poster.CustomPosterScreen.CONTINUE_WATCHING, uiState.customPosterEnabledScreens)
-                        )
-                    },
+                    items = cardItems,
                     title = stringResource(R.string.upcoming_section_title),
                     onItemClick = { item ->
                         onContinueWatchingClick(item)
@@ -771,8 +790,8 @@ fun ClassicHomeContent(
                         cwFocusedIndex.intValue = itemIndex
                         onFocusedRowKeyChanged(null)
                         if (uiState.classicFocusGradientEnabled) {
-                            focusedArtwork = uiState.upcomingItems.getOrNull(itemIndex)
-                                ?.toClassicFocusArtwork(uiState.focusedPosterBackdropExpandEnabled)
+                            focusedArtwork = cardItems.getOrNull(itemIndex)
+                                ?.toClassicFocusArtwork(uiState.continueWatchingCardStyle, uiState.useEpisodeThumbnailsInCw)
                         }
                     },
                     cardWidth = classicContinueWatchingCardWidth,
@@ -997,27 +1016,30 @@ internal fun MetaPreview.toClassicFocusArtwork(useBackdrop: Boolean, useLandscap
         } else {
             poster ?: landscapePoster ?: background
         },
-        seed = "$id|$name|$apiType"
+        seed = "$id|$name|$apiType",
+        fallbackImageUrl = poster
     )
 }
 
-private fun ContinueWatchingItem.toClassicFocusArtwork(useBackdrop: Boolean): ClassicFocusArtwork {
+private fun ContinueWatchingItem.toClassicFocusArtwork(
+    cardStyle: ContinueWatchingCardStyle,
+    useEpisodeThumbnails: Boolean
+): ClassicFocusArtwork {
+    val cardImageUrl = continueWatchingImageModel(
+        item = this,
+        useEpisodeThumbnails = continueWatchingUsesEpisodeThumbnails(cardStyle, useEpisodeThumbnails),
+        preferPosterArtwork = cardStyle != ContinueWatchingCardStyle.CARD
+    )
     return when (this) {
         is ContinueWatchingItem.InProgress -> ClassicFocusArtwork(
-            imageUrl = if (useBackdrop) {
-                episodeThumbnail ?: progress.backdrop ?: progress.poster
-            } else {
-                progress.poster ?: episodeThumbnail ?: progress.backdrop
-            },
-            seed = "${progress.contentId}|${progress.name}|${progress.contentType}"
+            imageUrl = cardImageUrl,
+            seed = "${progress.contentId}|${progress.name}|${progress.contentType}",
+            fallbackImageUrl = originalPoster ?: progress.backdrop ?: progress.poster
         )
         is ContinueWatchingItem.NextUp -> ClassicFocusArtwork(
-            imageUrl = if (useBackdrop) {
-                info.backdrop ?: info.thumbnail ?: info.poster
-            } else {
-                info.poster ?: info.thumbnail ?: info.backdrop
-            },
-            seed = "${info.contentId}|${info.name}|${info.contentType}"
+            imageUrl = cardImageUrl,
+            seed = "${info.contentId}|${info.name}|${info.contentType}",
+            fallbackImageUrl = originalPoster ?: info.backdrop ?: info.poster
         )
     }
 }
@@ -1029,6 +1051,7 @@ private fun CollectionFolder.toClassicFocusArtwork(useBackdrop: Boolean): Classi
         } else {
             coverImageUrl ?: heroBackdropUrl
         },
-        seed = "$id|$title"
+        seed = "$id|$title",
+        fallbackImageUrl = coverImageUrl
     )
 }

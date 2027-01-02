@@ -12,8 +12,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
@@ -64,7 +64,6 @@ private val REPEAT_NAMES = listOf(
 /** Calendar day numbers (Sunday = 1) in the order they are shown, Monday first. */
 private val WEEK = listOf(2, 3, 4, 5, 6, 7, 1)
 
-/** One setting: its name on the left; the value between two arrows on the right. Left / Right change it, OK steps forward. */
 /** Which channel it's for: only to read, so it has no arrows and the highlight doesn't stop on it. */
 @Composable
 private fun ChannelRow(name: String) {
@@ -74,14 +73,22 @@ private fun ChannelRow(name: String) {
     }
 }
 
+/**
+ * One setting: its name on the left; the value between two arrows on the right. Left / Right change it, OK steps forward.
+ * Without [steps] there is nothing to step through: no arrows, and only OK does something.
+ */
 @Composable
-private fun StepRow(label: String, value: String, requester: FocusRequester? = null, down: FocusRequester? = null, onStep: (Int) -> Unit) {
+private fun StepRow(label: String, value: String, requester: FocusRequester? = null, down: FocusRequester? = null, steps: Boolean = true, onStep: (Int) -> Unit) {
+    // Arabic and Hebrew mirror the row, so the keys swap with its arrows.
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    val back = if (rtl) Key.DirectionRight else Key.DirectionLeft
+    val forward = if (rtl) Key.DirectionLeft else Key.DirectionRight
     MuiFocusBox(
         Modifier.then(if (down != null) Modifier.focusProperties { this.down = down } else Modifier).fillMaxWidth().onKeyEvent { e ->
-            if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+            if (!steps || e.type != KeyEventType.KeyDown) return@onKeyEvent false
             when (e.key) {
-                Key.DirectionLeft -> { onStep(-1); true }
-                Key.DirectionRight -> { onStep(1); true }
+                back -> { onStep(-1); true }
+                forward -> { onStep(1); true }
                 else -> false
             }
         },
@@ -93,9 +100,9 @@ private fun StepRow(label: String, value: String, requester: FocusRequester? = n
             verticalAlignment = Alignment.CenterVertically,
         ) {
             MuiText(label, size = 17, color = Mui.Dim, weight = FontWeight.SemiBold, modifier = Modifier.width(150.dp))
-            Icon(Icons.Filled.ChevronLeft, null, tint = Mui.Dim)
+            if (steps) Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null, tint = Mui.Dim)
             MuiText(value, size = 19, weight = FontWeight.Bold, modifier = Modifier.weight(1f), align = TextAlign.Center)
-            Icon(Icons.Filled.ChevronRight, null, tint = Mui.Dim)
+            if (steps) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Mui.Dim)
         }
     }
 }
@@ -182,12 +189,7 @@ internal fun MuiScheduleRecording(
         R.string.iptv_manual_recording_repeat_custom -> customDays
         else -> emptySet()
     }
-    fun startMs(): Long = Calendar.getInstance().apply {
-        timeInMillis = now
-        add(Calendar.DAY_OF_YEAR, dayOffset)
-        set(Calendar.HOUR_OF_DAY, minuteOfDay / 60); set(Calendar.MINUTE, minuteOfDay % 60)
-        set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-    }.timeInMillis
+    fun startMs(): Long = recordingStartMs(now, dayOffset, minuteOfDay)
     fun nextAiring(days: Set<Int>): Long {
         for (ahead in 0..7) {
             val c = Calendar.getInstance().apply {
@@ -275,7 +277,7 @@ internal fun MuiScheduleRecording(
                 StepRow(stringResource(R.string.iptv_manual_recording_day), when (dayOffset) {
                     0 -> stringResource(R.string.iptv_manual_recording_today)
                     1 -> stringResource(R.string.iptv_manual_recording_tomorrow)
-                    else -> dayFmt.format(Date(now + dayOffset * 86_400_000L))
+                    else -> dayFmt.format(Date(startMs()))
                 }, requester = first.takeIf { !canRepeat }) { d ->
                     dayOffset = (dayOffset + d).coerceIn(minOf(0, firstDay), maxOf(30, firstDay)); problem = null
                 }
@@ -292,7 +294,7 @@ internal fun MuiScheduleRecording(
                     else (lengthMin + d * 30).coerceIn(30, 8 * 60)
             }
             // Down goes to Save: the nearest button by position is Cancel, which would lose the changes.
-            StepRow(stringResource(R.string.iptv_manual_recording_name), name, down = save.takeIf { change != null }) { naming = true }
+            StepRow(stringResource(R.string.iptv_manual_recording_name), name, down = save.takeIf { change != null }, steps = false) { naming = true }
         }
         Spacer(Modifier.height(8.dp))
         MuiText(
@@ -328,6 +330,14 @@ internal fun MuiScheduleRecording(
         }
     }
 }
+
+/** [minuteOfDay] on the day [dayOffset] days from [now], by the calendar: a day is not 24 hours when the clocks change. */
+internal fun recordingStartMs(now: Long, dayOffset: Int, minuteOfDay: Int): Long = Calendar.getInstance().apply {
+    timeInMillis = now
+    add(Calendar.DAY_OF_YEAR, dayOffset)
+    set(Calendar.HOUR_OF_DAY, minuteOfDay / 60); set(Calendar.MINUTE, minuteOfDay % 60)
+    set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+}.timeInMillis
 
 /** A column of rows with a small gap. */
 @Composable
@@ -369,9 +379,9 @@ internal fun MuiPickTimes(
                 ChannelRow(request.channel.name)
                 if (!now) StepRow(stringResource(R.string.iptv_manual_recording_day), state.day) { state.range = state.range.stepDay(it) }
                 if (!now) StepRow(stringResource(R.string.iptv_manual_recording_start_time), state.start) { state.range = state.range.stepStart(it) }
-                else StepRow(stringResource(R.string.iptv_manual_recording_start_time), stringResource(R.string.iptv_times_now)) { }
+                else StepRow(stringResource(R.string.iptv_manual_recording_start_time), stringResource(R.string.iptv_times_now), steps = false) { }
                 StepRow(stringResource(R.string.iptv_times_end_time), state.stop, down = go.takeIf { play }) { state.range = state.range.stepStop(it) }
-                if (!play) StepRow(stringResource(R.string.iptv_manual_recording_name), state.name, down = go) { state.naming = true }
+                if (!play) StepRow(stringResource(R.string.iptv_manual_recording_name), state.name, down = go, steps = false) { state.naming = true }
             }
             Spacer(Modifier.height(8.dp))
             MuiText(com.nuvio.tv.livetv.ui.timesNote(request.kind, state.range.stopMs - state.range.startMs), size = 13, color = Mui.Dim, maxLines = 3)

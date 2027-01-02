@@ -58,11 +58,13 @@ import com.nuvio.tv.domain.model.ContinueWatchingCardStyle
 import com.nuvio.tv.domain.model.FocusedPosterTrailerPlaybackTarget
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.domain.model.isPlaceholder
+import com.nuvio.tv.ui.util.PinWhilePresent
 import com.nuvio.tv.ui.util.StableList
 import com.nuvio.tv.ui.util.StableMap
 import com.nuvio.tv.ui.util.StableRef
 import com.nuvio.tv.ui.util.dpadVerticalFastScroll
 import com.nuvio.tv.ui.util.recompositionHighlighter
+import com.nuvio.tv.ui.util.tryRequestFocus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
@@ -197,6 +199,7 @@ internal fun ModernHomeRowsList(
             .debounce(240L) // VERTICAL_PREFETCH_DEBOUNCE_MS
             .collectLatest { lastVisibleRowIndex ->
                 val constrained = MemoryBudget.isLowRamTier
+                com.nuvio.tv.RemoteMotion.awaitIdle()
                 withContext(Dispatchers.IO) {
                     for (rowOffset in 1..prefetchAheadRows) {
                         val row = latestCarouselRowsForImagePrefetch.value.list
@@ -249,6 +252,7 @@ internal fun ModernHomeRowsList(
             // Debounce: restarts on every new emission during rapid scroll.
             // Only fires when visible indices stabilize for 240ms.
             delay(240)
+            com.nuvio.tv.RemoteMotion.awaitIdle()
             val rows = latestCarouselRowsForLazy.value
             for (idx in firstVisible.coerceAtLeast(0)..(lastVisible + prefetchAheadForLazy)) {
                 val row = rows.list.getOrNull(idx) ?: continue
@@ -312,7 +316,7 @@ internal fun ModernHomeRowsList(
                 .focusRequester(contentFocusRequester)
                 .focusProperties {
                     onEnter = {
-                        focusRestorerRequester().takeIf { it != FocusRequester.Default }?.requestFocus()
+                        focusRestorerRequester().takeIf { it != FocusRequester.Default }?.tryRequestFocus()
                     }
                 }
                 .onPreviewKeyEvent { event ->
@@ -414,7 +418,7 @@ internal fun ModernHomeRowsList(
                         else -> "modern_catalog_row"
                     }
                 }
-            ) { rowIndex, row ->
+            ) { rowIndex, row -> PinWhilePresent {
                 // Live TV fork: the Live TV row sits with Continue watching (above or below it),
                 // or above the first row when there's no Continue watching.
                 val hasContinueWatching = carouselRows.list.any { it.key == MODERN_CONTINUE_WATCHING_ROW_KEY }
@@ -582,7 +586,7 @@ internal fun ModernHomeRowsList(
                 }
                 }
                 }
-            }
+            } }
         }
     }
 }

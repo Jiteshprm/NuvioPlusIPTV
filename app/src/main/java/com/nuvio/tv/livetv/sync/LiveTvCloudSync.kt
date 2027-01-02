@@ -24,7 +24,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -53,6 +56,8 @@ data class CloudSyncState(
     val busy: Boolean = false,
     val message: String? = null,
     val lastSyncMs: Long = 0L,
+    /** The signed-in account's saved setup has been looked at, and put on this TV if it could be. */
+    val checked: Boolean = false,
     /** A question waiting for the person (shown by [CloudSyncHost]). */
     val prompt: CloudPrompt? = null
 )
@@ -137,6 +142,12 @@ class LiveTvCloudSync @Inject constructor(
         drive.importListener = { scope.launch { runImport() } }
         // A QR sign-in, or a TV that was already signed in when the app opened: both arrive here.
         scope.launch { authManager.authState.collect { onAuthState(it) } }
+        // A setting shared from here is announced once its value reached the Nuvio account (AccountSwitches.encode).
+        scope.launch {
+            SharingPolicy.state.map { it.toSend }.distinctUntilChanged().drop(1).debounce(1_500).collect {
+                if (!applying && isOn()) syncIfChanged()
+            }
+        }
         // Portable setup or native VPN backup changed. Per-TV history/status never gets here.
         scope.launch {
             prefs.changes.drop(1).debounce(8_000).collect {
@@ -158,6 +169,7 @@ class LiveTvCloudSync @Inject constructor(
                 // "Start in Full Screen": the start-up check waits until the channel is playing.
                 kotlinx.coroutines.withTimeoutOrNull(60_000L) { com.nuvio.tv.livetv.data.BackgroundWork.awaitLiveHold() }
                 if (tokenFor(authState.userId) == null) return
+                askBeforeMixing(authState.userId)
                 val switched = userId != authState.userId
                 userId = authState.userId
                 val on = isEnabled(authState.userId)
@@ -166,6 +178,7 @@ class LiveTvCloudSync @Inject constructor(
                 mutex.withLock {
                     if (on) reconcileAndReport(authState.userId) else decideFirstTime(authState.userId, explicit = false)
                 }
+                _state.value = _state.value.copy(checked = true)
             }
             AuthState.SignedOut -> {
                 userId = null
@@ -176,12 +189,36 @@ class LiveTvCloudSync @Inject constructor(
         }
     }
 
+    /**
+     * Signing out keeps the setup here. When another account signs in after that, its sync waits
+     * for an answer (see [decideFirstTime]) even if it was on here before: carrying on would save
+     * the last person's playlists into this account.
+     */
+    private fun askBeforeMixing(uid: String) {
+        val last = store.getString(KEY_LAST_USER, null)
+        if (last == uid) return
+        val owner = last ?: store.getString(KEY_BASE_USER, null)
+        val edit = store.edit().putString(KEY_LAST_USER, uid)
+        if (owner != null && owner != uid) edit.putBoolean(KEY_ENABLED + uid, false)
+        edit.apply()
+    }
+
+    /** Waits until a signed-in account's saved setup has been looked at. Nothing to wait for when signed out. */
+    suspend fun awaitChecked() {
+        if (available && authManager.authState.value is AuthState.FullAccount) state.first { it.checked }
+    }
+
     // ------------------------------------------------------------------ what the settings screen does
+
+    /** A sync is already waiting for its turn: asking again adds nothing, it will take up whatever changed by then. */
+    private val syncWaiting = java.util.concurrent.atomic.AtomicBoolean()
 
     fun syncNow() {
         val uid = userId ?: return
+        if (!syncWaiting.compareAndSet(false, true)) return
         scope.launch {
             mutex.withLock {
+                syncWaiting.set(false)
                 if (tokenFor(uid) == null) return@withLock
                 if (isEnabled(uid)) reconcileAndReport(uid, doneMessage = text(R.string.iptv_status_sync_up_to_date))
             }
@@ -537,6 +574,9 @@ class LiveTvCloudSync @Inject constructor(
                                 safetyBackup("the first sync after an update")
                         }
                         if (switches != SharingPolicy.current.switches) return@repeat
+                        // Something was changed here meanwhile (the backup takes a moment): look
+                        // again, or applying this would undo it.
+                        if (prefs.exportForSync().toString() != localFull.toString()) return@repeat
                         applyShared(uid, merged, localFull)
                     }
                     val news = if (changedHere) updatedText else null
@@ -828,6 +868,8 @@ class LiveTvCloudSync @Inject constructor(
         private const val KEY_ENABLED = "enabled_"
         private const val KEY_DECLINED = "declined_"
         private const val KEY_BASE_USER = "base_user"
+        /** The account last signed in on this TV: the setup here is that person's. */
+        private const val KEY_LAST_USER = "last_user"
         private const val KEY_LAST_SYNC = "last_sync"
         private const val KEY_LOCAL_HASH = "local_hash"
         private const val KEY_DEVICE_ID = "device_id"

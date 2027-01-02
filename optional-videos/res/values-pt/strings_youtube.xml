@@ -167,7 +167,7 @@
     <string name="nutube_no_channel_sub">"Este vídeo não tem canal para se inscrever."</string>
     <string name="nutube_no_channel_hide">"Este vídeo não tem canal para esconder."</string>
     <string name="nutube_this_channel">"Este canal"</string>
-    <string name="nutube_hidden">"Oculto: %1$s. Traga-o de volta em Configurações e depois em NuTube."</string>
+    <string name="nutube_hidden">"Oculto: %1$s. Recupere-o em Settings, TV ao vivo + e depois Música e NuTube."</string>
     <string name="nutube_comments_newest_off">"O mais recente primeiro não está disponível para este vídeo."</string>
     <string name="nutube_comments_off">"Comentários estão desativados para este vídeo."</string>
     <string name="nutube_comment_like_failed">"Este comentário não pode ser curtido daqui."</string>
@@ -190,4 +190,12 @@
     <string name="nutube_subs_subscribed">Inscrito</string>
     <string name="nutube_search_all">Tudo</string>
     <string name="nutube_search_videos">Vídeos</string>
+    <string name="nutube_playlist_create_failed">"Não foi possível criar a playlist."</string>
+    <string name="nutube_skipped">"Ignorado: %1$s"</string>
+    <string name="nutube_set_add_word">"Adicionar uma palavra ou frase"</string>
+    <string name="nutube_set_add_word_sub">"Prima OK para escrever"</string>
+    <string name="nutube_set_order">"Alterar a ordem"</string>
+    <string name="nutube_set_order_sub">"Escolha um separador e mova-o para cima ou para baixo"</string>
+    <string name="nutube_set_drawer_sub">"Conta, reprodução e o que vê"</string>
+    <string name="nutube_playback_stopped">"A reprodução parou (%1$s). Pressione OK para tentar novamente ou Voltar para retornar."</string>
 </resources>

@@ -1,5 +1,6 @@
 package com.nuvio.tv.livetv.web
 
+import com.nuvio.tv.livetv.inAppLanguage
 import android.content.Context
 import com.nuvio.tv.livetv.data.LiveTvChannelStore
 import com.nuvio.tv.livetv.data.LiveTvPreferences
@@ -84,7 +85,7 @@ class WebSports @Inject constructor(
         val picked = SportsLaunch.pickedGame(playback.state.value.channelKey)
         val open = Openable()
         return JSONObject().put("loading", repo.loading.value).put("matching", repo.matching.value).put("follows", !follows.isEmpty)
-            .put("sports", JSONArray().apply { if (all) page.allSports.forEach { put(JSONObject().put("id", it.name).put("name", context.getString(it.labelRes)).put("icon", it.icon)) } })
+            .put("sports", JSONArray().apply { if (all) page.allSports.forEach { put(JSONObject().put("id", it.name).put("name", context.inAppLanguage().getString(it.labelRes)).put("icon", it.icon)) } })
             .put("sections", JSONArray().apply {
                 sections.filter { it.second.isNotEmpty() }.forEach { (name, games) ->
                     put(JSONObject().put("name", name).put("games", JSONArray().apply {

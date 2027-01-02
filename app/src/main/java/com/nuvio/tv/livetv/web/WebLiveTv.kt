@@ -1,5 +1,6 @@
 package com.nuvio.tv.livetv.web
 
+import com.nuvio.tv.livetv.inAppLanguage
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -228,14 +229,14 @@ class WebLiveTv @Inject constructor(
         val exo = film.player as? ExoPlayer
         val more = listOfNotNull(i.hdr.takeIf { it.isNotEmpty() }?.joinToString(" · "), i.bitDepth?.let { "$it bit" }).joinToString(" · ")
         val rows = if (exo != null) pictureAndSoundRows(context, exo, PictureShape.AUTO) else buildList {
-            if (i.videoWidth != null && i.videoHeight != null) add(context.getString(R.string.stream_info_resolution) to "${i.videoWidth} × ${i.videoHeight}")
-            add(context.getString(R.string.video_section) to (i.videoCodec ?: context.getString(R.string.iptv_player_not_known_yet)))
-            i.audioCodec?.let { c -> add(context.getString(R.string.audio_section) to listOfNotNull(c, i.audioProfiles.joinToString(" · ").ifEmpty { null },
-                i.audioChannels?.let { when (it) { 6 -> "5.1"; 8 -> "7.1"; else -> context.getString(R.string.iptv_player_channel_count, it) } }).joinToString(" · ")) }
+            if (i.videoWidth != null && i.videoHeight != null) add(context.inAppLanguage().getString(R.string.stream_info_resolution) to "${i.videoWidth} × ${i.videoHeight}")
+            add(context.inAppLanguage().getString(R.string.video_section) to (i.videoCodec ?: context.inAppLanguage().getString(R.string.iptv_player_not_known_yet)))
+            i.audioCodec?.let { c -> add(context.inAppLanguage().getString(R.string.audio_section) to listOfNotNull(c, i.audioProfiles.joinToString(" · ").ifEmpty { null },
+                i.audioChannels?.let { when (it) { 6 -> "5.1"; 8 -> "7.1"; else -> context.inAppLanguage().getString(R.string.iptv_player_channel_count, it) } }).joinToString(" · ")) }
         }
         return rows + listOfNotNull(
             more.takeIf { it.isNotEmpty() }?.let { "Color" to it },
-            exo?.let { context.getString(R.string.iptv_player_buffered) to "${it.totalBufferedDuration / 1000} s" })
+            exo?.let { context.inAppLanguage().getString(R.string.iptv_player_buffered) to "${it.totalBufferedDuration / 1000} s" })
     }
 
     fun playingName(): String = playing()?.name.orEmpty()
@@ -252,7 +253,7 @@ class WebLiveTv @Inject constructor(
         val channel = playing()
         return JSONObject()
             .put("last", if (channel == null) last()?.let { JSONObject().put("key", it.key).put("name", it.name) } else null)
-            .put("app", context.getString(R.string.app_name))
+            .put("app", context.inAppLanguage().getString(R.string.app_name))
             .put("front", WebScreen.inFront())
             .put("time", System.currentTimeMillis())
             .put("use24h", prefs.currentSettings().use24HourClock)

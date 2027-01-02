@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.livetv.mui
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -10,6 +11,11 @@ import androidx.compose.ui.semantics.onLongClick as accessibilityLongClick
 
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.layout.positionInWindow
 import android.graphics.BitmapFactory
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
@@ -98,12 +104,18 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.imageLoader
 import kotlinx.coroutines.flow.collectLatest
+import com.nuvio.tv.R
 import com.nuvio.tv.livetv.modern.ModernPrefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer as drawRecorded
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 
 /*
  * The Modern Interface's own building blocks (Live TV and Sports, written from scratch).
@@ -238,35 +250,189 @@ internal fun MuiTopClock(modifier: Modifier = Modifier) {
     MuiText(com.nuvio.tv.livetv.ui.formatClock(now, Mui.use24h), size = 17, color = Mui.Text, modifier = modifier.padding(start = 8.dp, end = 4.dp))
 }
 
+/** A tinted page's background: near-black with a soft glow of the colour in two corners of a [page] this big. */
+internal class BackdropCoat(t: Color, private val page: Size) {
+    private val big = maxOf(page.width, page.height)
+    private val base = lerp(t, Color.Black, 0.95f)
+    private val topLeft = Brush.radialGradient(
+        listOf(t.copy(alpha = 0.30f), t.copy(alpha = 0.12f), Color.Transparent),
+        center = Offset.Zero, radius = (big * 0.62f).coerceAtLeast(1f),
+    )
+    private val bottomRight = Brush.radialGradient(
+        listOf(t.copy(alpha = 0.24f), t.copy(alpha = 0.09f), Color.Transparent),
+        center = Offset(page.width, page.height), radius = (big * 0.56f).coerceAtLeast(1f),
+    )
+
+    /** [within]: only where something is drawn already, keeping how see-through it is. */
+    fun paint(on: DrawScope, within: Boolean = false) = with(on) {
+        val glow = if (within) BlendMode.SrcAtop else BlendMode.SrcOver
+        drawRect(base, size = page, blendMode = if (within) BlendMode.SrcIn else BlendMode.SrcOver)
+        drawRect(topLeft, size = page, blendMode = glow)
+        drawRect(bottomRight, size = page, blendMode = glow)
+    }
+}
+
+/**
+ * Paints [block] once and keeps it as a finished picture. For what covers a lot of the screen: every frame puts the
+ * whole page on screen again, and after a rest the TV's graphics chip runs slowly, so each extra coat is felt.
+ */
+internal fun GraphicsLayer.keep(scale: Density, size: IntSize, block: DrawScope.() -> Unit): GraphicsLayer {
+    // A plain density: handing the layer a scope as its density can make it ask itself forever.
+    record(Density(scale.density, scale.fontScale), LayoutDirection.Ltr, size, block)
+    compositingStrategy = androidx.compose.ui.graphics.layer.CompositingStrategy.Offscreen
+    return this
+}
+
+/** Where the page that painted its background sits, so an edge inside it can fade to exactly what is behind it. */
+internal class BackdropPage { var place: androidx.compose.ui.layout.LayoutCoordinates? = null }
+
+internal val LocalBackdropPage = androidx.compose.runtime.staticCompositionLocalOf<BackdropPage?> { null }
+
 /**
  * A Modern screen's background. With a background colour picked (Live TV display › Background): near-black with a soft
  * glow of that colour in the top-left and bottom-right corners; Onyx is plain black. Otherwise the flat Modern grey.
  */
 @Composable
 internal fun Modifier.muiScreenBackground(): Modifier {
+    // Also right on a page outside MuiTheme (NuTube, Music, Multiview).
+    MuiSyncColors()
     if (!Mui.backdropOn) return this.background(Mui.Bg)
     val t = Mui.tint ?: return this.background(Color.Black)
-    // One modifier per colour, kept across redraws (the gradients are built once per size, not on every change).
+    // One modifier per colour, kept across redraws (the picture is painted once per size, not on every change).
     val painter = remember(t) {
         Modifier.drawWithCache {
-            val big = maxOf(size.width, size.height)
-            val base = lerp(t, Color.Black, 0.95f)
-            val topLeft = Brush.radialGradient(
-                listOf(t.copy(alpha = 0.30f), t.copy(alpha = 0.12f), Color.Transparent),
-                center = Offset.Zero, radius = (big * 0.62f).coerceAtLeast(1f),
-            )
-            val bottomRight = Brush.radialGradient(
-                listOf(t.copy(alpha = 0.24f), t.copy(alpha = 0.09f), Color.Transparent),
-                center = Offset(size.width, size.height), radius = (big * 0.56f).coerceAtLeast(1f),
-            )
-            onDrawBehind {
-                drawRect(base)
-                drawRect(topLeft)
-                drawRect(bottomRight)
-            }
+            val coat = BackdropCoat(t, size)
+            val picture = obtainGraphicsLayer().keep(this, IntSize(size.width.roundToInt(), size.height.roundToInt())) { coat.paint(this) }
+            onDrawBehind { drawRecorded(picture) }
         }
     }
     return this.then(painter)
+}
+
+/**
+ * The Modern background for Home's own layouts when On Demand draws its page with them: they paint this instead of the
+ * theme's flat colour, and what they fade out (hero pictures, card rows) fades to exactly what is behind it.
+ * [page] is where the whole page sits. Not provided on Home itself, which keeps the theme's flat colour.
+ */
+internal class PageCoat(private val tint: Color?, private val flat: Color, private val page: BackdropPage) {
+    /** Paints the whole page's background, for a page this big. See [BackdropCoat.paint] for the flag. */
+    fun painter(whole: Size): DrawScope.(Boolean) -> Unit {
+        val coat = tint?.let { BackdropCoat(it, whole) }
+        return { within ->
+            if (coat != null) coat.paint(this, within)
+            else drawRect(flat, size = whole, blendMode = if (within) BlendMode.SrcIn else BlendMode.SrcOver)
+        }
+    }
+
+    /** Where the page sits in the app's window. */
+    fun inWindow(): Offset = page.place?.takeIf { it.isAttached }?.positionInWindow() ?: Offset.Zero
+
+    /** Where something sits on the page, and how big the page is. */
+    fun spotOf(part: androidx.compose.ui.layout.LayoutCoordinates): Pair<Offset, Size>? =
+        page.place?.takeIf { it.isAttached }?.let {
+            it.localPositionOf(part, Offset.Zero) to Size(it.size.width.toFloat(), it.size.height.toFloat())
+        }
+}
+
+internal val LocalPageCoat = androidx.compose.runtime.staticCompositionLocalOf<PageCoat?> { null }
+
+/** The [PageCoat] for the background picked now. */
+@Composable
+internal fun rememberPageCoat(page: BackdropPage): PageCoat {
+    MuiSyncColors()
+    val tint = Mui.tint
+    val flat = if (Mui.backdropOn) Color.Black else Mui.Bg
+    return remember(tint, flat, page) { PageCoat(tint, flat, page) }
+}
+
+/** The background of Home's layouts: the theme's colour, or the Modern background on a page that provides one. */
+@Composable
+internal fun Modifier.homeLayoutBackground(): Modifier =
+    if (LocalPageCoat.current != null) muiScreenBackground()
+    else background(com.nuvio.tv.ui.theme.NuvioTheme.colors.Background)
+
+/** Paints the page's background behind a page-sized box, as strongly as [alpha] says right now (0 = not at all). */
+internal fun Modifier.pageCoat(coat: PageCoat, alpha: () -> Float): Modifier = drawWithCache {
+    val whole = size
+    val paint = coat.painter(whole)
+    val picture = obtainGraphicsLayer().keep(this, IntSize(whole.width.roundToInt(), whole.height.roundToInt())) { paint(false) }
+    onDrawBehind {
+        val a = alpha()
+        if (a > 0f) {
+            picture.alpha = a
+            drawRecorded(picture)
+        }
+    }
+}
+
+/**
+ * Paints the page's background behind a page-sized box, leaving out only the spot where the hero's trailer shows (it plays
+ * on a layer behind the whole page). The rest keeps the page's background, so the video's faded edges meet the same colour.
+ */
+internal fun Modifier.pageCoatAroundTrailer(
+    coat: PageCoat,
+    trailers: com.nuvio.tv.core.player.BackgroundTrailerController?,
+    owner: String,
+): Modifier = drawWithCache {
+    val whole = size
+    val paint = coat.painter(whole)
+    val picture = obtainGraphicsLayer().keep(this, IntSize(whole.width.roundToInt(), whole.height.roundToInt())) { paint(false) }
+    onDrawBehind {
+        if (trailers?.isRenderingFor(owner) != true) {
+            drawRecorded(picture)
+            return@onDrawBehind
+        }
+        // No bounds: the trailer fills the whole screen.
+        val video = trailers.activeRequest?.bounds ?: return@onDrawBehind
+        val at = coat.inWindow()
+        clipRect(
+            left = video.left - at.x, top = video.top - at.y, right = video.right - at.x, bottom = video.bottom - at.y,
+            clipOp = ClipOp.Difference,
+        ) { drawRecorded(picture) }
+    }
+}
+
+/** Draws [shape] (any colour, only how solid it is counts) in the page's own background, as it is at this spot. */
+@Composable
+internal fun Modifier.pageCoatShape(coat: PageCoat, shape: DrawScope.() -> Unit): Modifier {
+    var spot by remember(coat) { mutableStateOf<Pair<Offset, Size>?>(null) }
+    return onGloballyPositioned { spot = coat.spotOf(it) }.drawWithCache {
+        val (at, whole) = spot ?: (Offset.Zero to size)
+        val paint = coat.painter(whole)
+        val picture = obtainGraphicsLayer().keep(this, IntSize(size.width.roundToInt(), size.height.roundToInt())) {
+            shape()
+            translate(-at.x, -at.y) { paint(true) }
+        }
+        onDrawBehind { drawRecorded(picture) }
+    }
+}
+
+/**
+ * Whatever runs off the left, right or bottom edge of a page-sized box fades into the page's background: strips of that
+ * background, painted once and laid over the edges (no layer around the whole page).
+ */
+internal fun Modifier.pageCoatEdges(coat: PageCoat, side: Dp, bottom: Dp): Modifier = drawWithCache {
+    val wide = size.width.roundToInt()
+    val tall = size.height.roundToInt()
+    val w = side.toPx().coerceAtMost(size.width / 4f).roundToInt()
+    val h = bottom.toPx().coerceAtMost(size.height / 4f).roundToInt()
+    if (w <= 0 || h <= 0) return@drawWithCache onDrawWithContent { drawContent() }
+    val paint = coat.painter(size)
+    val density: Density = this
+    fun strip(area: IntSize, x: Int, y: Int, mask: Brush): GraphicsLayer = obtainGraphicsLayer().keep(density, area) {
+        translate(-x.toFloat(), -y.toFloat()) { paint(false) }
+        drawRect(mask, blendMode = BlendMode.DstIn)
+    }
+    val fade = listOf(Color.Transparent, Color.Black)
+    val left = strip(IntSize(w, tall), 0, 0, Brush.horizontalGradient(fade.reversed(), startX = 0f, endX = w.toFloat()))
+    val right = strip(IntSize(w, tall), wide - w, 0, Brush.horizontalGradient(fade, startX = 0f, endX = w.toFloat()))
+    val below = strip(IntSize(wide, h), 0, tall - h, Brush.verticalGradient(fade, startY = 0f, endY = h.toFloat()))
+    onDrawWithContent {
+        drawContent()
+        drawRecorded(left)
+        translate((wide - w).toFloat(), 0f) { drawRecorded(right) }
+        translate(0f, (tall - h).toFloat()) { drawRecorded(below) }
+    }
 }
 
 internal fun Modifier.muiCard(radius: Dp = 26.dp): Modifier {
@@ -619,6 +785,41 @@ internal fun Modifier.muiHoldLeftStopsAtEdge(): Modifier {
     }
 }
 
+/** The two lines of a name that wraps after [firstLineEnd] characters. */
+internal fun splitName(name: String, firstLineEnd: Int): Pair<String, String> {
+    val at = firstLineEnd.coerceIn(0, name.length)
+    return name.substring(0, at).trimEnd() to name.substring(at).trimStart()
+}
+
+/**
+ * A channel name on up to two lines. One too long for both keeps its end: the first line wraps as
+ * usual and the second is cut at its start, so "… LEAGUE 1" and "… LEAGUE 2" stay apart.
+ */
+@Composable
+internal fun MuiTwoLineName(
+    name: String,
+    /** The column's width, so a new one measures the name again. */
+    width: androidx.compose.ui.unit.Dp,
+    size: Int,
+    color: Color = Mui.Text,
+    modifier: Modifier = Modifier,
+) {
+    var firstLineEnd by remember(name, width, size) { mutableStateOf<Int?>(null) }
+    val end = firstLineEnd
+    if (end == null) {
+        Text(
+            text = name, modifier = modifier, color = color, fontSize = size.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            onTextLayout = { if (it.lineCount == 2 && it.isLineEllipsized(1)) firstLineEnd = it.getLineEnd(0) },
+        )
+    } else {
+        val (first, rest) = splitName(name, end)
+        androidx.compose.foundation.layout.Column(modifier) {
+            Text(first, color = color, fontSize = size.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
+            Text(rest, color = color, fontSize = size.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.StartEllipsis)
+        }
+    }
+}
+
 @Composable
 internal fun MuiText(
     text: String,
@@ -632,8 +833,11 @@ internal fun MuiText(
     strong: Boolean = false,
     /** A single line too long for its room slides along once, as the classic guide does. Only for the focused item. */
     marquee: Boolean = false,
+    /** A single line too long for its room is cut in the middle, so "… 1" and "… 2" stay apart. */
+    keepEnd: Boolean = false,
 ) {
     val slide = marquee && maxLines == 1
+    val middle = keepEnd && maxLines == 1 && !slide
     // A different text starts a fresh pass even if it measures to the same width.
     androidx.compose.runtime.key(if (slide) text else null) {
         Text(
@@ -645,8 +849,8 @@ internal fun MuiText(
             fontWeight = if (strong) FontWeight.Bold else FontWeight.Normal,
             maxLines = maxLines,
             textAlign = align,
-            softWrap = !slide,
-            overflow = if (slide) TextOverflow.Clip else TextOverflow.Ellipsis,
+            softWrap = !slide && !middle,
+            overflow = if (slide) TextOverflow.Clip else if (middle) TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis,
         )
     }
 }
@@ -699,6 +903,10 @@ private fun outsideOutline(shape: Shape, size: Size, dir: androidx.compose.ui.un
         is androidx.compose.ui.graphics.Outline.Rectangle -> androidx.compose.ui.graphics.Outline.Rounded(androidx.compose.ui.geometry.RoundRect(o.rect.inflate(by), androidx.compose.ui.geometry.CornerRadius(by)))
         else -> o
     }
+
+/** Corners of the tiles in tightly packed lists (the guide, the Channels tab). Pop-ups and cards with room around them stay rounder. */
+internal val MuiListTileCorner = 10.dp
+internal val MuiListTileShape = RoundedCornerShape(MuiListTileCorner)
 
 /**
  * One focusable thing: draws a focus ring, grows a little when focused (Motion "smooth"), and
@@ -853,6 +1061,8 @@ internal fun MuiPill(
     offFg: Color? = null,
     /** The fill while the pill is focused (not selected). Null: the off fill, with only the focus ring. */
     focusBg: Color? = null,
+    /** The name's text size. */
+    size: Int = 17,
 ) {
     MuiFocusBox(
         modifier = modifier,
@@ -887,7 +1097,7 @@ internal fun MuiPill(
                 MuiText(icon, size = 15)
                 Spacer(Modifier.size(10.dp))
             }
-            MuiText(text, size = 17, strong = selected, color = fg)
+            MuiText(text, size = size, strong = selected, color = fg)
         }
     }
 }
@@ -988,7 +1198,7 @@ private fun logoInitials(name: String): String {
 }
 
 @Composable
-internal fun MuiLiveTag(modifier: Modifier = Modifier, text: String = "LIVE", dot: Boolean = false, solid: Boolean = false, pill: Boolean = false) {
+internal fun MuiLiveTag(modifier: Modifier = Modifier, text: String = stringResource(R.string.home_hero_live), dot: Boolean = false, solid: Boolean = false, pill: Boolean = false) {
     if (pill) {
         // The match card's tag (the design spec): a small pill, black at 68%, red text, top left.
         Box(modifier.clip(RoundedCornerShape(50)).background(Color(0xAD000000)).padding(horizontal = 9.dp, vertical = 2.dp)) {
@@ -1012,7 +1222,7 @@ internal fun MuiLiveTag(modifier: Modifier = Modifier, text: String = "LIVE", do
 @Composable
 internal fun MuiNextTag(modifier: Modifier = Modifier) {
     Box(modifier.clip(RoundedCornerShape(6.dp)).background(Mui.Raised).padding(horizontal = 9.dp, vertical = 3.dp)) {
-        MuiText("NEXT", size = 13, weight = FontWeight.Bold, color = Mui.Dim)
+        MuiText(stringResource(R.string.home_hero_next), size = 13, weight = FontWeight.Bold, color = Mui.Dim)
     }
 }
 
@@ -1035,14 +1245,17 @@ private val flagBitmaps = android.util.LruCache<String, ImageBitmap>(300)
 @Composable
 internal fun MuiFlag(code: String, size: Dp, modifier: Modifier = Modifier) {
     val context = LocalContext.current.applicationContext
-    val bitmap by produceState<ImageBitmap?>(flagBitmaps.get(code), code) {
-        if (value == null) {
-            val loaded = withContext(Dispatchers.IO) {
-                runCatching { context.assets.open("flags/$code.png").use { BitmapFactory.decodeStream(it)?.asImageBitmap() } }.getOrNull()
-            }
-            if (loaded != null) {
-                flagBitmaps.put(code, loaded)
-                value = loaded
+    // Keyed: a row that turns to another country starts over instead of keeping the flag it had.
+    val bitmap by androidx.compose.runtime.key(code) {
+        produceState<ImageBitmap?>(flagBitmaps.get(code), code) {
+            if (value == null) {
+                val loaded = withContext(Dispatchers.IO) {
+                    runCatching { context.assets.open("flags/$code.png").use { BitmapFactory.decodeStream(it)?.asImageBitmap() } }.getOrNull()
+                }
+                if (loaded != null) {
+                    flagBitmaps.put(code, loaded)
+                    value = loaded
+                }
             }
         }
     }
@@ -1087,10 +1300,11 @@ internal fun MuiFlagFor(title: String, size: Dp, modifier: Modifier = Modifier) 
 @Composable
 internal fun MuiScrollSpec(content: @Composable () -> Unit) {
     val peek = with(LocalDensity.current) { 64.dp.toPx() }
-    val spec = remember(peek) {
+    val jump = LocalCardsJump.current
+    val spec = remember(peek, jump) {
         object : BringIntoViewSpec {
             override val scrollAnimationSpec: AnimationSpec<Float>
-                get() = muiScrollSpec()
+                get() = muiScrollSpec(jump)
 
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
                 val end = offset + size
@@ -1117,10 +1331,11 @@ internal fun MuiScrollSpec(content: @Composable () -> Unit) {
 internal fun MuiRowScroll(start: Dp = 28.dp, content: @Composable () -> Unit) {
     val startPx = with(LocalDensity.current) { start.toPx() }
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
-    val spec = remember(startPx, rtl) {
+    val jump = LocalCardsJump.current
+    val spec = remember(startPx, rtl, jump) {
         object : BringIntoViewSpec {
             override val scrollAnimationSpec: AnimationSpec<Float>
-                get() = muiScrollSpec()
+                get() = muiScrollSpec(jump)
 
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
                 val d = if (rtl) (offset + size) - (containerSize - startPx) else offset - startPx
@@ -1136,10 +1351,13 @@ internal fun MuiRowScroll(start: Dp = 28.dp, content: @Composable () -> Unit) {
  * The glide used whenever the cursor moves a list. A short LINEAR tween: when a key is held, every
  * repeat starts a new glide, and ease-in/ease-out curves (or the default spring) stop and start again
  * at every row, which is what made scrolling stutter. Linear glides join up into one steady motion.
- * With Motion "Off" there is no glide at all.
+ * With Motion "Off", or where the page asks for a [jump], there is no glide at all.
  */
-internal fun muiScrollSpec(): AnimationSpec<Float> =
-    if (ModernPrefs.animationsOn) tween(durationMillis = 110, easing = androidx.compose.animation.core.LinearEasing) else snap()
+internal fun muiScrollSpec(jump: Boolean = false): AnimationSpec<Float> =
+    if (ModernPrefs.animationsOn && !jump) tween(durationMillis = 110, easing = androidx.compose.animation.core.LinearEasing) else snap()
+
+/** True on a page whose cards move in one step instead of sliding (Sports settings, Jump Between Cards). */
+internal val LocalCardsJump = androidx.compose.runtime.staticCompositionLocalOf { false }
 
 /**
  * Lists that keep the row you are on in the middle of the viewing area (channels and categories):
@@ -1170,20 +1388,49 @@ internal fun MuiCenterScroll(snapRow: androidx.compose.ui.unit.Dp? = null, conte
 }
 
 
+/** The one length of every list's edge fade, and the shorter one of rows of small buttons: shares of the screen's width. */
+private const val FADE_SHARE = 20f / 1280f
+private const val SMALL_FADE_SHARE = 12f / 1280f
+
 /**
- * Fades the content to transparent over its last [height] at the bottom, so a list running past the bottom of the
- * screen dissolves instead of being cut off. 0 means no fade. (One off-screen layer.)
+ * How long the edge fades of the new look are, in pixels: the same narrow strip on every page and at every Interface
+ * size (it is taken from the screen, not from the page's own scale), so it stays small in inches on very big TVs.
+ * [small]: rows of small buttons (sports, dates, leagues), where the full strip would cover too much of a button.
  */
-internal fun Modifier.muiBottomFade(height: androidx.compose.ui.unit.Dp): Modifier =
+@Composable
+internal fun muiFadePx(small: Boolean = false): Float =
+    androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics.widthPixels * (if (small) SMALL_FADE_SHARE else FADE_SHARE)
+
+/** [muiFadePx] in the page's own dp. */
+@Composable
+internal fun muiFade(small: Boolean = false): Dp {
+    val px = muiFadePx(small)
+    return with(LocalDensity.current) { px.toDp() }
+}
+
+/** How much of the row cut off by the list's bottom edge is showing, in pixels; 0 when the last row is whole. */
+internal fun androidx.compose.foundation.lazy.LazyListState.cutOffRowPx(): Int {
+    val info = layoutInfo
+    val last = info.visibleItemsInfo.lastOrNull() ?: return 0
+    return if (last.offset + last.size > info.viewportEndOffset) (info.viewportEndOffset - last.offset).coerceAtLeast(0) else 0
+}
+
+/**
+ * Fades the content to transparent over [height] at the bottom, so a list running past the bottom of the
+ * screen dissolves instead of being cut off. 0 means no fade. [beyond]: how much of the list lies past the edge of the
+ * screen (its glow room); the fade ends at the edge itself. (One off-screen layer.)
+ */
+internal fun Modifier.muiBottomFade(height: androidx.compose.ui.unit.Dp, beyond: androidx.compose.ui.unit.Dp = 0.dp): Modifier =
     if (height <= 0.dp) this
     else this
         .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
         .drawWithContent {
             drawContent()
-            val h = height.toPx().coerceAtMost(size.height / 2f)
-            if (h <= 0f) return@drawWithContent
+            val past = beyond.toPx()
+            val h = (height.toPx() + past).coerceAtMost(size.height / 2f)
+            if (h <= past) return@drawWithContent
             drawRect(
-                androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = size.height - h, endY = size.height),
+                androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = size.height - h, endY = size.height - past),
                 topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - h), size = androidx.compose.ui.geometry.Size(size.width, h),
                 blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
             )
@@ -1202,8 +1449,10 @@ internal fun Modifier.muiEdgeFade(start: androidx.compose.ui.unit.Dp, end: andro
             drawContent()
             val w = size.width
             if (w <= 0f) return@drawWithContent
-            val s = start.toPx().coerceAtMost(w / 2f)
-            val e = end.toPx().coerceAtMost(w / 2f)
+            // Rows start on the right in Arabic and Hebrew.
+            val turned = layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl
+            val s = (if (turned) end else start).toPx().coerceAtMost(w / 2f)
+            val e = (if (turned) start else end).toPx().coerceAtMost(w / 2f)
             if (s > 0f) {
                 drawRect(
                     androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = 0f, endX = s),
@@ -1235,6 +1484,8 @@ internal fun MuiTopRound(
     badge: String? = null,
     onFocusChange: (Boolean) -> Unit = {},
     onLong: (() -> Unit)? = null,
+    /** The fill while not selected (on a panel in the card colour: [Mui.Raised]). */
+    off: Color = Mui.Card,
     onClick: () -> Unit,
 ) {
     MuiFocusBox(
@@ -1245,7 +1496,7 @@ internal fun MuiTopRound(
         val named = focused || showName
         Box {
             Row(
-                Modifier.height(MuiTopBarHeight).widthIn(min = MuiTopBarHeight).clip(RoundedCornerShape(50)).background(if (selected) Mui.accent else Mui.Card)
+                Modifier.height(MuiTopBarHeight).widthIn(min = MuiTopBarHeight).clip(RoundedCornerShape(50)).background(if (selected) Mui.accent else off)
                     .padding(horizontal = if (named) 14.dp else 0.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
             ) {

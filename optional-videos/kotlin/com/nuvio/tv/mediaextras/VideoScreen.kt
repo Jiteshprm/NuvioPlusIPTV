@@ -7,6 +7,7 @@
  */
 package com.nuvio.tv.mediaextras
 
+import com.nuvio.tv.livetv.mui.muiScreenBackground
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -72,8 +73,8 @@ internal fun VideoScreen(profile: Int, pauseMusic: () -> Unit) {
         }
     }
     if (ready != true) {
-        Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
-            Text(if (ready == false) "NuTube could not open. Press Back to return." else "Loading NuTube…", color = Color.White)
+        Box(Modifier.fillMaxSize().muiScreenBackground(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+            Text(stringResource(if (ready == false) R.string.nutube_set_open_failed else R.string.nutube_set_loading), color = Color.White)
         }
         return
     }
@@ -124,19 +125,21 @@ internal fun VideoScreen(profile: Int, pauseMusic: () -> Unit) {
             if (video.isShorts && !video.isLive) ShortsPlayer(video, feed, details, onPlay = ::play, onClose = { playing = null })
             else VideoPlayer(video, feed, details, onPlay = ::play, onClose = { playing = null })
         }
-        else -> androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
+        else -> androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().muiScreenBackground()) {
           // The NuTube page stays drawn behind its settings panel (it used to go black).
           CompositionLocalProvider(LocalForkPageInset provides 0.dp) {
-            YouTubeScreen(onPlay = ::play, onOpenSettings = { settings = true }, viewModel = feed, accountViewModel = account)
+            YouTubeScreen(onPlay = ::play, onOpenSettings = { settings = true }, viewModel = feed, accountViewModel = account, settingsOpen = settings)
           }
           if (settings) {
             val first = remember { FocusRequester() }
+            // The tab order or the new-word box is open: Back closes that first.
+            val inner = remember { mutableStateOf<(() -> Unit)?>(null) }
             com.nuvio.tv.livetv.mui.MuiSidePanel(
                 title = stringResource(R.string.media_videos_enabled),
-                subtitle = "Account, playback and what you see",
-                onClose = { settings = false },
+                subtitle = stringResource(R.string.nutube_set_drawer_sub),
+                onClose = { inner.value?.invoke() ?: run { settings = false } },
             ) {
-                YouTubeSettingsContent(account, initialFocusRequester = first, drawer = true)
+                YouTubeSettingsContent(account, initialFocusRequester = first, drawer = true, drawerBack = inner)
                 // The problem report used to be a bug button in the top bar.
                 com.nuvio.tv.livetv.mui.MuiSettingsGroup {
                     com.nuvio.tv.livetv.mui.MuiActionRow(
@@ -185,26 +188,33 @@ internal fun NuTubeSettingsInline(
             }
         }
     }
-    androidx.compose.foundation.layout.Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(com.nuvio.tv.ui.theme.NuvioTheme.spacing.md)
-    ) {
-        com.nuvio.tv.ui.screens.settings.SettingsDetailHeader(
-            title = stringResource(R.string.media_videos_enabled),
-            subtitle = stringResource(R.string.media_videos_hint)
-        )
-        com.nuvio.tv.ui.screens.settings.SettingsGroupCard {
-            com.nuvio.tv.ui.screens.settings.SettingsToggleRow(
+    com.nuvio.tv.ui.screens.settings.SettingChoices {
+        androidx.compose.foundation.layout.Column(
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(com.nuvio.tv.ui.theme.NuvioTheme.spacing.md)
+        ) {
+            com.nuvio.tv.ui.screens.settings.SettingsDetailHeader(
                 title = stringResource(R.string.media_videos_enabled),
-                subtitle = stringResource(R.string.media_videos_hint),
-                checked = enabled,
-                onToggle = onEnabledChange,
-                modifier = if (initialFocusRequester != null) Modifier.focusRequester(initialFocusRequester) else Modifier
+                subtitle = stringResource(R.string.media_videos_hint)
             )
-        }
-        if (enabled && ready) {
-            val account = viewModel<YouTubeAccountViewModel>(viewModelStoreOwner = owner) { YouTubeAccountViewModel(app) }
-            YouTubeSettingsContent(account)
+            com.nuvio.tv.ui.screens.settings.ChoicePageLine(
+                listOf("live/videos_enabled") + com.nuvio.tv.ui.screens.settings.NUTUBE_CHOICE_KEYS
+            )
+            com.nuvio.tv.ui.screens.settings.SettingsGroupCard {
+                com.nuvio.tv.ui.screens.settings.ChoiceRow(stringResource(R.string.media_videos_enabled), "live/videos_enabled") {
+                    com.nuvio.tv.ui.screens.settings.SettingsToggleRow(
+                        title = stringResource(R.string.media_videos_enabled),
+                        subtitle = stringResource(R.string.media_videos_hint),
+                        checked = enabled,
+                        onToggle = onEnabledChange,
+                        modifier = if (initialFocusRequester != null) Modifier.focusRequester(initialFocusRequester) else Modifier
+                    )
+                }
+            }
+            if (enabled && ready) {
+                val account = viewModel<YouTubeAccountViewModel>(viewModelStoreOwner = owner) { YouTubeAccountViewModel(app) }
+                YouTubeSettingsContent(account)
+            }
         }
     }
 }

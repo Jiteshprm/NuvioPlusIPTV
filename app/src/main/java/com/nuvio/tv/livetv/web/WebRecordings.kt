@@ -1,5 +1,6 @@
 package com.nuvio.tv.livetv.web
 
+import com.nuvio.tv.livetv.inAppLanguage
 import android.content.Context
 import android.net.Uri
 import com.nuvio.tv.R
@@ -72,7 +73,7 @@ class WebRecordings @Inject constructor(
         val settings = prefs.currentSettings()
         val playlists = prefs.playlists.first().associate { it.id to it.name }.takeIf { it.size > 1 }.orEmpty()
         val now = System.currentTimeMillis()
-        val (running, done) = recorder.recordings.value.partition { it.isRecording }
+        val (running, done) = recorder.openRecordings.value.partition { it.isRecording }
         val posters = done.mapNotNull { r -> posterOf(r)?.let { r.id to it } }.toMap()
         val schedules = scheduler.schedules.value
         val series = scheduler.series.value
@@ -80,7 +81,7 @@ class WebRecordings @Inject constructor(
         val keywords = series.filter { it.matchKeyword }.mapTo(HashSet()) { it.id }
         val free = withContext(Dispatchers.IO) { runCatching { recorder.freeBytes() }.getOrDefault(Long.MAX_VALUE) }
         return JSONObject()
-            .put("free", if (free == Long.MAX_VALUE) null else context.getString(R.string.iptv_place_free, sizeLabel(free)))
+            .put("free", if (free == Long.MAX_VALUE) null else context.inAppLanguage().getString(R.string.iptv_place_free, sizeLabel(free)))
             .put("recorded", done.size)
             .put("now", JSONArray().apply { running.forEach { put(json(it, now)) } })
             .put("shows", JSONArray().apply {
@@ -107,17 +108,17 @@ class WebRecordings @Inject constructor(
                         .put("changes", s.stopMs > now).put("canRepeat", change.canRepeat)
                         .put("repeat", repeat?.let { rule ->
                             val all = RecordingChange.of(rule, s)
-                            JSONObject().put("days", JSONArray(rule.days.sorted())).put("label", RepeatRule.daysLabel(context, rule.days))
+                            JSONObject().put("days", JSONArray(rule.days.sorted())).put("label", RepeatRule.daysLabel(context.inAppLanguage(), rule.days))
                                 .put("title", all.title).put("start", all.startMs).put("stop", all.stopMs)
                         })
                         .put("note", when {
                             s.useCatchup -> catchupNote(context, scheduler, s)
-                            s.seriesId in keywords && s.nextTryMs > 0L -> context.getString(R.string.iptv_keyword_recording_waiting)
+                            s.seriesId in keywords && s.nextTryMs > 0L -> context.inAppLanguage().getString(R.string.iptv_keyword_recording_waiting)
                             else -> null
                         })
                         .put("badge", when {
-                            s.seriesId in keywords -> context.getString(R.string.iptv_keyword_recording_badge)
-                            s.seriesId != null -> context.getString(R.string.iptv_rec_tab_series)
+                            s.seriesId in keywords -> context.inAppLanguage().getString(R.string.iptv_keyword_recording_badge)
+                            s.seriesId != null -> context.inAppLanguage().getString(R.string.iptv_rec_tab_series)
                             else -> null
                         }))
                 }
@@ -129,7 +130,7 @@ class WebRecordings @Inject constructor(
                     put(JSONObject().put("id", r.id).put("kind", "repeat").put("title", r.title).put("channel", r.channel.name)
                         .put("playlist", playlists[r.channel.sourceId]).put("logo", web(r.channel.logo))
                         .put("poster", posterOf(r.title, r.channel.name, false, null)).put("next", next(r.id))
-                        .put("line", RepeatRule.daysLabel(context, r.days) + " " + repeatTime(r.minuteOfDay, settings.use24HourClock)))
+                        .put("line", RepeatRule.daysLabel(context.inAppLanguage(), r.days) + " " + repeatTime(r.minuteOfDay, settings.use24HourClock)))
                 }
             })
     }
@@ -139,11 +140,11 @@ class WebRecordings @Inject constructor(
         .put("poster", if (r.matchKeyword) null else posterOf(r.title, r.channel.name, true, null))
         .put("newOnly", r.newOnly).put("keep", r.keepLast).put("pre", r.preMin).put("post", r.postMin)
         .put("defaultPre", settings.recordPreMinutes).put("defaultPost", settings.recordPostMinutes)
-        .put("line", context.getString(when {
+        .put("line", context.inAppLanguage().getString(when {
             r.matchKeyword -> R.string.iptv_keyword_recording_rule
             r.newOnly -> R.string.iptv_rec_new_episodes
             else -> R.string.iptv_rec_all_episodes
-        }) + " · " + if (r.keepLast > 0) context.getString(R.string.iptv_rec_keep_last, r.keepLast) else context.getString(R.string.iptv_rec_keep_all))
+        }) + " · " + if (r.keepLast > 0) context.inAppLanguage().getString(R.string.iptv_rec_keep_last, r.keepLast) else context.inAppLanguage().getString(R.string.iptv_rec_keep_all))
 
     private fun json(r: LiveTvRecording, now: Long): JSONObject {
         val aired = r.programStartMs.takeIf { it > 0 } ?: r.startedAtMs
@@ -153,10 +154,10 @@ class WebRecordings @Inject constructor(
             .put("description", recordingAbout(r, emptyMap())).put("channel", r.channelName).put("logo", web(r.channelLogo)).put("poster", posterOf(r))
             .put("start", aired).put("stop", r.shownStopMs).put("day", shortDayLabel(context, aired, now))
             .put("began", r.startedAtMs).put("ended", r.endedAtMs).put("ends", if (r.isRecording) r.stopAtMs else null)
-            .put("seconds", r.durationSec).put("length", if (r.durationSec > 0) durationLabel(context, r.durationSec) else null)
+            .put("seconds", r.durationSec).put("length", if (r.durationSec > 0) durationLabel(context.inAppLanguage(), r.durationSec) else null)
             .put("size", if (r.sizeBytes > 0) sizeLabel(r.sizeBytes) else null)
             .put("missing", r.missingNote(context)).put("recording", r.isRecording).put("failed", failed)
-            .put("problem", r.note(context) ?: if (failed) context.getString(R.string.iptv_rec_couldnt_record) else null)
+            .put("problem", r.note(context.inAppLanguage()) ?: if (failed) context.inAppLanguage().getString(R.string.iptv_rec_couldnt_record) else null)
             .put("untilStopped", r.isRecording && r.recordsUntilStopped).put("progress", if (r.isRecording) recordingProgress(r, now).toDouble() else null)
             .put("watched", !r.isRecording && RecordingResume.isWatched(context, r.id)).put("resume", at)
             .put("keep", r.keepForever).put("otherTv", r.fromOtherTv).put("catchup", r.fromCatchup)
@@ -195,11 +196,11 @@ class WebRecordings @Inject constructor(
     // ---------------------------------------------------------------- what can be done
 
     private fun refuse(why: String): Nothing = throw WebRemote.Refused(why)
-    private fun refuse(why: Int, vararg args: Any): Nothing = refuse(context.getString(why, *args))
+    private fun refuse(why: Int, vararg args: Any): Nothing = refuse(context.inAppLanguage().getString(why, *args))
 
     /** Does [what] with the recording [id]; says something back when there's something to say. */
     suspend fun recording(id: String, what: String, title: String, stop: Long = 0L): String? {
-        val r = recorder.recordings.value.firstOrNull { it.id == id } ?: refuse("That recording isn't there any more.")
+        val r = recorder.openRecordings.value.firstOrNull { it.id == id } ?: refuse("That recording isn't there any more.")
         when (what) {
             "play", "start" -> play(r, fromStart = what == "start")
             "live" -> if (r.fromCatchup || !liveTv.zap(r.channelKey)) refuse(R.string.iptv_sports_channel_gone)
@@ -210,7 +211,7 @@ class WebRecordings @Inject constructor(
                 if (left < 60_000L) refuse("It has to end after now.")
                 if (left > LiveTvRecording.UNTIL_STOPPED_MAX_MS) refuse("That's ${LiveTvRecording.UNTIL_STOPPED_MAX_MS / 3_600_000} hours from now at most.")
                 if (!withContext(Dispatchers.IO) { recorder.extend(id, stop) }) refuse(R.string.iptv_recording_stop_time_ended)
-                return context.getString(R.string.iptv_guide_recording_until_time, r.title, formatClock(stop, prefs.currentSettings().use24HourClock))
+                return context.inAppLanguage().getString(R.string.iptv_guide_recording_until_time, r.title, formatClock(stop, prefs.currentSettings().use24HourClock))
             }
             "delete" -> if (r.fromOtherTv && r.isRecording) refuse(R.string.iptv_rec_other_tv_delete_when_done) else recorder.delete(id)
             "keep", "unkeep" -> if (r.fromOtherTv || r.isRecording) refuse("This one can't be changed.") else recorder.setKeepForever(id, what == "keep")

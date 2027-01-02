@@ -90,6 +90,9 @@ data class LiveTvRecording(
     val commercialBreakCount: Int = -1,
     /** The last commercial check couldn't finish (the detector failed every try). */
     val commercialScanFailed: Boolean = false,
+    /** The channel's group when last seen, so the parental lock still applies once the channel is gone. */
+    val groupId: String? = null,
+    val group: String? = null,
     /** [stopAtMs] was changed by hand while it recorded (Change recording stop time). */
     val stopChanged: Boolean = false,
     /** Changed to "Until I stop it": [stopAtMs] is only the safety stop. */
@@ -135,6 +138,8 @@ data class LiveTvRecording(
         detectedCommercials?.let { put("detectedCommercials", it) }
         if (commercialBreakCount >= 0) put("commercialBreakCount", commercialBreakCount)
         if (commercialScanFailed) put("commercialScanFailed", true)
+        groupId?.let { put("groupId", it) }
+        group?.let { put("group", it) }
         if (stopChanged) put("stopChanged", true)
         if (untilStopped) put("untilStopped", true)
         if (missingSec > 0) put("missingSec", missingSec)
@@ -176,6 +181,8 @@ data class LiveTvRecording(
                     o.optString("detectedCommercials").takeIf { it.length <= RecordingCommercials.MAX_EDL_BYTES },
                 commercialBreakCount = o.optInt("commercialBreakCount", -1).coerceAtLeast(-1),
                 commercialScanFailed = o.optBoolean("commercialScanFailed", false),
+                groupId = if (o.has("groupId")) o.optString("groupId") else null,
+                group = if (o.has("group")) o.optString("group") else null,
                 stopChanged = o.optBoolean("stopChanged", false),
                 untilStopped = o.optBoolean("untilStopped", false),
                 missingSec = o.optDouble("missingSec", 0.0).takeIf { it.isFinite() && it > 0 } ?: 0.0

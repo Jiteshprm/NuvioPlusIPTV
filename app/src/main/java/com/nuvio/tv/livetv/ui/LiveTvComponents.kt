@@ -1,5 +1,6 @@
 package com.nuvio.tv.livetv.ui
 
+import com.nuvio.tv.livetv.mui.muiScreenBackground
 import com.nuvio.tv.livetv.model.EpgProgram
 import com.nuvio.tv.livetv.model.LiveSubtitleAppearance
 
@@ -37,6 +38,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
@@ -108,15 +110,26 @@ internal fun LiveText(
     marquee: Boolean = false,
     /** A soft dark shadow, for text over the picture (the info panel). */
     shadow: Boolean = false,
-    lineHeight: TextUnit = TextUnit.Unspecified
+    lineHeight: TextUnit = TextUnit.Unspecified,
+    /** The start of the line in a style of its own (the show's title on the play bar), before [text]. */
+    lead: String = "",
+    leadStyle: androidx.compose.ui.text.SpanStyle = androidx.compose.ui.text.SpanStyle(),
+    /** A single line too long for its room is cut in the middle, so "… 1" and "… 2" stay apart. */
+    keepEnd: Boolean = false
 ) {
     val scroll = marquee && maxLines == 1
+    val middle = keepEnd && maxLines == 1 && !scroll
     val repeat = scroll && LocalRepeatLiveTextMarquee.current
     // A different title starts a fresh pass even if it measures to the same width.
-    key(if (scroll && !repeat) text else null) {
+    key(if (scroll && !repeat) lead + text else null) {
         Text(
             style = if (shadow) androidx.compose.material3.LocalTextStyle.current.copy(shadow = TEXT_OVER_PICTURE) else androidx.compose.material3.LocalTextStyle.current,
-            text = text,
+            text = remember(lead, leadStyle, text) {
+                androidx.compose.ui.text.buildAnnotatedString {
+                    if (lead.isNotEmpty()) { pushStyle(leadStyle); append(lead); pop() }
+                    append(text)
+                }
+            },
             modifier = if (scroll && !repeat) {
                 modifier.revealGuideTitle()
             } else if (scroll) {
@@ -130,8 +143,8 @@ internal fun LiveText(
             fontSize = size,
             fontWeight = weight,
             maxLines = maxLines,
-            softWrap = !scroll,
-            overflow = if (scroll) TextOverflow.Clip else TextOverflow.Ellipsis,
+            softWrap = !scroll && !middle,
+            overflow = if (scroll) TextOverflow.Clip else if (middle) TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis,
             textAlign = align,
             lineHeight = lineHeight
         )
@@ -371,8 +384,8 @@ internal fun resolveBackdrop(style: String): String {
 /** Paints the backdrop; scales with the screen (fixed-pixel sizes looked tiny on 4K, huge at 720p). */
 @Composable
 internal fun Modifier.guideBackdrop(styleKey: String, modern: Boolean = ModernLook.on): Modifier {
-    // Modern Interface: one flat charcoal, no colored glow (unless a background colour is picked: see MuiLiveTvScreen).
-    if (modern) return this.background(ModernLook.Background)
+    // Modern Interface: the same background as every Modern page.
+    if (modern) return this.muiScreenBackground()
     val style = resolveBackdrop(styleKey)
     if (style == GuideColors.BLACK_BACKDROP) return this.background(Color.Black)
     // One modifier per style, kept across redraws. Built fresh on every pass, its picture was
@@ -759,6 +772,21 @@ private class AboveAnchor(private val anchor: androidx.compose.ui.geometry.Rect,
 }
 
 /**
+ * True from the moment another channel is picked until its first picture. The same channel starting
+ * again (a reconnect, back to live) isn't a change: its last picture stays up meanwhile.
+ */
+@Composable
+internal fun rememberChannelChanging(playback: com.nuvio.tv.livetv.player.LiveTvPlaybackController): Boolean {
+    val state by playback.state.collectAsStateWithLifecycle()
+    // The channel whose picture was on screen last.
+    var pictureOf by remember(playback) { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.channelKey, state.hasRenderedVideoFrame) {
+        if (state.hasRenderedVideoFrame) pictureOf = state.channelKey
+    }
+    return state.channelKey != null && !state.hasRenderedVideoFrame && state.channelKey != pictureOf
+}
+
+/**
  * How a full-size video window is made to look small, and where. Laying it out at another size is what makes the picture
  * change size in steps: the window's size, its place and what's around it each reach the screen in a frame of their own.
  */
@@ -776,11 +804,12 @@ internal fun LivePlayerSurface(
     onAttached: () -> Unit = {},
     pictureShape: com.nuvio.tv.livetv.player.PictureShape = com.nuvio.tv.livetv.player.PictureShape.AUTO,
     cornerRadiusPx: Float = 0f,
+    channelChanging: Boolean = false,
     shrink: VideoShrink? = null
 ) {
     val round by com.nuvio.tv.livetv.player.LiveSurfaceReset.round.collectAsState()
     androidx.compose.runtime.key(round.of(player)) {
-        PlayerWindow(player, subtitleAppearance, modifier, useSurfaceView, resizeMode, aspectMode, onAttached, pictureShape, cornerRadiusPx, shrink)
+        PlayerWindow(player, subtitleAppearance, modifier, useSurfaceView, resizeMode, aspectMode, onAttached, pictureShape, cornerRadiusPx, channelChanging, shrink)
     }
 }
 
@@ -799,6 +828,8 @@ private fun PlayerWindow(
     pictureShape: com.nuvio.tv.livetv.player.PictureShape = com.nuvio.tv.livetv.player.PictureShape.AUTO,
     /** Rounded corners for the picture (the redesigned mini player); 0 keeps square corners. */
     cornerRadiusPx: Float = 0f,
+    /** Another channel is starting ([rememberChannelChanging]): black, not the last channel's picture. */
+    channelChanging: Boolean = false,
     /** Shown smaller than it's laid out, in a corner of its place. */
     shrink: VideoShrink? = null
 ) {
@@ -815,6 +846,7 @@ private fun PlayerWindow(
             (LayoutInflater.from(ctx).inflate(layout, null) as LiveTvPlayerView).also { viewRef = it }
         },
         update = { view ->
+            view.setKeepContentOnPlayerReset(!channelChanging)
             if (view.player !== player) {
                 (view.videoSurfaceView as? android.view.SurfaceView)?.let { sv ->
                     view.player?.let { com.nuvio.tv.livetv.player.LivePictureCheck.detach(it, sv) }
@@ -925,9 +957,18 @@ internal fun formatClock(ms: Long, use24h: Boolean): String {
     // Seconds never show, so one text per minute (and per language and time zone).
     val minute = Math.floorDiv(ms, 60_000L)
     return clockMemo.get("$minute|$pattern|$locale|${zone.id}") {
-        clockFormatter(pattern, locale, zone).format(Date(minute * 60_000L))
+        keptTogether(clockFormatter(pattern, locale, zone).format(Date(minute * 60_000L)), locale)
     }
 }
+
+private val rightToLeftLanguages = setOf("ar", "fa", "he", "iw", "ur")
+
+/**
+ * [text] marked to be read left to right as one piece, when the app's language is written right to left and the text has
+ * Latin letters in it. Hebrew writes "5:00 PM", and without the marks its two halves swap places inside a Hebrew line.
+ */
+internal fun keptTogether(text: String, locale: Locale = Locale.getDefault()): String =
+    if (locale.language in rightToLeftLanguages && text.any { it in 'a'..'z' || it in 'A'..'Z' }) "\u2066$text\u2069" else text
 
 internal fun formatRange(startMs: Long, stopMs: Long, use24h: Boolean): String =
     "${formatClock(startMs, use24h)} – ${formatClock(stopMs, use24h)}"
@@ -1270,4 +1311,25 @@ internal fun LiveInterfaceSize(content: @Composable () -> Unit) {
     androidx.compose.runtime.CompositionLocalProvider(
         androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density * k, d.fontScale)
     ) { content() }
+}
+
+/**
+ * A value with the arrows that change it. Each arrow is its own text, so they mirror with the row in
+ * Arabic and Hebrew; inside the value's text they kept their order and pointed inward.
+ */
+@Composable
+internal fun LiveSteppedValue(
+    value: String,
+    arrows: Boolean,
+    color: Color,
+    size: TextUnit,
+    weight: FontWeight,
+    modifier: Modifier = Modifier
+) {
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        if (arrows) LiveText(if (rtl) "▶" else "◀", color = color, size = size, weight = weight, modifier = Modifier.padding(end = 9.dp))
+        LiveText(value, color = color, size = size, weight = weight, modifier = Modifier.weight(1f, fill = false))
+        if (arrows) LiveText(if (rtl) "◀" else "▶", color = color, size = size, weight = weight, modifier = Modifier.padding(start = 9.dp))
+    }
 }

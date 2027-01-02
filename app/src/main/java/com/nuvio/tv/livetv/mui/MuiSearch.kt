@@ -46,7 +46,6 @@ import com.nuvio.tv.livetv.model.LiveTvSettings
 import com.nuvio.tv.livetv.ui.LiveTvSearchBridge
 import com.nuvio.tv.livetv.ui.SearchScope
 import com.nuvio.tv.livetv.ui.parseSearchOrder
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** The Modern Interface search: its tabs, what each one searches, and the settings that shape them. */
@@ -262,8 +261,9 @@ private val ORDERS = listOf(
 @Composable
 internal fun MuiSearchSettingsPanel(model: MuiSearchModel, onClose: () -> Unit) {
     val s = model.settings
+    val limited = com.nuvio.tv.settings.sharing.rememberLimitedNote()
     val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { delay(60); runCatching { first.requestFocus() } }
+    LaunchedEffect(Unit) { muiTakeFocus(first, firstDelayMs = 60L) }
     val tabOptions = model.tabs.map { it to tabName(it) }
     val guideStart = muiSearchStartTab(LiveTvSearchBridge.GUIDE, s)
     val onDemandStart = muiSearchStartTab(LiveTvSearchBridge.ON_DEMAND, s)
@@ -292,7 +292,7 @@ internal fun MuiSearchSettingsPanel(model: MuiSearchModel, onClose: () -> Unit) 
             model.update { it.copy(searchOrder = ORDERS[(at + 1) % ORDERS.size].joinToString(",")) }
         }
         Spacer(Modifier.height(8.dp))
-        SwitchTile(stringResource(R.string.iptv_settings_preview_channels_behind_search), null, s.searchPreview) {
+        SwitchTile(stringResource(R.string.iptv_settings_preview_channels_behind_search), limited.of("live/search_preview"), s.searchPreview) {
             model.update { it.copy(searchPreview = !it.searchPreview) }
         }
     }

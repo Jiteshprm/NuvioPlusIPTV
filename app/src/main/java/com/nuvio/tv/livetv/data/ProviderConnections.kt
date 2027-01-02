@@ -1,5 +1,6 @@
 package com.nuvio.tv.livetv.data
 
+import com.nuvio.tv.livetv.inAppLanguage
 import android.content.Context
 import com.nuvio.tv.R
 import com.nuvio.tv.livetv.model.PlaylistAccount
@@ -194,7 +195,7 @@ object ProviderConnections {
 
     /** "No free connection on X: 2 of 2 in use (Watching A, Recording B)." */
     fun message(context: Context, denied: Denied): String =
-        context.getString(R.string.iptv_connections_exhausted, *messageArgs(denied))
+        context.inAppLanguage().getString(R.string.iptv_connections_exhausted, *messageArgs(denied))
 
     /** What fills in [R.string.iptv_connections_exhausted]: provider, in use, allowed, what's using them. */
     internal fun messageArgs(denied: Denied): Array<Any> = arrayOf(

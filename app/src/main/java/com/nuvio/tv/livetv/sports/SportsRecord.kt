@@ -3,7 +3,6 @@ package com.nuvio.tv.livetv.sports
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -91,6 +90,14 @@ internal fun isRecording(ev: SportsEvent): Boolean {
     return remember(list, ev.id, ev.startMs) { SportsRecordings.forEvent(ev, list) != null }
 }
 
+/** The channels offered for a recording: the best six, always with the one [picked], also when others found since rank higher. */
+internal fun recordChoices(matches: List<ChannelMatch>, picked: ChannelMatch?): List<ChannelMatch> {
+    val top = matches.take(6)
+    val key = picked?.channel?.key ?: return top
+    if (top.any { it.channel.key == key }) return top
+    return top.take(5) + (matches.firstOrNull { it.channel.key == key } ?: picked)
+}
+
 /** Record this game: which channel, and for how long. */
 @Composable
 internal fun RecordDialog(
@@ -102,8 +109,10 @@ internal fun RecordDialog(
     onRecord: (ChannelMatch, Int) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val channels = remember(matches) { matches.take(6) }
-    var pick by remember(ev.id) { mutableIntStateOf(0) }
+    // The channel itself, not its place in the list: a better one found meanwhile moves the places.
+    var picked by remember(ev.id) { mutableStateOf(matches.firstOrNull()) }
+    val channels = remember(matches, picked) { recordChoices(matches, picked) }
+    val pick = channels.indexOfFirst { it.channel.key == picked?.channel?.key }.coerceAtLeast(0)
     var minutes by remember(ev.id) { mutableIntStateOf(SportsRecordings.defaultLength(ev)) }
     val first = remember { FocusRequester() }
     val (preMin, postMin) = padding
@@ -123,7 +132,7 @@ internal fun RecordDialog(
                     (if (i == pick) "✓  " else "     ") + m.channel.name,
                     if (i == 0) Modifier.focusRequester(first) else Modifier,
                     detail = listOfNotNull(src, if (m.sure) stringResource(R.string.iptv_sports_showing_it) else stringResource(R.string.iptv_sports_maybe_badge)).joinToString(" · ")
-                ) { pick = i }
+                ) { picked = m }
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -148,6 +157,10 @@ internal fun RecordDialog(
 private fun LengthPicker(minutes: Int, onChange: (Int) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val steps = SportsRecordings.LENGTHS
+    // Arabic and Hebrew mirror the row, so the arrows and their keys swap too.
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    val back = if (rtl) Key.DirectionRight else Key.DirectionLeft
+    val forward = if (rtl) Key.DirectionLeft else Key.DirectionRight
     Row(
         Modifier
             .fillMaxWidth()
@@ -160,12 +173,12 @@ private fun LengthPicker(minutes: Int, onChange: (Int) -> Unit) {
                 val i = steps.indexOf(minutes).coerceAtLeast(0)
                 when (e.key) {
                     // At either end it stays put (the highlight doesn't wander off the row).
-                    Key.DirectionLeft -> { onChange(steps[(i - 1).coerceAtLeast(0)]); true }
-                    Key.DirectionRight -> { onChange(steps[(i + 1).coerceAtMost(steps.size - 1)]); true }
+                    back -> { onChange(steps[(i - 1).coerceAtLeast(0)]); true }
+                    forward -> { onChange(steps[(i + 1).coerceAtMost(steps.size - 1)]); true }
                     else -> false
                 }
             }
-            .focusable()
+            // clickable is the focus target itself: a focusable() ahead of it takes the highlight, and OK does nothing.
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                 onChange(steps[(steps.indexOf(minutes) + 1) % steps.size])
             }
@@ -174,11 +187,11 @@ private fun LengthPicker(minutes: Int, onChange: (Int) -> Unit) {
     ) {
         val ink = Color.White
         LiveText(stringResource(R.string.iptv_sports_record_for), color = ink, size = 15.sp, weight = FontWeight.Bold, modifier = Modifier.weight(1f))
-        LiveText("◂", color = if (focused) ink else SportsLook.Dim, size = 15.sp, weight = FontWeight.Black)
+        LiveText(if (rtl) "▸" else "◂", color = if (focused) ink else SportsLook.Dim, size = 15.sp, weight = FontWeight.Black)
         Spacer(Modifier.width(10.dp))
         LiveText(SportsRecordings.label(minutes), color = ink, size = 16.sp, weight = FontWeight.Black)
         Spacer(Modifier.width(10.dp))
-        LiveText("▸", color = if (focused) ink else SportsLook.Dim, size = 15.sp, weight = FontWeight.Black)
+        LiveText(if (rtl) "◂" else "▸", color = if (focused) ink else SportsLook.Dim, size = 15.sp, weight = FontWeight.Black)
     }
 }
 

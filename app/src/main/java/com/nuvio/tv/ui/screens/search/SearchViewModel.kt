@@ -78,7 +78,7 @@ class SearchViewModel @Inject constructor(
     val watchedSeriesIds: StateFlow<Set<String>> = watchedSeriesStateHolder.fullyWatchedSeriesIds
 
     private val catalogsMap = linkedMapOf<String, CatalogRow>()
-    private val catalogOrder = mutableListOf<String>()
+    private val catalogOrder = linkedSetOf<String>()
 
     private var activeSearchJobs: List<Job> = emptyList()
 
@@ -90,6 +90,8 @@ class SearchViewModel @Inject constructor(
         java.util.concurrent.ConcurrentHashMap.newKeySet()
     private var searchRunJob: Job? = null
     private var activeSearchQuery: String? = null
+    /** Done was pressed while the active run was still loading: save its query when it finishes. */
+    private var rememberActiveSearch = false
     private var searchGeneration = 0L
     private var discoverJob: Job? = null
     private var catalogRowsUpdateJob: Job? = null
@@ -503,6 +505,7 @@ class SearchViewModel @Inject constructor(
         activeLoadMoreJobs.forEach { it.cancel() }
         activeLoadMoreJobs.clear()
         activeSearchQuery = null
+        rememberActiveSearch = false
     }
 
     /**
@@ -574,7 +577,10 @@ class SearchViewModel @Inject constructor(
 
         // Submit can immediately follow the debounced live-search launch. Reuse an active run for
         // the same query, but cancel a different query's entire scope before starting this one.
-        if (activeSearchQuery == query && searchRunJob?.isActive == true) return
+        if (activeSearchQuery == query && searchRunJob?.isActive == true) {
+            if (rememberToHistory) rememberActiveSearch = true
+            return
+        }
         cancelSearchRun()
         val generation = searchGeneration
         activeSearchQuery = query
@@ -725,7 +731,7 @@ class SearchViewModel @Inject constructor(
                     // rememberSearchFromTextInput)
                     // writes history. Live search fires per keystroke and would otherwise record
                     // every prefix ("do", "dog") even when the user never confirmed the search.
-                    if (rememberToHistory && catalogsMap.values.any { row -> row.items.isNotEmpty() }) {
+                    if ((rememberToHistory || rememberActiveSearch) && catalogsMap.values.any { row -> row.items.isNotEmpty() }) {
                         viewModelScope.launch {
                             searchHistoryDataStore.saveRecentSearch(query, MAX_RECENT_SEARCHES)
                         }
@@ -895,13 +901,12 @@ class SearchViewModel @Inject constructor(
     private fun updateCatalogRowsNow() {
         _uiState.update { state ->
             val query = state.submittedQuery
-            val orderedRows = catalogOrder.map { key ->
-                catalogsMap[key]
-                    ?: state.catalogRows.find {
-                        it.stableKey() == key &&
-                            (state.catalogResultsQuery == query || it.items.firstOrNull()?.id?.startsWith("__placeholder_") == true)
-                    }
-            }.filterNotNull().filter { row ->
+            val previous = state.catalogRows.filter {
+                state.catalogResultsQuery == query || it.items.firstOrNull()?.id?.startsWith("__placeholder_") == true
+            }.associateBy { it.stableKey() }
+            val orderedRows = catalogOrder.mapNotNull { key ->
+                catalogsMap[key] ?: previous[key]
+            }.filter { row ->
                 // Keep placeholder rows (shimmer) and rows with real items.
                 // Drop rows that came back empty from the API.
                 val isPlaceholder = row.isLoading &&

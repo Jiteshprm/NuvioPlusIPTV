@@ -58,7 +58,7 @@ class WebGuideTest {
     private val recorder = mockk<LiveTvRecorder>(relaxed = true) { every { recordings } returns this@WebGuideTest.recordings; every { catchupBusy(any()) } returns false }
     private val schedules = MutableStateFlow(emptyList<RecordingSchedule>())
     private val scheduler = mockk<LiveTvRecordingScheduler>(relaxed = true) { every { schedules } returns this@WebGuideTest.schedules; every { isScheduled(any(), any()) } returns false; every { add(any(), any(), any(), any()) } returns "Saving" }
-    private val hooks = mockk<LiveTvPlayerHooks> { every { backupCandidates(any()) } returns listOf(channels[0], copy, channels[2]) }
+    private val hooks = mockk<LiveTvPlayerHooks> { every { copiesOf(any()) } returns listOf(channels[0], copy, channels[2]) }
     private val calendar = mockk<CalendarRepository> { every { settings } returns MutableStateFlow(LiveTvSettings()); every { knownLiveTitle(any(), any()) } returns (null to true) }
     private val titles = mockk<LiveTvPosterResolver> { coEvery { titleFor(any(), any(), any(), any()) } returns null }
     private val live = mockk<WebLiveTv> { coEvery { open(any()) } returns true }

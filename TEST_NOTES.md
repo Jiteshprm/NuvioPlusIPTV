@@ -1,14 +1,19 @@
 # Test build notes
 
 <!--
-Public Beta notes: what's changed on dev since the last public Beta (Build Test App, once Stable/Beta
-is in). Every change gets the same line here AND in PRIVATE_TEST_NOTES.md. When the "What changed"
-box is left empty, the Beta uses this list (headings with nothing under them are left out) and then
-removes the lines it used. Lines that went out in a Stable release (Release to Users) are removed
+Public Beta notes: what's changed on dev since the last public Beta (Release Beta to Users). Users read
+these, so write them like release notes: short, what's new and what's fixed, no "To test" steps and nothing
+internal. The same change goes in PRIVATE_TEST_NOTES.md too, with its "To test" steps. When the "What
+changed" box is left empty, the Beta uses this list (headings with nothing under them are left out) and then
+removes the lines it used. Lines that went out in a Stable release (Release Stable to Users) are removed
 too. Typing in the box uses the box instead and leaves this file alone.
 -->
 
+## Final Beta before Stable
+
 ## Live TV
+- Settings: the WebView page is under Live TV & extras › Internet & app, next to Connection.
+- WebView page: recordings of channels that are locked (Parental controls) aren't listed there either, until the PIN is entered on the TV.
 - WebView page, the guide on the right: the show that's on now has Record, which asks for a name and an end (the show's own to begin with). While it records there are Stop recording and Change recording stop time, there and under Recordings. A channel without a guide has Record beside its name.
 - A radio recording, and Stream on the WebView page, has its sound from the first moment on and right after an advert: no second of silence there (Sunrise Radio had one at the beginning).
 - A radio channel plays on when it goes from the preview to full screen: it isn't started again for having no picture.
@@ -75,14 +80,6 @@ too. Typing in the box uses the box instead and leaves this file alone.
 - Record a channel on each of two providers for a few minutes, then switch back and forth between them: each opens a few seconds behind live, not at the start of its recording. Also in Multiview, and with Live after rewinding. Playing the recording from Recordings still starts at its beginning.
 - Go from Live TV to Recordings (or Settings) and back: the same channel should be highlighted. The same the other way round: Recordings opens on the tab and the item it was on. Check it with Back and with the side menu.
 - Leaving full screen live TV always highlights the channel that is playing, also when it is in another category than the list was on, and with Show preview off. Check the Guide and the Channels tab.
-- The Modern Guide keeps ongoing programme titles visible as you scroll and leaves more room for channel names.
-- When changing channel order, the remote skips unavailable arrows and keeps the highlight on the moved row.
-- Multiview checks streams once when you return. The remote skips unavailable buttons. Open Layout from the top bar and press Back to return to that button.
-
-
-## Rewind Anytime
-
-## Recordings
 - New, off by default: Settings, Live TV, Recordings, "Record scheduled shows live". On, set a show to come to record on a channel with catch-up: it should start at its own time, not 10 minutes after it ends. One set before that changes over when you change it. Shows on now or over are still saved from catch-up.
 - In a recording or a past show, skip with Left / Right and press OK: it settles on that spot and the bar stays closed, so Left / Right go on skipping, as often as you like. A second OK opens the bar. Try it with a recording that's still running too.
 - In Recordings, delete one from its card: the highlight leaves Delete and goes to the next recording in the list, where OK plays it. Try the last in the list, an episode of a show, and Delete All on a show.
@@ -102,31 +99,21 @@ too. Typing in the box uses the box instead and leaves this file alone.
 - Recordings now always shows the date: "Today 23 Dec", "Tomorrow 24 Dec", "Yesterday 22 Dec", else "Sun 29 Nov". Check a recording from yesterday and one from last weekend in Recorded, and today's and tomorrow's in Scheduled.
 - A red recording mark shows beside a channel in the channel list, the guide and full screen's channel list while it is being recorded. Start a recording and check that it appears after a few seconds, and that it goes when the recording stops.
 - After playing a recording, Back returns the highlight to that recording instead of the top of the list. Try one far down the list, an episode inside a show, one played from a show's own page and one played with Play next.
-- New recording schedules are saved before they are activated. Check that a scheduled recording survives an app restart and that a failed save shows a warning.
 - New, off by default: Recordings settings, "Use same connection for playing and recording". Open a TS channel, press Record and check that the picture carries on without a break, also when the recording stops. Try a pause of a few seconds and one of over a minute, going to Home and back, and Rewind Anytime on and off.
 
 ## Sports
-- In Modern All Events, press Down from Today to reach the games and Back from a game row to open the side menu.
-- A manual channel search takes priority over an automatic scan for the same game.
-- Open team selection or rearrange sports from Settings. Press Back and check that the highlight returns to the setting you opened.
-- Sports skips add-on notices that say no streams are available and keeps looking for playable feeds.
-- On a Modern game page, both scores fit beside the preview. Try a channel near the bottom of the list. The highlight should stay there while it plays.
-- After unfollowing a team, check that you can keep moving through the list.
-- My Sports: "Live and today" now shows only games that are live or start today, and is hidden when there are none. The row under it is now "Upcoming" and starts with the next days, so a game no longer shows in both rows. Please check both rows on a day with games and on a day without.
 
-## Other
 - With both Nuvio + IPTV and this test app installed, the home screen of LineageOS TV boxes lists both apps (it left the test app out). The test app's icon color goes back to Original once.
-- Search reuses matching catalog requests. Press Done and check that the highlight moves to results for the latest search.
-- Check D-pad navigation in the Guide, Search and player when the previous selection is unavailable.
-- Home updates IPTV Continue Watching without reloading other rows. Switch episodes, return to Home and check that the latest episode resumes. Scroll through a long movie row and check that your place is kept as progress changes.
-- NuTube and Music can now refresh a stream once if its link has expired before playback starts or a gateway error interrupts playback. Check that playback resumes at the same position.
-- A failed manual Trakt library refresh now shows an error and keeps cached items.
-- Profile edits now distinguish between a failed save and a successful local save with a cloud sync error.
-- Music keeps previously loaded library sections when a refresh fails. Check pause and resume while a song is buffering.
-- Add the same song twice, shuffle, remove one copy and turn shuffle off. Check that the other copy stays in the queue. Closing Now Playing should also stop a pending album or artist page from opening.
-- NuTube ignores late details from the previous video. If every download exceeds your saved quality limit, choose a size manually.
-- In NuTube, use Retry if the next page fails to load. Check that the videos you already loaded stay in place.
-- Check Library focus after sorting and filtering. In Discover, you can retry a failed page without starting over.
-- Switch episodes while details are loading. The previous episode’s details should no longer appear.
-- NuTube playback errors now include more technical details in the report without including video links.
-- If copying settings fails, your choices stay on screen so you can retry.
+## NuTube and Music
+
+## Settings
+
+## Movies, Shows and Home
+
+## From Nuvio 1.2.0
+
+## Good to know
+
+## Fixed
+
+## Thanks

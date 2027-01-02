@@ -12,7 +12,7 @@
     <string name="iptv_od_downloads">ডাউনলোড</string>
     <string name="iptv_od_see_all">সব দেখুন</string>
     <string name="iptv_od_nothing_yet">এখনও দেখানোর মতো কিছু নেই</string>
-    <string name="iptv_od_nothing_yet_hint">সেটিংস → Live TV-তে কোনো প্লেলিস্টের জন্য On Demand চালু করুন, অথবা সেটিংস বোতাম দিয়ে কিছু গ্রুপ দেখান।</string>
+    <string name="iptv_od_nothing_yet_hint">"সেটিংস › লাইভ টিভি + › চ্যানেল ও প্লেলিস্ট-এ একটি প্লেলিস্টের জন্য On Demand চালু করুন, অথবা সেটিংস বোতাম দিয়ে গ্রুপ দেখান।"</string>
     <string name="iptv_od_folder_empty">এখানে আপনার প্লেলিস্ট থেকে কিছু নেই</string>
     <string name="iptv_od_sort_title">%1$s সাজান</string>
     <string name="iptv_od_sort_this_group">এই গ্রুপ সাজান</string>
@@ -23,7 +23,7 @@
     <string name="iptv_od_manage_groups">VOD গ্রুপ পরিচালনা</string>
     <string name="iptv_od_fix_scope">এর পোস্টার, ছবি ও বিবরণ, এবং এটি কী খোলে</string>
     <string name="iptv_od_all_playlists">সব প্লেলিস্ট</string>
-    <string name="iptv_od_show_from">ON DEMAND যেখান থেকে দেখাবে</string>
+    <string name="iptv_od_show_from">অন ডিমান্ড যেখান থেকে দেখাবে</string>
     <string name="iptv_od_playlist">প্লেলিস্ট</string>
     <string name="iptv_od_pl_hidden">এই প্রোফাইলে লুকানো</string>
     <string name="iptv_od_pl_both">সিনেমা ও সিরিজ</string>
@@ -52,8 +52,8 @@
     <string name="iptv_od_choose_dl_folder">ডাউনলোড ফোল্ডার বেছে নিন</string>
     <string name="iptv_od_change_folder">ফোল্ডার বদলান</string>
     <string name="iptv_od_no_downloads">এখনও কোনো ডাউনলোড নেই</string>
-    <string name="iptv_od_no_downloads_folder">একটি ডাউনলোড ফোল্ডার বেছে নিন, তারপর On Demand থেকে সিনেমা ও পর্ব ডাউনলোড করুন।</string>
-    <string name="iptv_od_no_downloads_hint">On Demand থেকে ডাউনলোড করা সিনেমা ও পর্ব এখানে দেখা যাবে।</string>
+    <string name="iptv_od_no_downloads_folder">একটি ডাউনলোড ফোল্ডার বেছে নিন, তারপর অন ডিমান্ড থেকে সিনেমা ও পর্ব ডাউনলোড করুন।</string>
+    <string name="iptv_od_no_downloads_hint">অন ডিমান্ড থেকে ডাউনলোড করা সিনেমা ও পর্ব এখানে দেখা যাবে।</string>
     <string name="iptv_od_more_waiting">সারিতে: %1$d</string>
     <string name="iptv_od_queue">সারি</string>
     <string name="iptv_od_no_movies">এখনও কোনো সিনেমা সংরক্ষিত নেই।</string>
@@ -162,9 +162,9 @@
     <string name="iptv_od_unhide">আবার দেখান</string>
     <string name="iptv_od_groups">গ্রুপ</string>
     <string name="iptv_od_hide">লুকান</string>
-    <string name="stream_notice_addons_retrying">অ্যাড-অনগুলো সাড়া দেয়নি, তাই শুধু On Demand দেখানো হচ্ছে। আবার চেষ্টা করা হচ্ছে…</string>
-    <string name="stream_notice_addons_failed">অ্যাড-অনগুলো সাড়া দেয়নি, তাই শুধু On Demand দেখানো হচ্ছে। আবার চেষ্টা করতে রিফ্রেশ চাপুন।</string>
-    <string name="iptv_od_network_folder_hint">আপনার ডাউনলোডের জন্য আপনার নেটওয়ার্ক ফোল্ডার ব্যবহার করুন। Live TV → রেকর্ডিং-এর অধীনে এটি সেট আপ করুন।</string>
+    <string name="stream_notice_addons_retrying">অ্যাড-অনগুলো সাড়া দেয়নি, তাই শুধু অন ডিমান্ড দেখানো হচ্ছে। আবার চেষ্টা করা হচ্ছে…</string>
+    <string name="stream_notice_addons_failed">অ্যাড-অনগুলো সাড়া দেয়নি, তাই শুধু অন ডিমান্ড দেখানো হচ্ছে। আবার চেষ্টা করতে রিফ্রেশ চাপুন।</string>
+    <string name="iptv_od_network_folder_hint">আপনার ডাউনলোডের জন্য আপনার নেটওয়ার্ক ফোল্ডার ব্যবহার করুন। লাইভ টিভি + › রেকর্ডিং ও ডাউনলোড-এর অধীনে এটি সেট আপ করুন।</string>
     <string name="iptv_od_err_network_folder">এই ডাউনলোডের জন্য ব্যবহৃত নেটওয়ার্ক ফোল্ডার আবার সংযুক্ত করুন।</string>
     <string name="iptv_od_move_to">এখানে সরান</string>
     <string name="iptv_od_move_all">সব সরান</string>
@@ -180,14 +180,14 @@
     <string name="iptv_od_move_not_connected">%1$s সংযুক্ত নেই বা এতে লেখা যায় না।</string>
     <string name="iptv_od_move_source_missing">সেভ করা ফাইলগুলো পাওয়া যাচ্ছে না। %1$s আবার সংযুক্ত করে আবার চেষ্টা করুন।</string>
     <string name="iptv_od_move_no_space">যথেষ্ট জায়গা নেই: এর জন্য %1$s দরকার কিন্তু %2$s-এ %3$s ফ্রি আছে।</string>
-    <string name="iptv_od_move_too_big_one">\\\"%1$s\\\" %2$s-এর জন্য খুব বড়। এই ড্রাইভ (FAT32) ৪ GB বা তার বেশি ফাইল রাখতে পারে না।</string>
+    <string name="iptv_od_move_too_big_one">\"%1$s\" %2$s-এর জন্য খুব বড়। এই ড্রাইভ (FAT32) ৪ GB বা তার বেশি ফাইল রাখতে পারে না।</string>
     <string name="iptv_od_move_too_big_n">এগুলোর %1$dটি %2$s-এর জন্য খুব বড়। এই ড্রাইভ (FAT32) ৪ GB বা তার বেশি ফাইল রাখতে পারে না।</string>
-    <string name="iptv_od_move_file_missing">\\\"%1$s\\\"-এর সেভ করা ফাইল পাওয়া যাচ্ছে না।</string>
-    <string name="iptv_od_move_copy_check">\\\"%1$s\\\"-এর কপি মূলটির সঙ্গে মেলেনি, তাই এটি যেখানে ছিল সেখানেই রাখা হয়েছে।</string>
+    <string name="iptv_od_move_file_missing">\"%1$s\"-এর সেভ করা ফাইল পাওয়া যাচ্ছে না।</string>
+    <string name="iptv_od_move_copy_check">\"%1$s\"-এর কপি মূলটির সঙ্গে মেলেনি, তাই এটি যেখানে ছিল সেখানেই রাখা হয়েছে।</string>
     <string name="iptv_od_move_failed">সরানো শেষ করা যায়নি: %1$s %3$d-এর মধ্যে %2$dটি সরানো হয়েছে।</string>
     <string name="iptv_od_move_stopped_none">সরানো বন্ধ করা হয়েছে। কিছুই সরানো হয়নি।</string>
     <string name="iptv_od_move_stopped">সরানো বন্ধ করা হয়েছে। %2$d-এর মধ্যে %1$dটি %3$s-এ সরানো হয়েছে; বাকিগুলো যেখানে ছিল সেখানেই আছে।</string>
-    <string name="iptv_od_move_done_one">\\\"%1$s\\\" %2$s-এ সরানো হয়েছে।</string>
+    <string name="iptv_od_move_done_one">\"%1$s\" %2$s-এ সরানো হয়েছে।</string>
     <string name="iptv_od_move_done_n">%1$dটি ডাউনলোড %2$s-এ সরানো হয়েছে।</string>
     <string name="iptv_od_moving_title">ডাউনলোড সরানো হচ্ছে</string>
     <string name="iptv_od_moving_stopping">বন্ধ হচ্ছে</string>
@@ -204,8 +204,13 @@
     <string name="iptv_ondemand_episode_number">পর্ব %1$d</string>
     <string name="iptv_ondemand_duration_minutes">%1$d মি</string>
     <string name="iptv_od_provider_more_than_once">আপনার প্রোভাইডারের কাছে এই টাইটেল একাধিকবার আছে।</string>
-    <string name="iptv_od_on_demand">On Demand</string>
-    <string name="iptv_od_header">On Demand</string>
-    <string name="iptv_od_header_playlist">On Demand - %1$s</string>
+    <string name="iptv_od_on_demand">অন ডিমান্ড</string>
+    <string name="iptv_od_header">অন ডিমান্ড</string>
+    <string name="iptv_od_header_playlist">অন ডিমান্ড - %1$s</string>
     <string name="iptv_od_dl_cant_open_folder">ডাউনলোড ফোল্ডার খোলা যায়নি।</string>
+    <string name="iptv_od_err_link">উৎসটি HTTP %1$d ফিরিয়েছে। নতুন লিংক পেতে উৎসটি আবার বেছে নিন।</string>
+    <string name="iptv_od_err_transfer">সংযোগ বিচ্ছিন্ন হয়েছে। ডাউনলোড আবার চেষ্টা করুন বা অন্য উৎস বেছে নিন।</string>
+    <string name="iptv_od_err_write">ডাউনলোড সেভ করা যায়নি। ফাঁকা জায়গা দেখুন এবং ড্রাইভ বা নেটওয়ার্ক ফোল্ডার আবার সংযোগ করুন।</string>
+    <string name="iptv_od_episodes_failed">পর্বগুলো লোড করা যায়নি</string>
+    <string name="iptv_od_remove_not_connected">এই ড্রাইভটি সংযুক্ত নেই। শিরোনামটি আপনার তালিকা থেকে সরানো হবে। ফাইলটি এখনও ড্রাইভে থাকলে সেখানেই থাকবে।</string>
 </resources>

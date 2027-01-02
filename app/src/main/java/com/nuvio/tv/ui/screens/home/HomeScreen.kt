@@ -46,6 +46,7 @@ import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.nuvio.tv.domain.model.BackgroundMode
 import com.nuvio.tv.domain.model.HomeLayout
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.domain.model.isSeriesLikeType
@@ -63,6 +64,7 @@ import com.nuvio.tv.ui.components.NuvioDialog
 import com.nuvio.tv.ui.components.PosterCardDefaults
 import com.nuvio.tv.ui.components.PosterCardStyle
 import androidx.compose.ui.res.stringResource
+import com.nuvio.tv.LocalRootContentInset
 import com.nuvio.tv.R
 import com.nuvio.tv.ui.components.posteroptions.PosterListPickerDialog
 import com.nuvio.tv.ui.components.posteroptions.PosterOptionsDialog
@@ -97,7 +99,8 @@ fun HomeScreen(
     onDownloadContinueWatching: ((ContinueWatchingItem) -> Unit)? = null,
     onDownloadCatalogSeries: ((MetaPreview, String) -> Unit)? = null,
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    // Live TV fork: with no add-ons, Continue Watching still shows.
+    val uiState by com.nuvio.tv.livetv.home.rememberHomeShowingContinueWatching(viewModel.uiState.collectAsStateWithLifecycle())
 
     // Home was the only major screen without a lifecycle observer, so nothing ever told it to
     // look at its catalogs again.
@@ -138,6 +141,11 @@ fun HomeScreen(
         if (uiState.homeLayout != HomeLayout.MODERN) {
             HeroBackdropState.update(null)
         }
+    }
+
+    SideEffect {
+        HeroArtworkState.reachesUnderSidebar =
+            uiState.homeLayout == HomeLayout.MODERN && uiState.homeBackgroundMode != BackgroundMode.NORMAL
     }
 
     // Notify ViewModel of locale changes after activity recreation
@@ -226,7 +234,7 @@ fun HomeScreen(
     val onContinueWatchingPlayManuallyStable = remember(onContinueWatchingPlayManually) { onContinueWatchingPlayManually }
     val onNavigateToCatalogSeeAllStable = remember(onNavigateToCatalogSeeAll, vodActions) {
         { catalogId: String, addonId: String, type: String ->
-            if (!vodActions.seeAll(addonId)) onNavigateToCatalogSeeAll(catalogId, addonId, type)
+            if (!vodActions.seeAll(addonId, catalogId)) onNavigateToCatalogSeeAll(catalogId, addonId, type)
         }
     }
     val onNavigateToFolderDetailStable = remember(onNavigateToFolderDetail) { onNavigateToFolderDetail }
@@ -344,6 +352,7 @@ fun HomeScreen(
                     ) {
                         Text(
                             text = stringResource(R.string.home_no_addons),
+                            modifier = com.nuvio.tv.livetv.home.rememberHomeMessageFocus(), // Live TV fork
                             style = MaterialTheme.typography.bodyLarge,
                             color = NuvioTheme.colors.TextSecondary
                         )
@@ -772,6 +781,7 @@ private fun ModernHomeRoute(
         uiState.modernLandscapePostersEnabled,
         uiState.alwaysShowLandscapeClearlogo,
         uiState.modernHeroFullScreenBackdropEnabled,
+        uiState.homeBackgroundMode,
         uiState.focusedPosterBackdropTrailerPlaybackTarget,
         uiState.focusedPosterBackdropTrailerEnabled,
         uiState.focusedPosterBackdropExpandEnabled,
@@ -802,6 +812,7 @@ private fun ModernHomeRoute(
             modernLandscapePostersEnabled = uiState.modernLandscapePostersEnabled,
             alwaysShowLandscapeClearlogo = uiState.alwaysShowLandscapeClearlogo,
             modernHeroFullScreenBackdropEnabled = uiState.modernHeroFullScreenBackdropEnabled,
+            homeBackgroundMode = uiState.homeBackgroundMode,
             focusedPosterBackdropTrailerPlaybackTarget = uiState.focusedPosterBackdropTrailerPlaybackTarget,
             focusedPosterBackdropTrailerEnabled = uiState.focusedPosterBackdropTrailerEnabled,
             focusedPosterBackdropExpandEnabled = uiState.focusedPosterBackdropExpandEnabled,
@@ -864,7 +875,8 @@ private fun ModernHomeRoute(
         },
         onRequestLazyCatalogLoad = remember(viewModel) {
             { catalogKey: String -> viewModel.requestLazyCatalogLoad(catalogKey) }
-        }
+        },
+        artworkStartInset = LocalRootContentInset.current
     )
 }
 

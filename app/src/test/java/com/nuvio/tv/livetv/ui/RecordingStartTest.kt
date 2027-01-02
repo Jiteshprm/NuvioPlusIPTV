@@ -261,7 +261,7 @@ class RecordingStartTest {
     @Test fun `Live in Recordings opens the recording's channel full screen, once the channels are there`() = runTest {
         val h = Harness()
         val other = h.channel.copy(key = "b", name = "Other")
-        every { h.recorder.recordings } returns MutableStateFlow(listOf(h.recording.copy(channelKey = "b")))
+        every { h.recorder.openRecordings } returns MutableStateFlow(listOf(h.recording.copy(channelKey = "b")))
         try {
             val opened = async { h.viewModel.watchRecordingLive(h.recording.id) }
             runCurrent()
@@ -274,7 +274,7 @@ class RecordingStartTest {
 
     @Test fun `Live says no when the channel or the recording has gone`() = runTest {
         val h = Harness()
-        every { h.recorder.recordings } returns MutableStateFlow(listOf(h.recording.copy(channelKey = "gone")))
+        every { h.recorder.openRecordings } returns MutableStateFlow(listOf(h.recording.copy(channelKey = "gone")))
         h.allChannels.value = listOf(h.channel)
         try {
             assertFalse(h.viewModel.watchRecordingLive(h.recording.id))
@@ -593,7 +593,7 @@ class RecordingStartTest {
             }
             val layout = mockk<LayoutPreferenceDataStore> {
                 every { modernSidebarEnabled } returns MutableStateFlow(false)
-                every { modernSidebarBlurEnabled } returns MutableStateFlow(false)
+                every { modernSidebarGlass } returns MutableStateFlow(com.nuvio.tv.domain.model.SidebarGlass.NONE)
             }
             every { scheduler.schedules } returns schedules
             every { scheduler.series } returns MutableStateFlow(emptyList())
@@ -608,7 +608,7 @@ class RecordingStartTest {
                 secondArg<Array<out Any>>().joinToString(" ")
             }
             every { recorder.appContext } returns recordingContext
-            every { recorder.recordings } returns recordings
+            every { recorder.recordings } returns recordings; every { recorder.openRecordings } returns recordings
             every { recorder.activeFor(any()) } returns null
             every { recorder.prepareStorage(any()) } returns storage
             every { recorder.freeBytes() } returns Long.MAX_VALUE

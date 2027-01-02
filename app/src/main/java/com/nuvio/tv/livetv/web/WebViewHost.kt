@@ -1,5 +1,6 @@
 package com.nuvio.tv.livetv.web
 
+import com.nuvio.tv.livetv.inAppLanguage
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
@@ -147,10 +148,10 @@ object WebViewHost {
 class WebViewService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (Build.VERSION.SDK_INT >= 26) getSystemService(NotificationManager::class.java)?.createNotificationChannel(
-            NotificationChannel(CHANNEL, getString(R.string.web_view_title), NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false); setSound(null, null) }
+            NotificationChannel(CHANNEL, inAppLanguage().getString(R.string.web_view_title), NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false); setSound(null, null) }
         )
         val notification = NotificationCompat.Builder(this, CHANNEL)
-            .setContentTitle(getString(R.string.app_name)).setContentText(getString(R.string.web_view_notification))
+            .setContentTitle(inAppLanguage().getString(R.string.app_name)).setContentText(inAppLanguage().getString(R.string.web_view_notification))
             .setSmallIcon(android.R.drawable.ic_menu_view).setOngoing(true).setPriority(NotificationCompat.PRIORITY_LOW).build()
         try {
             if (Build.VERSION.SDK_INT >= 34) startForeground(NOTIFICATION, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)

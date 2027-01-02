@@ -51,6 +51,8 @@ class MusicAccountRepositoryStore internal constructor(private val library: Musi
     private val MAX_PAGES = 300
 
     private val scope = CoroutineScope(SupervisorJob(library.job) + Dispatchers.IO)
+    /** Likes reach the account one at a time, in the order they were pressed. */
+    private val likeOrder = Dispatchers.IO.limitedParallelism(1)
     private val groupItems = ConcurrentHashMap<String, MediaItem>()
     /** The playlist-list cards, so a private playlist can also be opened by its own group key. */
     private val playlistItems = ConcurrentHashMap<String, MediaItem>()
@@ -84,6 +86,8 @@ class MusicAccountRepositoryStore internal constructor(private val library: Musi
 
     @Serializable
     private data class SavedLibrary(
+        /** The account it was read from; null in copies saved before this was kept. */
+        val account: String? = null,
         val liked: List<SavedSong> = emptyList(),
         val playlists: List<SavedPlaylist> = emptyList()
     )
@@ -102,10 +106,15 @@ class MusicAccountRepositoryStore internal constructor(private val library: Musi
 
     private fun savedFile(): File? = appContext?.let { File(it.filesDir, library.name(SAVED_FILE)) }
 
-    /** The copy saved by the last successful read, or null. */
+    /** The copy saved by the last successful read of the account Music is showing, or null. */
     fun savedLibrary(): Library? = runCatching {
         val file = savedFile()?.takeIf { it.exists() } ?: return null
+        val account = shownAccount ?: return null
         val saved = savedJson.decodeFromString(SavedLibrary.serializer(), file.readText())
+        if (saved.account != account) {
+            file.delete()
+            return null
+        }
         Library(
             liked = saved.liked.map {
                 Song(
@@ -122,10 +131,15 @@ class MusicAccountRepositoryStore internal constructor(private val library: Musi
         )
     }.getOrNull()
 
-    private fun saveLibrary(data: Library) {
+    /** The account Music is showing, as [keepSavedLibraryOf] was last told; null until then. */
+    @Volatile
+    private var shownAccount: String? = null
+
+    internal fun saveLibrary(data: Library, account: String?) {
         val file = savedFile() ?: return
         runCatching {
             val saved = SavedLibrary(
+                account = account,
                 liked = data.liked.map {
                     SavedSong(it.videoId, it.title, it.artist, it.thumbnailUrl, it.durationText, it.artistId, it.isVideo)
                 },
@@ -143,7 +157,14 @@ class MusicAccountRepositoryStore internal constructor(private val library: Musi
     /** Drops the saved copy, after a sign-in, sign-out or account switch. */
     fun forgetSavedLibrary() {
         libraryAt = 0L
+        shownAccount = null
         savedFile()?.let { runCatching { it.delete() } }
+    }
+
+    /** Music shows [account] now: its own saved copy is used, another account's is dropped when it is read. */
+    fun keepSavedLibraryOf(account: String) {
+        libraryAt = 0L
+        shownAccount = account
     }
 
     @Volatile
@@ -185,6 +206,7 @@ class MusicAccountRepositoryStore internal constructor(private val library: Musi
     /** The playlist listing checks the selected account's auth before the raw LM request. */
     fun library(onFirstLikes: (List<Song>) -> Unit = {}): Result<Library> = runCatching {
         check(isSignedIn()) { "Not signed in to Music" }
+        val account = shownAccount
         var likedCard: MediaItem? = null
         val result = readAccountLibrary(
             playlists = {
@@ -202,8 +224,11 @@ class MusicAccountRepositoryStore internal constructor(private val library: Musi
         )
         persistSession()
         if (result.complete) {
-            libraryAt = System.currentTimeMillis()
-            saveLibrary(result)
+            // The account changed while this was loading: don't keep it as the new account's library.
+            if (account == shownAccount) {
+                libraryAt = System.currentTimeMillis()
+                saveLibrary(result, account)
+            }
         }
         result
     }
@@ -293,7 +318,7 @@ class MusicAccountRepositoryStore internal constructor(private val library: Musi
     /** Best-effort sync of the heart to the account's Liked Music. The local like is immediate. */
     fun syncLike(song: Song, liked: Boolean) {
         if (song.videoId.isBlank() || song.localUri != null || !isSignedIn()) return
-        scope.launch {
+        scope.launch(likeOrder) {
             runCatching {
                 val item = YouTubeMediaItem.fromIds(song.videoId, song.artistId)
                 val call = if (liked) {

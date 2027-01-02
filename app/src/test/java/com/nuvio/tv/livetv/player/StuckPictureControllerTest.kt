@@ -104,7 +104,7 @@ class StuckPictureControllerTest {
     }
 
     private fun moved(radio: Boolean) = playing {
-        every { player.currentTracks } returns mockk { every { isTypeSelected(any()) } returns true; every { containsType(any()) } returns !radio; every { isTypeSupported(any()) } returns true; every { groups } returns com.google.common.collect.ImmutableList.of() }
+        every { player.currentTracks } returns mockk { every { isTypeSelected(any()) } returns true; every { containsType(any()) } returns !radio; every { isTypeSupported(any()) } returns !radio; every { groups } returns com.google.common.collect.ImmutableList.of() }
         counters = null; state = Player.STATE_READY; sound = true
         controller.onSurfaceAttached(); seconds(5)
         verify(exactly = if (radio) 0 else 1) { player.stop() }

@@ -75,7 +75,7 @@ internal fun MuiBackupFlyout(
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 6.dp)) {
                         Column(Modifier.weight(1f)) {
                             MuiText(stringResource(R.string.iptv_player_backups) + " · $count", size = 16, strong = true)
-                            if (channelName.isNotBlank()) MuiText(channelName, size = 12, color = Mui.Dim)
+                            if (channelName.isNotBlank()) MuiText(channelName, size = 12, color = Mui.Dim, keepEnd = true)
                         }
                         if (showEdit) MuiBackupEditPill(editFocused)
                     }
@@ -116,15 +116,18 @@ private fun MuiBackupEditPill(focused: Boolean) {
 @Composable
 internal fun MuiBackupHeading(text: String, addon: Boolean, count: Int) {
     Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        MuiText(text.uppercase(), size = 11, color = Mui.Dim, strong = true, modifier = Modifier.weight(1f, fill = false))
-        if (addon) {
-            Spacer(Modifier.width(8.dp))
-            MuiText(
-                stringResource(R.string.livetv_backups_addon_tag).uppercase(), size = 10, color = Mui.Dim, strong = true,
-                modifier = Modifier.border(1.dp, Mui.Line, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
-            )
+        // The name takes all the room beside the count: sharing it with an empty space cut names at half the width.
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            MuiText(text.uppercase(), size = 11, color = Mui.Dim, strong = true, modifier = Modifier.weight(1f, fill = false))
+            if (addon) {
+                Spacer(Modifier.width(8.dp))
+                MuiText(
+                    stringResource(R.string.livetv_backups_addon_tag).uppercase(), size = 10, color = Mui.Dim, strong = true,
+                    modifier = Modifier.border(1.dp, Mui.Line, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
+                )
+            }
         }
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.width(8.dp))
         MuiText("$count", size = 11, color = Mui.Dim)
     }
 }
@@ -158,7 +161,7 @@ internal fun MuiBackupRow(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MuiText(
                 ch.name, size = 15, strong = playing || focused, color = if (playing) Mui.accent else Mui.Text,
-                marquee = focused, modifier = Modifier.weight(1f),
+                marquee = focused, keepEnd = true, modifier = Modifier.weight(1f),
             )
             if (quality != null) {
                 MuiText(

@@ -60,6 +60,8 @@ import com.nuvio.tv.ui.screens.player.PlayerExitReason
 import com.nuvio.tv.ui.screens.player.PlayerScreen
 import com.nuvio.tv.ui.screens.player.PostPlayRecommendation
 import com.nuvio.tv.ui.screens.player.playerBackOpensCurrentEpisodeStreams
+import com.nuvio.tv.ui.screens.player.playerEpisodeChangedInPlace
+import com.nuvio.tv.ui.screens.player.playerErrorBackOpensCurrentEpisodeStreams
 import com.nuvio.tv.ui.screens.party.PartyScreen
 import com.nuvio.tv.ui.screens.plugin.PluginScreen
 import com.nuvio.tv.ui.screens.search.DiscoverScreen
@@ -226,6 +228,11 @@ private fun PlaybackNavHost(
             !controller.isPinned(HOME_HERO_TRAILER_OWNER)
     }
 
+    fun coversPreviousScreen(route: String): Boolean {
+        return (route.startsWith("detail/") || route.startsWith("folder_detail/")) &&
+            backgroundTrailerController?.activeRequest == null
+    }
+
     fun isStreamToPlayer(from: String, to: String): Boolean {
         return from.startsWith("stream/") && to.startsWith("player/")
     }
@@ -277,7 +284,7 @@ private fun PlaybackNavHost(
                 ?.toBooleanStrictOrNull() == true
             if (isStreamToPlayer(from, to) && isAutoPlayNav || betweenForkPages(from, to)) {
                 ExitTransition.None
-            } else if (isLeavingFramedHeroTrailer()) {
+            } else if (isLeavingFramedHeroTrailer() || coversPreviousScreen(to)) {
                 fadeOut(animationSpec = tween(NuvioMotion.tokens.durations.medium), targetAlpha = 1f)
             } else {
                 fadeOut(animationSpec = tween(NuvioMotion.tokens.durations.medium))
@@ -291,6 +298,8 @@ private fun PlaybackNavHost(
                 ?.toBooleanStrictOrNull() == true
             if (isPlayerToStream(from, to) && isAutoPlayNav || betweenForkPages(from, to)) {
                 EnterTransition.None
+            } else if (coversPreviousScreen(from)) {
+                fadeIn(animationSpec = tween(NuvioMotion.tokens.durations.medium), initialAlpha = 1f)
             } else {
                 fadeIn(animationSpec = tween(NuvioMotion.tokens.durations.medium))
             }
@@ -399,6 +408,7 @@ private fun PlaybackNavHost(
                 }
             }
 
+            val onDemandResume = com.nuvio.tv.livetv.ondemand.rememberOnDemandContinueWatching(navController) // Live TV fork
             // Live TV fork: get Live TV ready in the background, so the guide is there when opened.
             androidx.compose.runtime.LaunchedEffect(Unit) {
                 runCatching { com.nuvio.tv.livetv.startup.LiveTvPreload.start(context) }
@@ -473,6 +483,7 @@ private fun PlaybackNavHost(
                         restoreState = true
                     }
                 },
+                onOpenFolder = { folderId -> navController.navigate(Screen.OnDemandFolder.createRoute(folderId)) },
                 // Downloaded and Recordings rows.
                 onPlayDownload = { play -> playDownload(navController, play) },
                 onOpenDownloads = { navController.navigate(Screen.PlaylistDownloads.route) { launchSingleTop = true } },
@@ -507,14 +518,14 @@ private fun PlaybackNavHost(
                         )
                     )
                 },
-                onContinueWatchingClick = onContinueWatchingClick@{ item ->
+                onContinueWatchingClick = onDemandResume.click onContinueWatchingClick@{ item ->
                     if (!playbackAvailability.canStream(item)) {
                         Toast.makeText(context, R.string.playback_unavailable_message, Toast.LENGTH_SHORT).show()
                         return@onContinueWatchingClick
                     }
                     navController.navigate(createContinueWatchingRoute(item))
                 },
-                onContinueWatchingStartFromBeginning = onContinueWatchingStartFromBeginning@{ item ->
+                onContinueWatchingStartFromBeginning = onDemandResume.startOver onContinueWatchingStartFromBeginning@{ item ->
                     if (!playbackAvailability.canStream(item)) {
                         Toast.makeText(context, R.string.playback_unavailable_message, Toast.LENGTH_SHORT).show()
                         return@onContinueWatchingStartFromBeginning
@@ -523,7 +534,7 @@ private fun PlaybackNavHost(
                         createContinueWatchingRoute(item, startFromBeginning = true)
                     )
                 },
-                onContinueWatchingPlayManually = onContinueWatchingPlayManually@{ item ->
+                onContinueWatchingPlayManually = onDemandResume.manual onContinueWatchingPlayManually@{ item ->
                     if (!playbackAvailability.canStream(item)) {
                         Toast.makeText(context, R.string.playback_unavailable_message, Toast.LENGTH_SHORT).show()
                         return@onContinueWatchingPlayManually
@@ -556,7 +567,9 @@ private fun PlaybackNavHost(
                     navController.navigate(Screen.CatalogSeeAll.createRoute(catalogId, addonId, type))
                 },
                 onNavigateToFolderDetail = { collectionId, folderId ->
-                    navController.navigate(Screen.FolderDetail.createRoute(collectionId, folderId))
+                    // On Demand's genres and directors open their own page (the titles are your playlists').
+                    if (com.nuvio.tv.livetv.home.isLiveHomeRowKey(collectionId)) navController.navigate(Screen.OnDemandFolder.createRoute(folderId))
+                    else navController.navigate(Screen.FolderDetail.createRoute(collectionId, folderId))
                 }
             )
             }
@@ -1330,8 +1343,12 @@ private fun PlaybackNavHost(
                     }
                     val initialSeason = args?.getString("season")?.toIntOrNull()
                     val initialEpisode = args?.getString("episode")?.toIntOrNull()
-                    val episodeChangedInPlace = (currentSeason != null || currentEpisode != null) &&
-                        (currentSeason != initialSeason || currentEpisode != initialEpisode)
+                    val episodeChangedInPlace = playerEpisodeChangedInPlace(
+                        initialSeason = initialSeason,
+                        initialEpisode = initialEpisode,
+                        currentSeason = currentSeason,
+                        currentEpisode = currentEpisode
+                    )
                     val returnToDetailOnBack = args?.getString("returnToDetailOnBack")
                         ?.toBooleanStrictOrNull() == true
                     val returnToHomeOnBack = args?.getString("returnToHomeOnBack")
@@ -1574,11 +1591,25 @@ private fun PlaybackNavHost(
                     )
                 },
                 onOpenPartyMedia = ::openPartyMedia,
-                onPlaybackErrorBack = {
-                    val returnedToStream = popBackToStream()
+                onPlaybackErrorBack = { currentVideoId, currentSeason, currentEpisode ->
+                    val args = backStackEntry.arguments
+                    // After the player moved on to another episode, the Stream screen below it
+                    // still lists the episode playback started with. Going back there plays that
+                    // episode again: a Stream screen created anew, as after the app was killed in
+                    // the background, starts its episode's reused link by itself.
+                    val openCurrentEpisode = playerErrorBackOpensCurrentEpisodeStreams(
+                        currentVideoId = currentVideoId,
+                        episodeChangedInPlace = playerEpisodeChangedInPlace(
+                            initialSeason = args?.getString("season")?.toIntOrNull(),
+                            initialEpisode = args?.getString("episode")?.toIntOrNull(),
+                            currentSeason = currentSeason,
+                            currentEpisode = currentEpisode
+                        )
+                    )
+                    val returnedToStream = !openCurrentEpisode && popBackToStream()
                     if (!returnedToStream) {
-                        val args = backStackEntry.arguments
-                        val videoId = args?.getString("videoId").orEmpty()
+                        val videoId = currentVideoId?.takeIf { openCurrentEpisode }
+                            ?: args?.getString("videoId").orEmpty()
                         val contentType = args?.getString("contentType").orEmpty()
                         val title = args?.getString("title").orEmpty()
 
@@ -1592,9 +1623,9 @@ private fun PlaybackNavHost(
                                 poster = args?.getString("poster"),
                                 backdrop = args?.getString("backdrop"),
                                 logo = args?.getString("logo"),
-                                season = args?.getString("season")?.toIntOrNull(),
-                                episode = args?.getString("episode")?.toIntOrNull(),
-                                episodeName = args?.getString("episodeTitle"),
+                                season = if (openCurrentEpisode) currentSeason else args?.getString("season")?.toIntOrNull(),
+                                episode = if (openCurrentEpisode) currentEpisode else args?.getString("episode")?.toIntOrNull(),
+                                episodeName = args?.getString("episodeTitle")?.takeUnless { openCurrentEpisode },
                                 genres = null,
                                 year = args?.getString("year"),
                                 contentId = args?.getString("contentId"),
@@ -1605,11 +1636,20 @@ private fun PlaybackNavHost(
                                     ?.toBooleanStrictOrNull() == true,
                                 returnToHomeOnBack = args?.getString("returnToHomeOnBack")
                                     ?.toBooleanStrictOrNull() == true,
+                                contentLanguage = args?.getString("contentLanguage"),
                                 profileId = args?.getString("profileId")?.toIntOrNull()
                             )
+                            // The earlier episode's Stream screen goes too, so Back from this list
+                            // does not reach it.
+                            val earlierEpisodeStreams = openCurrentEpisode &&
+                                navController.currentBackStack.value.any {
+                                    it.destination.route?.startsWith("stream/") == true
+                                }
 
                             navController.navigate(route) {
-                                popUpTo(Screen.Player.route) { inclusive = true }
+                                popUpTo(if (earlierEpisodeStreams) Screen.Stream.route else Screen.Player.route) {
+                                    inclusive = true
+                                }
                                 launchSingleTop = true
                             }
                         }
@@ -2021,7 +2061,8 @@ private fun PlaybackNavHost(
             ) }
         }
 
-        forkPageComposable(Screen.OnDemand.route) {
+        // Live TV fork: the On Demand page, or only one of Tidy View's genres or directors ([startFolder], from Home).
+        val onDemandPage: @Composable (startFolder: String?) -> Unit = { startFolder ->
             // Live TV fork: On Demand in Nuvio's own home layout (Classic, Grid or Modern, as set
             // for Home), with every layout option taken from Home itself.
             // Home's settings, read safely: Home may not be in the history (it's removed when the
@@ -2040,6 +2081,8 @@ private fun PlaybackNavHost(
                 ?.also { com.nuvio.tv.livetv.ondemand.OnDemandHomeSettings.last = it }
                 ?: com.nuvio.tv.livetv.ondemand.OnDemandHomeSettings.last?.settingsOnly()
             com.nuvio.tv.livetv.ondemand.OnDemandHomeScreen(
+                startFolder = startFolder,
+                onLeaveFolder = { navController.popBackStack() },
                 onOpenDownloads = { navController.navigate(Screen.PlaylistDownloads.route) },
                 homeSettings = homeSettings,
                 onOpenDetail = { itemId, itemType, addonBaseUrl, onDemandUid ->
@@ -2075,6 +2118,11 @@ private fun PlaybackNavHost(
                 }
             )
         }
+        forkPageComposable(Screen.OnDemand.route) { onDemandPage(null) }
+        composable(
+            route = Screen.OnDemandFolder.route,
+            arguments = listOf(navArgument("folderId") { type = NavType.StringType })
+        ) { entry -> onDemandPage(entry.arguments?.getString("folderId").orEmpty()) }
 
         fun returnFromMultiview(route: String) {
             if (navController.previousBackStackEntry?.destination?.route == Screen.LiveTv.route &&

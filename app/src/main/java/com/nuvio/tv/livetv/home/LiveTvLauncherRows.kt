@@ -1,5 +1,6 @@
 package com.nuvio.tv.livetv.home
 
+import com.nuvio.tv.livetv.inAppLanguage
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.annotation.StringRes
@@ -12,8 +13,17 @@ import androidx.tvprovider.media.tv.PreviewChannelHelper
 import androidx.tvprovider.media.tv.PreviewProgram
 import androidx.tvprovider.media.tv.TvContractCompat
 import com.nuvio.tv.R
+import com.nuvio.tv.livetv.model.ChannelPlacement
 import com.nuvio.tv.livetv.model.LiveChannel
 import com.nuvio.tv.livetv.model.LiveTvLoadReport
+import com.nuvio.tv.livetv.parental.ParentalControls
+import com.nuvio.tv.livetv.mui.CardStyle
+import com.nuvio.tv.livetv.mui.companion
+import com.nuvio.tv.livetv.mui.faceFacts
+import com.nuvio.tv.livetv.mui.officialLeagueColor
+import com.nuvio.tv.livetv.mui.teamPaint
+import com.nuvio.tv.livetv.sports.League
+import com.nuvio.tv.livetv.sports.Sport
 import com.nuvio.tv.livetv.sports.GameState
 import com.nuvio.tv.livetv.sports.SportsCatalog
 import com.nuvio.tv.livetv.sports.SportsFeeds
@@ -83,10 +93,61 @@ object LiveTvLauncherRows {
         }
     }
 
+    private const val CARD_COLOR = "card_color"
+
+    /** The theme's card colour, kept for updates while the app isn't open. */
+    internal fun keepCardColor(context: Context, color: Int) {
+        val store = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (store.getInt(CARD_COLOR, 0) != color) store.edit().putInt(CARD_COLOR, color).apply()
+    }
+
+    /** The theme's card colour as it was last on screen, for cards drawn in the background. */
+    internal fun keptCardColor(context: Context): Int = cardColor(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE))
+
+    private fun cardColor(store: android.content.SharedPreferences): Int = store.getInt(CARD_COLOR, 0).takeIf { it != 0 } ?: 0xFF242424.toInt()
+
     @Volatile private var noTvProviderReported = false
 
     /** A channel as a row shows it, kept so the rows can be updated without loading every channel. */
-    private class Src(val key: String, val name: String, val logo: String?)
+    private class Src(val key: String, val name: String, val logo: String?, val groupId: String?, val group: String?)
+
+    /**
+     * Whether a channel may be shown on the home screen. Anyone can see the rows, so a locked
+     * group stays off them even after its PIN has been entered in the app. A channel kept without
+     * its group (by an earlier version) waits for the channel list while a PIN is set.
+     */
+    internal fun allowedOnHomeScreen(
+        name: String,
+        groupId: String?,
+        group: String?,
+        settings: com.nuvio.tv.livetv.model.LiveTvSettings,
+        lockedGroups: Set<String>
+    ): Boolean {
+        if (!ParentalControls.enabled(settings)) return true
+        if (groupId == null || group == null) return false
+        return !ParentalControls.needsPin(groupId, group, settings, lockedGroups) &&
+            !(settings.lockAdultContent && ParentalControls.isAdult(name))
+    }
+
+    /**
+     * A favorite can be saved for a copy of a channel in another group: the card is the channel
+     * itself. A copy that is hidden, or sits in a hidden or locked group, stays off the rows.
+     */
+    internal fun savedKeys(keys: List<String>, shown: (String) -> Boolean): List<String> =
+        keys.filter { !ChannelPlacement.isPlacement(it) || shown(it) }.map(ChannelPlacement::baseKeyOf).distinct()
+
+    internal fun shownSpot(
+        key: String,
+        settings: com.nuvio.tv.livetv.model.LiveTvSettings,
+        lockedGroups: Set<String>,
+        hiddenChannels: Set<String>,
+        hiddenGroups: Set<String>,
+        groupName: (String) -> String?
+    ): Boolean {
+        val group = ChannelPlacement.groupOf(key) ?: return key !in hiddenChannels
+        return key !in hiddenChannels && group !in hiddenGroups &&
+            !ParentalControls.needsPin(group, groupName(group).orEmpty(), settings, lockedGroups)
+    }
 
     private class Item(
         val title: String,
@@ -113,6 +174,9 @@ object LiveTvLauncherRows {
         }
         val entry = EntryPointAccessors.fromApplication(context, LiveTvStartupEntryPoint::class.java)
         val prefs = entry.liveTvPreferences()
+        // An update with the app closed starts a new process, where the profile in use reads as
+        // the first one until it has been looked up: favourites, hidden channels and locks are per profile.
+        prefs.activeProfileReady.first { it }
         val settings = prefs.settings.first()
         val shape = CardShape.of(settings.launcherCardShape)
         // The three rows are always on offer: the launcher's own settings decide which to show.
@@ -125,14 +189,19 @@ object LiveTvLauncherRows {
         // copy kept from last time (an update while the app isn't open).
         val channels = entry.channelStore().displayChannels.value
         val user = prefs.userState.first()
-        fun visible(ch: LiveChannel) = ch.key !in user.hiddenChannels && ch.groupId !in user.hiddenGroups && !user.hidesPlaylistOf(ch)
+        fun allowed(ch: LiveChannel) = allowedOnHomeScreen(ch.name, ch.groupId, ch.group, settings, user.lockedGroups)
+        fun visible(ch: LiveChannel) = ch.key !in user.hiddenChannels && ch.groupId !in user.hiddenGroups && !user.hidesPlaylistOf(ch) && allowed(ch)
         val kept = readKept(store)
+        fun spot(key: String) = shownSpot(
+            key, settings, user.lockedGroups, user.hiddenChannels, user.hiddenGroups,
+            groupName = { id -> user.customGroups.firstOrNull { it.id == id }?.name ?: channels.firstOrNull { it.groupId == id }?.group }
+        )
         val sources: Map<String, Src> = if (channels.isNotEmpty()) {
             val byKey = channels.associateBy { it.key }
-            (user.favorites + user.recent).distinct().mapNotNull { byKey[it] }.filter(::visible)
-                .associate { it.key to Src(it.key, it.name, it.logo) }
+            savedKeys(user.favorites + user.recent, ::spot).mapNotNull { byKey[it] }.filter(::visible)
+                .associate { it.key to Src(it.key, it.name, it.logo, it.groupId, it.group) }
                 .also { writeKept(store, it.values) }
-        } else kept
+        } else kept.filterValues { allowedOnHomeScreen(it.name, it.groupId, it.group, settings, user.lockedGroups) }
         if (sources.isEmpty() && channels.isEmpty() && kept.isEmpty()) {
             // Nothing known yet (first start): make sure the rows exist, but leave them alone.
             LiveTvLoadReport.add("Launcher rows: no channels loaded yet, rows made without refreshing")
@@ -149,7 +218,7 @@ object LiveTvLauncherRows {
         fun nowOn(key: String): EpgProgram? = listings[key]
             ?.firstOrNull { it.isLive(now - shift) }
             ?.let { p -> if (shift == 0L) p else p.copy(startMs = p.startMs + shift, stopMs = p.stopMs + shift) }
-        val recording = runCatching { entry.liveTvRecorder().recordings.value.filter { it.isRecording }.mapTo(HashSet()) { it.channelKey } }
+        val recording = runCatching { entry.liveTvRecorder().recordings.value.filter { it.isRecording }.mapTo(HashSet()) { ChannelPlacement.baseKeyOf(it.channelKey) } }
             .getOrDefault(emptySet<String>())
         val timeFmt = java.text.SimpleDateFormat(if (settings.use24HourClock) "HH:mm" else "h:mm a", java.util.Locale.getDefault())
 
@@ -157,42 +226,52 @@ object LiveTvLauncherRows {
         val sportsEntry = EntryPointAccessors.fromApplication(context, SportsEntryPoint::class.java)
         val sports = sportsEntry.sportsRepository()
         val known = sports.known.value
-        val matches = sports.matches.value
+        val matches = sports.matches.value.mapValues { entry -> entry.value.filter { allowed(it.channel) } }
         val liveGames = known.filter { it.state == GameState.LIVE && matches[it.id]?.isNotEmpty() == true }
         val gameOnChannel = HashMap<String, SportsEvent>()
         liveGames.forEach { ev -> matches[ev.id].orEmpty().filter { it.sure }.forEach { m -> gameOnChannel.putIfAbsent(m.channel.key, ev) } }
 
-        fun team(side: com.nuvio.tv.livetv.sports.Side) = CardSpec.Team(
-            name = side.team.name.ifBlank { side.team.fullName },
-            abbr = side.team.abbr,
-            // The same colour the app's own cards use for this team.
-            color = side.team.takeIf { it.color != null || it.altColor != null }
-                ?.let { com.nuvio.tv.livetv.sports.teamColor(it).copy(alpha = 1f).toArgb() },
-            logo = side.team.logo
+        // The design and the theme's card colour the Sports page uses.
+        val sportsSettings = com.nuvio.tv.livetv.sports.SportsSettings.fromJson(prefs.sportsSettingsJson.first())
+        val look = GameLook(CardStyle.of(sportsSettings.cardDesign), cardColor(store), 0.12f)
+        suspend fun team(side: com.nuvio.tv.livetv.sports.Side, color: androidx.compose.ui.graphics.Color) = CardSpec.Team(
+            name = side.team.name.ifBlank { side.team.fullName }, abbr = side.team.abbr, color = color.toArgb(), logo = side.team.logo
         )
         // No score, clock or lap: launchers refresh too rarely for those to stay right. Only what
         // stays true for the whole game: the league and when it started.
         fun started(ev: SportsEvent): String? =
-            if (ev.hasTime && ev.startMs <= now) context.getString(R.string.home_rows_started_at, timeFmt.format(java.util.Date(ev.startMs))) else null
-        fun statusLine(ev: SportsEvent): String? =
-            listOfNotNull(SportsCatalog.league(ev.leagueId)?.name, started(ev)).joinToString("  ·  ").ifBlank { null }
-        fun gameSpec(ev: SportsEvent, channelLogo: String?, channelName: String?): CardSpec {
-            val away = ev.away
-            val home = ev.home
-            if (away == null || home == null) {
-                // A race, a tournament: the event's name on the channel's card.
-                return CardSpec.Show(channelLogo, channelName ?: ev.title, ev.title,
-                    listOfNotNull(SportsCatalog.league(ev.leagueId)?.name), started(ev), listOf(Tags.LIVE))
-            }
-            return CardSpec.Game(channelName, team(away), team(home), statusLine(ev), listOf(Tags.LIVE))
+            if (ev.hasTime && ev.startMs <= now) context.inAppLanguage().getString(R.string.home_rows_started_at, timeFmt.format(java.util.Date(ev.startMs))) else null
+        fun statusLine(ev: SportsEvent, league: League?): String? = listOfNotNull(
+            league?.short?.takeIf { it.isNotBlank() } ?: league?.name,
+            // A tall card has no room for it.
+            started(ev).takeIf { shape != CardShape.TALL }
+        ).joinToString("  ·  ").ifBlank { null }
+        suspend fun gameSpec(ev: SportsEvent, channelName: String?): CardSpec {
+            val league = SportsCatalog.league(ev.leagueId)
+            val sport = league?.sport ?: Sport.OTHER
+            val sides = ev.ordered(sport)
+            val official = officialLeagueColor(league)
+            // Who leads or won a fight changes too, so scores count as hidden here.
+            val event = faceFacts(context, ev, league, sides, hideScores = true).event
+            if (event != null) return CardSpec.Event(
+                channelName, sport, official.toArgb(), event.league, event.leagueShort, event.title,
+                // A race's lap doesn't stay right: only what holds all day.
+                event.detail, emptyList(), event.first, statusLine(ev, league), listOf(Tags.live(context)), look
+            )
+            val tennis = sport == Sport.TENNIS
+            return CardSpec.Game(
+                channelName, team(sides[0], if (tennis) official else teamPaint(sides[0].team)),
+                team(sides[1], if (tennis) companion(official) else teamPaint(sides[1].team)),
+                statusLine(ev, league), listOf(Tags.live(context)), look
+            )
         }
 
-        fun channelItem(src: Src): Item {
+        suspend fun channelItem(src: Src): Item {
             val link = "nuvio://livetv/channel/" + Uri.encode(src.key)
             val rec = src.key in recording
             // A game the Sports hub knows is on here: the matchup card.
             gameOnChannel[src.key]?.let { ev ->
-                return Item(ev.title, src.name, gameSpec(ev, src.logo, src.name), link, "c:" + src.key)
+                return Item(ev.title, src.name, gameSpec(ev, src.name), link, "c:" + src.key)
             }
             val p = nowOn(src.key)
             val text = p?.let { LauncherText.forShow(it, src.name) }
@@ -201,12 +280,12 @@ object LiveTvLauncherRows {
                 return Item(src.name, null, CardSpec.Channel(src.logo, src.name, tags), link, "c:" + src.key)
             }
             val tags = buildList {
-                add(Tags.LIVE)
-                if (text.isNew) add(Tags.NEW)
+                add(Tags.live(context))
+                if (text.isNew) add(Tags.new(context))
                 if (rec) add(Tags.REC)
             }
             // "Until 10:05 PM": right for the whole show (unlike "minutes left").
-            val time = context.getString(R.string.home_rows_until, timeFmt.format(java.util.Date(p.stopMs)))
+            val time = context.inAppLanguage().getString(R.string.home_rows_until, timeFmt.format(java.util.Date(p.stopMs)))
             return Item(
                 title = text.title,
                 text = listOf(src.name, time).joinToString("  ·  "),
@@ -222,15 +301,15 @@ object LiveTvLauncherRows {
         var sportsLive = false
         for (row in wanted) {
             val items: List<Item>? = when (row) {
-                ROW_FAVORITES -> user.favorites.mapNotNull { sources[it] }.take(MAX_ITEMS).map(::channelItem)
-                ROW_RECENT -> user.recent.mapNotNull { sources[it] }.take(MAX_ITEMS).map(::channelItem)
+                ROW_FAVORITES -> savedKeys(user.favorites, ::spot).mapNotNull { sources[it] }.take(MAX_ITEMS).map { channelItem(it) }
+                ROW_RECENT -> savedKeys(user.recent, ::spot).mapNotNull { sources[it] }.take(MAX_ITEMS).map { channelItem(it) }
                 ROW_SPORTS -> when {
                     known.isNotEmpty() -> {
                         store.edit().putLong("sports_at", now).apply()
                         liveGames.take(MAX_ITEMS).map { ev ->
                             val best = matches[ev.id]?.firstOrNull()?.channel
                             Item(ev.title, listOfNotNull(best?.name, SportsCatalog.league(ev.leagueId)?.name).joinToString("  ·  ").ifBlank { null },
-                                gameSpec(ev, best?.logo, best?.name), "nuvio://livetv/game/" + Uri.encode(ev.id), "g:" + ev.id)
+                                gameSpec(ev, best?.name), "nuvio://livetv/game/" + Uri.encode(ev.id), "g:" + ev.id)
                         }
                     }
                     // Scores not loaded (an update while the app isn't open): leave the row as it
@@ -254,6 +333,9 @@ object LiveTvLauncherRows {
         schedule(context, next.coerceAtLeast(now + 2 * 60_000L))
     }
 
+    private fun isAdult(ch: LiveChannel): Boolean =
+        ParentalControls.isAdult(ch.group) || ParentalControls.isAdult(ch.name)
+
     /** Wakes the app for the next update. Not the TV from standby: it runs once the TV is on. */
     private fun schedule(context: Context, at: Long) {
         val am = context.getSystemService(Context.ALARM_SERVICE) as? android.app.AlarmManager ?: return
@@ -268,13 +350,19 @@ object LiveTvLauncherRows {
     private fun readKept(store: android.content.SharedPreferences): Map<String, Src> = runCatching {
         val arr = org.json.JSONArray(store.getString("kept", "[]"))
         (0 until arr.length()).map { arr.getJSONObject(it) }
-            .map { o -> Src(o.getString("k"), o.optString("n"), o.optString("l").ifBlank { null }) }
+            .map { o ->
+                Src(o.getString("k"), o.optString("n"), o.optString("l").ifBlank { null },
+                    if (o.has("g")) o.optString("g") else null, if (o.has("gn")) o.optString("gn") else null)
+            }
             .associateBy { it.key }
     }.getOrDefault(emptyMap())
 
     private fun writeKept(store: android.content.SharedPreferences, list: Collection<Src>) {
         val arr = org.json.JSONArray()
-        list.forEach { arr.put(org.json.JSONObject().put("k", it.key).put("n", it.name).put("l", it.logo ?: "")) }
+        list.forEach {
+            arr.put(org.json.JSONObject().put("k", it.key).put("n", it.name).put("l", it.logo ?: "")
+                .put("g", it.groupId).put("gn", it.group))
+        }
         val raw = arr.toString()
         if (store.getString("kept", null) != raw) store.edit().putString("kept", raw).apply()
     }
@@ -437,29 +525,36 @@ object LiveTvLauncherRows {
         }
         val repo = entry.liveTvRepository()
         repo.ensureLoaded(updateCheckDelayMs = 20_000)
-        // Cold start from the launcher: give the channel list a moment to load.
-        withTimeoutOrNull(15_000) { repo.channels.first { it.isNotEmpty() } }
+        // Cold start from the launcher: give the channel list a moment to load. With no live
+        // playlist (only sports add-ons, say) none are coming, so there's nothing to wait for.
+        val hasLiveChannels = entry.liveTvPreferences().currentPlaylists().any { it.liveEnabled }
+        if (hasLiveChannels) withTimeoutOrNull(15_000) { repo.channels.first { it.isNotEmpty() } }
+        // A locked group's channel asks for its PIN in the guide, not from a home-screen card.
+        val liveSettings = entry.liveTvPreferences().currentSettings()
+        val lockedGroups = entry.liveTvPreferences().userState.first().lockedGroups
+        fun locked(ch: LiveChannel) = ParentalControls.isLocked(ch.groupId, ch.group, liveSettings, lockedGroups)
         when (kind) {
             "channel" -> {
                 val ch = repo.channels.value.firstOrNull { it.key == arg }?.takeIf { channel ->
                     entry.liveTvPreferences().currentPlaylists().any { it.id == channel.sourceId && it.liveEnabled && !it.sportsOnly }
                 }
-                if (ch == null) {
+                if (ch == null || locked(ch)) {
                     navController.navigate(Screen.LiveTv.route) { launchSingleTop = true }
                 } else {
                     com.nuvio.tv.livetv.record.RecordingLaunch.forget()
                     sportsEntry.sportsPlayback().play(ch)
-                    runCatching { entry.liveTvPreferences().recordWatched(ch.key) }
+                    runCatching { entry.liveTvPreferences().recordWatched(ch.key, addToRecent = !isAdult(ch)) }
                     openLiveTvFullscreen(navController)
                 }
             }
             "game" -> {
                 val sports = sportsEntry.sportsRepository()
                 sports.start()
-                val m = withTimeoutOrNull(15_000) { sports.matches.first { it[arg]?.isNotEmpty() == true } }?.get(arg)?.firstOrNull()
+                val m = if (!hasLiveChannels) null
+                    else withTimeoutOrNull(15_000) { sports.matches.first { it[arg]?.isNotEmpty() == true } }?.get(arg)?.firstOrNull { !locked(it.channel) }
                 if (m != null) {
                     sportsEntry.sportsPlayback().play(m.channel)
-                    runCatching { entry.liveTvPreferences().recordWatched(m.channel.key) }
+                    runCatching { entry.liveTvPreferences().recordWatched(m.channel.key, addToRecent = !isAdult(m.channel)) }
                     openLiveTvFullscreen(navController)
                 } else {
                     SportsLaunch.openEvent(arg)
@@ -479,7 +574,7 @@ private suspend fun playOnDemand(app: Context, navController: NavController, uid
     val locked = item != null && com.nuvio.tv.livetv.parental.ParentalControls.adultLocked(EntryPointAccessors.fromApplication(app, LiveTvStartupEntryPoint::class.java).liveTvPreferences().currentSettings()) && repo.isAdult(item)
     val found = item?.takeIf { !locked }?.let { runCatching { OnDemandPlay.resolve(app, uid, season, episode, preferDownload = true) }.getOrNull() }
     if (item == null || found == null) {
-        com.nuvio.tv.livetv.record.LiveTvNotice.show(app.getString(com.nuvio.tv.R.string.web_view_title_gone))
+        com.nuvio.tv.livetv.record.LiveTvNotice.show(app.inAppLanguage().getString(com.nuvio.tv.R.string.web_view_title_gone))
         navController.navigate(Screen.OnDemand.route) { launchSingleTop = true }
         return
     }

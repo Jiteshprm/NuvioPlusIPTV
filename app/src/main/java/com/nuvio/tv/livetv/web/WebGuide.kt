@@ -1,5 +1,6 @@
 package com.nuvio.tv.livetv.web
 
+import com.nuvio.tv.livetv.inAppLanguage
 import android.content.Context
 import android.net.Uri
 import com.nuvio.tv.R
@@ -28,7 +29,6 @@ import com.nuvio.tv.livetv.sports.SportsLaunch
 import com.nuvio.tv.livetv.ui.LiveTvFullscreen
 import com.nuvio.tv.livetv.ui.formatClock
 import com.nuvio.tv.livetv.ui.guideSeasonEpisode
-import com.nuvio.tv.livetv.ui.stationNote
 import com.nuvio.tv.livetv.ui.titleMarks
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -60,7 +60,7 @@ class WebGuide @Inject constructor(
     private val liveTv: WebLiveTv,
 ) {
     private fun refuse(why: String): Nothing = throw WebRemote.Refused(why)
-    private fun refuse(why: Int): Nothing = refuse(context.getString(why))
+    private fun refuse(why: Int): Nothing = refuse(context.inAppLanguage().getString(why))
 
     private suspend fun locked(c: LiveChannel) = ParentalControls.isLocked(c.groupId, c.group, prefs.currentSettings(), prefs.userState.first().lockedGroups)
 
@@ -136,7 +136,7 @@ class WebGuide @Inject constructor(
         val p = about(c, listing)
         val now = System.currentTimeMillis()
         val options = JSONArray()
-        fun option(what: String, label: Int, more: JSONObject = JSONObject()) { options.put(more.put("do", what).put("label", context.getString(label))) }
+        fun option(what: String, label: Int, more: JSONObject = JSONObject()) { options.put(more.put("do", what).put("label", context.inAppLanguage().getString(label))) }
         val past = p.stopMs <= now
         val base = ChannelPlacement.baseKeyOf(c.key)
         val saved = if (past) recordingOf(base, p) else null
@@ -182,12 +182,11 @@ class WebGuide @Inject constructor(
             .put("whole", past && c.stalkerRef != null).put("options", options)
     }
 
-    /** The channel's other copies, those with a better chance first: another provider's. */
+    /** The channel's other copies, in the TV's order, without those this profile doesn't get to see. */
     private suspend fun copies(c: LiveChannel): List<LiveChannel> {
         val base = ChannelPlacement.baseKeyOf(c.key)
-        val note = stationNote(c.name)
-        return hooks.backupCandidates(c.name).filter { it.key != base && (note == null || stationNote(it.name).let { b -> b == null || b == note }) && !locked(it) }
-            .distinctBy { it.key }.sortedBy { if (it.sourceId != c.sourceId) 0 else 1 }
+        val user = prefs.userState.first()
+        return hooks.copiesOf(c).filter { it.key != base && !user.hidesPlaylistOf(it) && !locked(it) }.distinctBy { it.key }
     }
 
     /** The Calendar's bell, as the TV offers it: not for news and sports, nor without the Calendar. Null: none. */
@@ -228,7 +227,7 @@ class WebGuide @Inject constructor(
             "remind" -> { prefs.addReminder(Reminder(ChannelPlacement.baseKeyOf(c.key), c.name, p.title, p.startMs)); return "The TV will remind you when it starts." }
             "unremind" -> { prefs.removeReminder(ChannelPlacement.baseKeyOf(c.key), p.startMs); return "The reminder is off." }
             "bell" -> {
-                val found = calendar.liveTitle(p, c) ?: return context.getString(R.string.iptv_calendar_bell_not_found, p.title)
+                val found = calendar.liveTitle(p, c) ?: return context.inAppLanguage().getString(R.string.iptv_calendar_bell_not_found, p.title)
                 return calendar.toggleLiveBell(found, p, c)
             }
             "find" -> { search(c, about(c, p)); return null }
@@ -259,7 +258,7 @@ class WebGuide @Inject constructor(
             val first = withTimeoutOrNull(SAID_MS) { said.receive() }
             val then = withTimeoutOrNull(START_MS) { said.receive() }
             if (then != null && running(base) == null) refuse(then)
-            return then ?: first ?: context.getString(R.string.iptv_rec_starting_recording_now, name)
+            return then ?: first ?: context.inAppLanguage().getString(R.string.iptv_rec_starting_recording_now, name)
         }
         // No Live TV screen is open.
         val room = RecordingPriority.makeRoom(c)
@@ -269,11 +268,11 @@ class WebGuide @Inject constructor(
             }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             room?.giveBack()
-            refuse(context.getString(R.string.iptv_rec_couldnt_start_recording, name, e.message ?: context.getString(R.string.iptv_rec_start_failure_storage)))
+            refuse(context.inAppLanguage().getString(R.string.iptv_rec_couldnt_start_recording, name, e.message ?: context.inAppLanguage().getString(R.string.iptv_rec_start_failure_storage)))
         }
         room?.recording(context, recorder, rec)
-        if (!rec.isRecording) refuse(rec.problem ?: context.getString(R.string.iptv_guide_recording_could_not_start))
-        return context.getString(R.string.iptv_guide_recording_until_time, name, formatClock(stop, settings.use24HourClock))
+        if (!rec.isRecording) refuse(rec.problem ?: context.inAppLanguage().getString(R.string.iptv_guide_recording_could_not_start))
+        return context.inAppLanguage().getString(R.string.iptv_guide_recording_until_time, name, formatClock(stop, settings.use24HourClock))
     }
 
     private fun length(from: Long, to: Long) {

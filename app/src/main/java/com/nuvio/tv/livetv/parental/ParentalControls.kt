@@ -1,14 +1,21 @@
 package com.nuvio.tv.livetv.parental
 
+import com.nuvio.tv.livetv.model.ChannelGroup
 import com.nuvio.tv.livetv.model.LiveTvSettings
+import java.io.IOException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.retryWhen
 
 /**
  * Parental controls: groups (and On Demand categories) that need the PIN. Adult groups can be
  * locked automatically by name. Once unlocked with the PIN, a group stays open until the app is
- * closed.
+ * opened again, the profile or the PIN changes, or the group is locked again.
  */
 object ParentalControls {
     private val ADULT = Regex(
@@ -41,15 +48,51 @@ object ParentalControls {
     fun isAdultTitle(name: String, genre: String?, known: Boolean = false): Boolean =
         (!known && ADULT_TITLE.containsMatchIn(name)) || (!genre.isNullOrBlank() && isAdult(genre))
 
+    /** Whether a watched channel is listed under Recently Watched: adult ones never are. */
+    fun listedAsRecent(name: String, group: String): Boolean = !isAdult(name) && !isAdult(group)
+
     fun enabled(s: LiveTvSettings): Boolean = s.parentalPin.length >= 4
 
     /** Whether [id] (named [name]) needs the PIN right now. */
     fun isLocked(id: String, name: String, s: LiveTvSettings, lockedIds: Set<String>): Boolean {
-        if (!enabled(s) || id in _unlocked.value) return false
+        if (id in _unlocked.value) return false
         // On Demand's adult content, opened with the PIN (Tidy View's Adult card).
         if (_adultUnlocked.value && id.startsWith("vod:") && isAdult(name)) return false
-        return id in lockedIds || (s.lockAdultContent && isAdult(name))
+        return needsPin(id, name, s, lockedIds)
     }
+
+    /** Whether [id] is a locked one, entered PIN or not: for places outside the app. */
+    fun needsPin(id: String, name: String, s: LiveTvSettings, lockedIds: Set<String>): Boolean =
+        enabled(s) && (id in lockedIds || (s.lockAdultContent && (isAdult(name) || isAdultGroupId(id))))
+
+    /**
+     * A playlist group's id holds the provider's own name ("playlist::name" with several
+     * playlists), which stays when the group is renamed.
+     */
+    private fun isAdultGroupId(id: String): Boolean =
+        !id.startsWith("vod:") && !id.startsWith(ChannelGroup.CUSTOM_PREFIX) && isAdult(id.substringAfter("::"))
+
+    /** Locks [id] again, if it was opened with the PIN. */
+    fun relock(id: String) { _unlocked.value = _unlocked.value - id }
+
+    /** Locks everything opened with the PIN again. */
+    fun relockAll() {
+        _unlocked.value = emptySet()
+        _adultUnlocked.value = false
+        _loginsUnlocked.value = false
+        _recordingsUnlocked.value = false
+    }
+
+    /**
+     * [relockAll] each time [keys] changes (the profile, the PIN), but not for its first value.
+     * Settings that can't be read for a moment are read again, so the watching never stops.
+     */
+    suspend fun relockOnChange(keys: Flow<Any>) {
+        keys.retryWhen { error, _ -> (error is IOException).also { if (it) delay(READ_AGAIN_MS) } }
+            .distinctUntilChanged().drop(1).collect { relockAll() }
+    }
+
+    private const val READ_AGAIN_MS = 1_000L
 
     /** True (and the group stays open) if [pin] is right. */
     fun unlock(id: String, pin: String, s: LiveTvSettings): Boolean {
@@ -72,6 +115,17 @@ object ParentalControls {
     fun unlockAdult(pin: String, s: LiveTvSettings): Boolean {
         if (!checkPin(pin, s)) return false
         _adultUnlocked.value = true
+        return true
+    }
+
+    // Recordings held back by the lock, all shown once the PIN is entered on the Recordings page.
+    private val _recordingsUnlocked = MutableStateFlow(false)
+    val recordingsUnlocked: StateFlow<Boolean> = _recordingsUnlocked.asStateFlow()
+
+    /** True (and recordings stay open) if [pin] is right. */
+    fun unlockRecordings(pin: String, s: LiveTvSettings): Boolean {
+        if (!checkPin(pin, s)) return false
+        _recordingsUnlocked.value = true
         return true
     }
 

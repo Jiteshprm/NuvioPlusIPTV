@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="iptv_guide_add_favorite_group">\"பிடித்த குழுக்களில் சேர்க்கவும்\"</string>
-    <string name="iptv_guide_remove_favorite_group">\"பிடித்த குழுக்களிலிருந்து அகற்றவும்\"</string>
+    <string name="iptv_guide_add_favorite_group">"பிடித்த குழுக்களில் சேர்க்கவும்"</string>
+    <string name="iptv_guide_remove_favorite_group">"பிடித்த குழுக்களிலிருந்து அகற்றவும்"</string>
     <string name="iptv_guide_add_to_group_title">\"%1$s\"-ஐ இதில் சேர்க்கவும்…</string>
     <string name="iptv_guide_added_to_favorites">%1$d விருப்பமானவற்றில் சேர்க்கப்பட்டது</string>
     <string name="iptv_guide_all_guides">எல்லா வழிகாட்டிகளும்</string>
@@ -18,7 +18,7 @@
     <string name="iptv_guide_channel_name">சேனலின் பெயர்</string>
     <string name="iptv_guide_channel_name_or_id">சேனல் பெயர் அல்லது ஐடி</string>
     <string name="iptv_guide_channel_name_or_number">சேனல் பெயர் அல்லது எண்</string>
-    <string name="iptv_guide_channel_title">\"%1$d  %2$s\"</string>
+    <string name="iptv_guide_channel_title">"%1$d  %2$s"</string>
     <string name="iptv_guide_clear_recent">சமீபத்தில் பார்த்தவற்றை அழிக்கவும்</string>
     <string name="iptv_guide_copied_channels_one">%1$d சேனல் %2$s-க்கு நகலெடுக்கப்பட்டது</string>
     <string name="iptv_guide_copied_channels_other">%1$d சேனல்கள் %2$s-க்கு நகலெடுக்கப்பட்டன</string>
@@ -84,7 +84,7 @@
     <string name="iptv_guide_in_use">பயன்பாட்டில் உள்ளது</string>
     <string name="iptv_guide_iptv_org_library">iptv-org நூலகம்</string>
     <string name="iptv_guide_its_own">அதன் சொந்தம்</string>
-    <string name="iptv_guide_live_tv_settings">Live TV அமைப்புகள்…</string>
+    <string name="iptv_guide_live_tv_settings">நேரலை TV அமைப்புகள்…</string>
     <string name="iptv_guide_loading_body">பெரிய பிளேலிஸ்ட்கள் மற்றும் வழிகாட்டிகள் முதல் முறை பல நிமிடங்கள் ஆகலாம். இந்தத் திரையை விட்டுச் சென்றாலும் அது தொடர்ந்து செல்லும், அடுத்த முறை நேரடியாகத் திறக்கும்.</string>
     <string name="iptv_guide_loading_guide_channels">வழிகாட்டிச் சேனல்களை ஏற்றுகிறது…</string>
     <string name="iptv_guide_lock_with_pin">PIN மூலம் பூட்டவும்</string>
@@ -95,7 +95,7 @@
     <string name="iptv_guide_logo_from_phone">உங்கள் தொலைபேசியிலிருந்து லோகோ</string>
     <string name="iptv_guide_logo_libraries">லோகோ நூலகங்கள்</string>
     <string name="iptv_guide_logo_phone_prompt">லோகோவின் இணைய முகவரியை ஒட்டவும் (.png, .jpg, .svg… என முடியும் பட இணைப்பு), பிறகு டிவிக்கு அனுப்பு என்பதைத் தட்டவும்.</string>
-    <string name="iptv_guide_logo_phone_steps">1. உங்கள் தொலைபேசியை இந்த டிவியின் அதே Wi-Fi-இல் வைக்கவும்.\\n2. உங்கள் தொலைபேசியின் கேமரா மூலம் குறியீட்டை ஸ்கேன் செய்யவும்.\\n3. லோகோவின் இணைய முகவரியை ஒட்டி, டிவிக்கு அனுப்பு என்பதைத் தட்டவும்.</string>
+    <string name="iptv_guide_logo_phone_steps">1. உங்கள் தொலைபேசியை இந்த டிவியின் அதே Wi-Fi-இல் வைக்கவும்.\n2. உங்கள் தொலைபேசியின் கேமரா மூலம் குறியீட்டை ஸ்கேன் செய்யவும்.\n3. லோகோவின் இணைய முகவரியை ஒட்டி, டிவிக்கு அனுப்பு என்பதைத் தட்டவும்.</string>
     <string name="iptv_guide_logo_sources">லோகோ மூலங்கள்</string>
     <string name="iptv_guide_logo_sources_hint">லோகோவை மாற்று எங்கே பார்க்கும். பட்டியலில் வேண்டாதவற்றை முடக்கவும்.</string>
     <string name="iptv_guide_looking_in_libraries">லோகோ நூலகங்களிலும் TMDB-இலும் தேடுகிறது…</string>
@@ -114,12 +114,12 @@
     <string name="iptv_guide_no_channels_match">\"%1$s\"-உடன் பொருந்தும் சேனல்கள் எதுவும் இல்லை</string>
     <string name="iptv_guide_no_description">விளக்கம் எதுவும் இல்லை.</string>
     <string name="iptv_guide_no_guide_channels_match">பொருந்தும் வழிகாட்டிச் சேனல்கள் எதுவும் இல்லை.</string>
-    <string name="iptv_guide_no_guides_loaded">வழிகாட்டிகள் எதுவும் ஏற்றப்படவில்லை. Live TV அமைப்புகளில் EPG மூலத்தைச் சேர்க்கவும்.</string>
+    <string name="iptv_guide_no_guides_loaded">வழிகாட்டிகள் எதுவும் ஏற்றப்படவில்லை. நேரலை TV அமைப்புகளில் EPG மூலத்தைச் சேர்க்கவும்.</string>
     <string name="iptv_guide_no_information">தகவல் இல்லை</string>
     <string name="iptv_guide_no_logos_found">இந்தச் சேனலுக்கு லோகோக்கள் எதுவும் கிடைக்கவில்லை. வேறு பெயருடன் தேடலை முயற்சிக்கவும்.</string>
     <string name="iptv_guide_no_logos_match">\"%1$s\"-க்குப் பொருந்தும் லோகோக்கள் இல்லை.</string>
-    <string name="iptv_guide_no_playlists_action">Live TV அமைப்புகளைத் திறக்க OK அழுத்தவும்</string>
-    <string name="iptv_guide_no_playlists_body">அமைப்புகள் › Live TV என்பதில் M3U பிளேலிஸ்ட், Xtream உள்நுழைவு அல்லது XMLTV வழிகாட்டியைச் சேர்க்கவும்.</string>
+    <string name="iptv_guide_no_playlists_action">நேரலை TV அமைப்புகளைத் திறக்க OK அழுத்தவும்</string>
+    <string name="iptv_guide_no_playlists_body">"அமைப்புகள் › நேரலை TV + › சேனல்கள் &amp; பிளேலிஸ்ட்கள் இல் M3U பிளேலிஸ்ட், Xtream உள்நுழைவு அல்லது XMLTV வழிகாட்டியைச் சேர்க்கவும்."</string>
     <string name="iptv_guide_no_playlists_title">இன்னும் பிளேலிஸ்ட்கள் இல்லை</string>
     <string name="iptv_guide_no_program_info">நிகழ்ச்சித் தகவல் இல்லை</string>
     <string name="iptv_guide_nothing_by_name">அந்தப் பெயரில் வழிகாட்டியில் எதுவும் இல்லை</string>
@@ -215,7 +215,7 @@
     <string name="iptv_guide_recording_start_failed">\"%1$s\"-ஐப் பதிவு செய்யத் தொடங்க முடியவில்லை: %2$s</string>
     <string name="iptv_guide_storage_unavailable">சேமிப்பு கிடைக்கவில்லை</string>
     <string name="iptv_guide_last_channel">கடைசிச் சேனல்</string>
-    <string name="iptv_guide_closed_while_starting">கடைசி முறை %1$s தொடங்கும்போது Live TV மூடப்பட்டது, எனவே அது மீண்டும் தொடங்கப்படவில்லை. மீண்டும் முயற்சிக்க அதைத் தேர்ந்தெடுக்கவும்.</string>
+    <string name="iptv_guide_closed_while_starting">கடைசி முறை %1$s தொடங்கும்போது நேரலை TV மூடப்பட்டது, எனவே அது மீண்டும் தொடங்கப்படவில்லை. மீண்டும் முயற்சிக்க அதைத் தேர்ந்தெடுக்கவும்.</string>
     <string name="iptv_guide_read_more_down">▼  மேலும் படிக்க கீழே</string>
     <string name="iptv_guide_read_back_up">▲  திரும்பச் செல்ல மேலே</string>
     <string name="iptv_guide_read_up_down">▲ ▼  படிக்க மேல் / கீழ்</string>

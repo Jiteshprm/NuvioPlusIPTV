@@ -6,6 +6,8 @@
 
 package com.nuvio.tv.ui.screens.home
 
+import com.nuvio.tv.livetv.mui.LocalPageCoat
+import com.nuvio.tv.livetv.mui.pageCoatAroundTrailer
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.activity.compose.BackHandler
@@ -59,7 +61,9 @@ import kotlin.math.abs
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.nuvio.tv.R
@@ -76,11 +80,13 @@ import coil3.memory.MemoryCache
 import coil3.request.ImageRequest
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import com.nuvio.tv.domain.model.BackgroundMode
 import com.nuvio.tv.domain.model.ContinueWatchingCardStyle
 import com.nuvio.tv.domain.model.FocusedPosterTrailerPlaybackTarget
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.ui.components.LoadingIndicator
 import com.nuvio.tv.ui.components.ContinueWatchingOptionsDialog
+import com.nuvio.tv.ui.components.artwork.ArtworkBackgroundSpec
 import com.nuvio.tv.LocalSidebarExpanded
 import com.nuvio.tv.LocalContentFocusRequester
 import com.nuvio.tv.ui.util.LocalRecompositionHighlighterEnabled
@@ -153,6 +159,9 @@ fun ModernHomeContent(
     onRowItemFocusedCallback: (String, Int, Boolean) -> Unit = { _, _, _ -> },
     blockLeftOnFirstExpandedItem: Boolean = false,
     onTopRowUp: (() -> Boolean)? = null,
+    /** Live TV fork: how far On Demand's top bar comes down over the hero (0 on Home); its text stays clear of it. */
+    topInset: Dp = 0.dp,
+    artworkStartInset: Dp = 0.dp
 ) {
     val onRowItemFocusedPassedDown = rememberUpdatedState(onRowItemFocusedCallback)
     val defaultBringIntoViewSpec = LocalBringIntoViewSpec.current
@@ -195,6 +204,10 @@ fun ModernHomeContent(
     val livePreview = com.nuvio.tv.livetv.home.rememberHomePreview()
     val showingLive = livePreview?.active == true
     val fullScreenBackdrop = !showingLive && uiState.modernHeroFullScreenBackdropEnabled
+    // Live TV fork: On Demand's page. A title without a wide picture shows its poster there, not a stretched one.
+    val onDemand = com.nuvio.tv.livetv.mui.LocalPageCoat.current != null
+    // Live TV fork: On Demand keeps the page's own background, and a playing channel has no artwork to spread.
+    val backgroundMode = if (showingLive || onDemand) BackgroundMode.NORMAL else uiState.homeBackgroundMode
     val trailerPlaybackTarget = uiState.focusedPosterBackdropTrailerPlaybackTarget
     val effectiveAutoplayEnabled =
         !showingLive && uiState.focusedPosterBackdropTrailerEnabled &&
@@ -379,6 +392,7 @@ fun ModernHomeContent(
             if (selection.payload !is ModernPayload.Catalog) return@LaunchedEffect
             val expansionDelayMs = (uiState.focusedPosterBackdropExpandDelaySeconds.coerceAtLeast(0) * 1000L).coerceAtLeast(150L)
             delay(expansionDelayMs)
+            com.nuvio.tv.RemoteMotion.awaitIdle()
             if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@LaunchedEffect
             if (shouldActivateFocusedPosterFlow &&
                 !isSidebarExpanded.value &&
@@ -409,6 +423,7 @@ fun ModernHomeContent(
             }
             if (selection.focusKey == lastRequestedTrailerFocusKey) return@LaunchedEffect
             delay(150)
+            com.nuvio.tv.RemoteMotion.awaitIdle()
             if (focusedCatalogSelection.value?.focusKey != selection.focusKey) return@LaunchedEffect
             onRequestTrailerPreview(
                 payload.itemId,
@@ -748,6 +763,8 @@ fun ModernHomeContent(
 
     val backgroundTrailerController = LocalBackgroundTrailerController.current
     val rootBackgroundColor = NuvioTheme.colors.Background
+    // Live TV fork: On Demand's own background (null on Home).
+    val pageCoat = LocalPageCoat.current
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -757,9 +774,11 @@ fun ModernHomeContent(
                     true
                 } else false
             }
-            .drawBehind {
-                if (backgroundTrailerController?.isRenderingFor(HOME_HERO_TRAILER_OWNER) != true) drawRect(rootBackgroundColor)
-            }
+            .then(
+                if (pageCoat == null) Modifier.drawBehind {
+                    if (backgroundMode == BackgroundMode.NORMAL && backgroundTrailerController?.isRenderingFor(HOME_HERO_TRAILER_OWNER) != true) drawRect(rootBackgroundColor)
+                } else Modifier.pageCoatAroundTrailer(pageCoat, backgroundTrailerController, HOME_HERO_TRAILER_OWNER)
+            )
     ) {
             val posterCardCornerRadius = remember(uiState.posterCardCornerRadiusDp) { uiState.posterCardCornerRadiusDp.dp }
             val rowHorizontalPadding = 52.dp
@@ -875,7 +894,7 @@ fun ModernHomeContent(
                         item.heroPreview.backdrop?.takeIf { it.isNotBlank() }
                     }
                     
-                    val heroBackdrop = firstNonBlank(
+                    val heroBackdrop = if (onDemand) resolvedHero?.backdrop?.takeIf { it.isNotBlank() && it != resolvedHero?.poster } else firstNonBlank(
                         resolvedHero?.backdrop,
                         resolvedHero?.imageUrl,
                         resolvedHero?.poster,
@@ -1084,6 +1103,19 @@ fun ModernHomeContent(
                 }
             }
 
+            val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+            val artworkSpec = remember(backgroundMode, fullScreenBackdrop, screenWidth, screenHeight, heroBackdropHeight, artworkStartInset, isRtl) {
+                heroArtworkSpec(
+                    mode = backgroundMode,
+                    fullScreen = fullScreenBackdrop,
+                    screenWidth = screenWidth,
+                    screenHeight = screenHeight,
+                    backdropHeight = heroBackdropHeight,
+                    startInset = artworkStartInset,
+                    isRtl = isRtl
+                )
+            }
+
             val onTrailerEndedLambda = remember(shouldPlayCollectionHeroVideoState, collectionHeroVideoPlaybackKeyState) {
                 {
                     val playbackKey = collectionHeroVideoPlaybackKeyState.value
@@ -1123,15 +1155,32 @@ fun ModernHomeContent(
                         .height(screenHeight - rowsViewportHeight - 32.dp)
                         .aspectRatio(16f / 9f, matchHeightConstraintsFirst = true)
                 )
-            } else ModernHeroSection(
-                heroSceneState = heroSceneStateLambda,
-                isFullScreen = isFullScreenLambda,
-                heroMediaWidthPx = heroMediaWidthPx,
-                heroMediaHeightPx = heroMediaHeightPx,
-                modifier = heroMediaModifier,
-                onTrailerEnded = onTrailerEndedLambda,
-                onFirstFrameRendered = onFirstFrameRenderedLambda
-            )
+            } else {
+                // Live TV fork: On Demand's titles without a wide picture.
+                val posterOnly = if (!onDemand) null else com.nuvio.tv.livetv.ondemand.rememberPosterOnlyHero {
+                    heroSceneStateLambda().let { s ->
+                        s.preview?.takeIf { s.heroBackdrop.isNullOrBlank() }?.let { com.nuvio.tv.livetv.ondemand.NoWidePicture(it.poster) }
+                    }
+                }
+                ModernHeroSection(
+                    heroSceneState = heroSceneStateLambda,
+                    isFullScreen = isFullScreenLambda,
+                    heroMediaWidthPx = heroMediaWidthPx,
+                    heroMediaHeightPx = heroMediaHeightPx,
+                    modifier = if (posterOnly == null) heroMediaModifier else heroMediaModifier.graphicsLayer { alpha = posterOnly.pictureAlpha },
+                    onTrailerEnded = onTrailerEndedLambda,
+                    onFirstFrameRendered = onFirstFrameRenderedLambda,
+                    artworkSpec = artworkSpec,
+                    artworkStartInset = artworkStartInset
+                )
+                if (posterOnly != null) com.nuvio.tv.livetv.ondemand.OnDemandHeroPoster(
+                    posterOnly,
+                    Modifier.align(Alignment.TopEnd)
+                        .padding(top = topInset + NuvioTheme.spacing.sm, end = 112.dp)
+                        .height((screenHeight - rowsViewportHeight - topInset - NuvioTheme.spacing.xxl).coerceAtLeast(1.dp)),
+                    trailerShowing = { heroSceneStateLambda().let { it.shouldPlayTrailer && it.trailerFirstFrameRendered } },
+                )
+            }
 
             val heroMetadataModifier = remember(rowHorizontalPadding, rowsViewportHeight) {
                 Modifier
@@ -1165,7 +1214,8 @@ fun ModernHomeContent(
                         mdbListShowOnHero = uiState.mdbListShowOnHero,
                         mdbListRatingOrder = uiState.mdbListRatingOrder,
                         descriptionAutoScrollEnabled = uiState.heroDescriptionAutoScrollEnabled,
-                        modifier = heroMetadataModifier
+                        modifier = heroMetadataModifier,
+                        compact = topInset > 0.dp
                     )
                 }
             }
@@ -1297,6 +1347,7 @@ fun ModernHomeContent(
                 isVerticalRowsScrollingState = isVerticalRowsScrollingState,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
+                    .then(if (artworkSpec == null) Modifier else Modifier.clipBesideSidebar(artworkStartInset))
                     .onFocusChanged { contentHasFocus.value = it.hasFocus }
             )
     }
@@ -1353,7 +1404,9 @@ private fun ModernHeroSection(
     heroMediaHeightPx: Int,
     modifier: Modifier,
     onTrailerEnded: () -> Unit,
-    onFirstFrameRendered: () -> Unit
+    onFirstFrameRendered: () -> Unit,
+    artworkSpec: ArtworkBackgroundSpec?,
+    artworkStartInset: Dp
 ) {
     val highlighterEnabled = LocalRecompositionHighlighterEnabled.current
     val bgColor = NuvioTheme.colors.Background
@@ -1366,6 +1419,8 @@ private fun ModernHeroSection(
         requestHeightPx = heroMediaHeightPx,
         onTrailerEnded = onTrailerEnded,
         onFirstFrameRendered = onFirstFrameRendered,
+        artworkSpec = artworkSpec,
+        artworkStartInset = artworkStartInset
     )
 }
 

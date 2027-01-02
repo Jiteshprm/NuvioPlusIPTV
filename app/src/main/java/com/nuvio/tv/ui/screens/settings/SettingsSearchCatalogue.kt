@@ -22,8 +22,18 @@ internal fun settingsSearchCatalogue(
         items: SettingsSearchGroup.() -> Unit,
     ) {
         val categoryTitle = categories[category] ?: return
-        val breadcrumb = listOfNotNull(categoryTitle, label).distinct().joinToString(" › ")
         val destination = SettingsSearchDestination(category, section, livePage)
+        // Under "Live TV & extras" a result says which category and heading it is in.
+        val path = if (category in EXTRAS_PAGES) {
+            extrasPlace(EXTRAS_GROUPS, category, destination, 0)?.let { (heading, index) ->
+                listOf(
+                    // A category with no headings would only repeat the result's own name.
+                    if (heading.pages.size > 1) string(heading.title) else string(R.string.extras_title),
+                    if (heading.pages.size > 1) string(heading.pages[index].title) else string(heading.title),
+                )
+            }
+        } else null
+        val breadcrumb = (path ?: listOfNotNull(categoryTitle, label)).distinct().joinToString(" › ")
         SettingsSearchGroup(destination, breadcrumb, string) { add(it) }.items()
     }
 
@@ -54,8 +64,8 @@ internal fun settingsSearchCatalogue(
         row(R.string.iptv_backup_restore_on_tv, R.string.iptv_backup_restore_on_tv_description)
         row(R.string.iptv_backup_with_phone, R.string.iptv_backup_with_phone_description)
     }
-    group(SettingsCategory.SHARING, SharingSections.CHOICES, string(R.string.sharing_section_choices)) {
-        row(R.string.sharing_section_choices, R.string.sharing_section_choices_summary)
+    group(SettingsCategory.SHARING, SharingSections.SYNC, string(R.string.sharing_group_sync)) {
+        row(R.string.sharing_other_title, R.string.sharing_other_summary)
     }
     live(SettingsCategory.LIVE_TV, LiveTvPage.MAIN, "sources") {
         row(R.string.iptv_settings_add_from_your_phone, R.string.iptv_settings_scan_a_qr_code_then_paste_your_playlist)
@@ -68,12 +78,10 @@ internal fun settingsSearchCatalogue(
         row(R.string.iptv_settings_check_playlists_for_updates_every, R.string.iptv_settings_how_often_channel_lists_are_downloaded_again_from)
         row(R.string.iptv_settings_check_guides_for_updates_every, R.string.iptv_settings_how_often_tv_listings_are_downloaded_again)
         row(R.string.iptv_settings_show_update_banners, R.string.iptv_settings_show_playlist_epg_and_on_demand_update_progress)
-        row(R.string.iptv_settings_dns, R.string.iptv_settings_dns_subtitle)
     }
     live(SettingsCategory.LIVE_TV, LiveTvPage.MAIN, "channels") {
         row(R.string.iptv_settings_channel_name_cleanup, R.string.iptv_settings_words_to_take_off_the_start_or_end)
         row(R.string.iptv_settings_also_clean_group_names, R.string.iptv_settings_take_the_same_words_off_group_names_too)
-        row(R.string.iptv_settings_clean_vod_group_names, R.string.iptv_settings_clean_vod_group_names_description)
         row(R.string.iptv_settings_hide_stray_entries, R.string.iptv_settings_hide_stray_entries_desc)
         row(R.string.iptv_settings_hidden_channels, R.string.iptv_settings_channels_you_hid_select_one_to_show_it)
         row(R.string.iptv_settings_hidden_groups, R.string.iptv_settings_groups_you_hid_select_one_to_show_it)
@@ -121,32 +129,30 @@ internal fun settingsSearchCatalogue(
         row(R.string.iptv_settings_detailed_guide_rows, R.string.iptv_settings_detailed_guide_rows_desc)
         row(R.string.iptv_settings_show_channel_numbers, R.string.iptv_settings_the_number_in_front_of_each_channel)
         row(R.string.iptv_settings_show_channel_logos, R.string.iptv_settings_the_logo_in_front_of_each_channel_name)
+        row(R.string.mui_guide_favorite_badge)
+        row(R.string.mui_guide_catchup_badge)
+        row(R.string.mui_disp_artwork, R.string.mui_disp_artwork_note)
+        row(R.string.mui_disp_time_slots)
+        row(R.string.mui_disp_rows)
+        row(R.string.mui_disp_two_line_program_titles, R.string.mui_disp_two_line_program_titles_note)
         row(R.string.iptv_settings_outline_the_playing_channel, R.string.iptv_settings_a_red_outline_around_the_channel_you_re)
         row(R.string.iptv_settings_show_times_in_the_guide, R.string.iptv_settings_each_show_s_start_and_end_time_under)
         row(R.string.iptv_settings_show_episode_numbers, R.string.iptv_settings_episode_numbers_like_s2_e5_after_show_titles)
         row(R.string.iptv_settings_show_the_now_line, R.string.iptv_settings_the_line_that_marks_the_current_time_across)
         row(R.string.iptv_settings_quality_badges, R.string.iptv_settings_4k_fhd_hd_or_sd_next_to_channels)
         row(R.string.iptv_settings_frame_rate_on_the_info_bar, R.string.iptv_settings_shows_how_smooth_the_channel_is_25_30)
-        row(R.string.iptv_settings_24_hour_clock, R.string.iptv_settings_times_like_20_30_instead_of_8_30)
     }
     live(SettingsCategory.LIVE_TV, LiveTvPage.PLAYBACK, "watching") {
-        row(R.string.iptv_settings_open_live_tv_on, R.string.iptv_settings_open_live_tv_on_summary)
-        row(R.string.mui_set_open_tab, R.string.mui_set_open_tab_summary)
-        row(R.string.iptv_settings_play_last_channel_in_the_preview, R.string.iptv_settings_opening_live_tv_starts_the_channel_you_watched)
-        row(R.string.iptv_settings_start_in_full_screen, R.string.iptv_settings_the_first_time_you_open_live_tv_after)
-        row(R.string.home_live_keep, R.string.home_live_keep_hint)
-        row(R.string.home_live_rows, R.string.home_live_rows_hint)
-        row(R.string.home_live_mute, R.string.home_live_mute_hint)
-        row(R.string.home_live_timeout, R.string.home_live_timeout_hint)
         row(R.string.iptv_settings_simple_live_tv, R.string.iptv_settings_simple_live_tv_description)
         row(R.string.iptv_settings_ok_opens_full_screen, R.string.iptv_settings_ok_on_a_show_goes_straight_to_full)
-        row(R.string.iptv_settings_land_on_channel_names_like_a_cable_box, R.string.iptv_settings_picking_a_group_lands_on_the_channel_names)
-        row(R.string.iptv_settings_overlay_mode, R.string.iptv_settings_left_while_watching_shows_channels_and_schedules_over)
+        row(R.string.choice_name_overlay_details, R.string.iptv_settings_the_highlighted_channel_s_upcoming_shows_and_what, was = R.string.iptv_settings_overlay_show_schedule_and_details_beside_the_list)
+        row(R.string.choice_name_browse_names, R.string.iptv_settings_picking_a_group_lands_on_the_channel_names, was = R.string.iptv_settings_land_on_channel_names_like_a_cable_box)
+        row(R.string.choice_name_overlay, R.string.iptv_settings_left_while_watching_shows_channels_and_schedules_over, was = R.string.iptv_settings_overlay_mode)
         row(R.string.iptv_settings_channel_up_down_moves_within, R.string.iptv_settings_which_channels_up_and_down_or_ch_and)
         row(R.string.iptv_settings_channel_surfing_browse_before_switching, R.string.iptv_settings_up_down_and_ch_ch_show_what_s)
         row(R.string.iptv_settings_reverse_channel_up_down, R.string.iptv_settings_up_goes_to_the_previous_channel_instead_of)
         row(R.string.iptv_settings_quick_channels, R.string.iptv_settings_shortcuts_under_the_play_bar_press_ok_while)
-        row(R.string.iptv_backup_order_title, R.string.iptv_backup_order_row_subtitle)
+        row(R.string.choice_name_backup_order, R.string.iptv_backup_order_row_subtitle, was = R.string.iptv_backup_order_title)
         row(R.string.iptv_settings_play_bar_background, R.string.iptv_settings_how_dark_the_play_bar_is_standard_or)
         row(R.string.iptv_settings_info_bar_stays_for, R.string.iptv_settings_how_long_the_show_info_stays_on_screen)
         row(R.string.tv_off_stop, R.string.tv_off_stop_desc)
@@ -154,7 +160,6 @@ internal fun settingsSearchCatalogue(
         row(R.string.tv_off_which, R.string.tv_off_which_desc)
     }
     live(SettingsCategory.LIVE_TV, LiveTvPage.PLAYBACK, "picture") {
-        row(R.string.iptv_settings_show_clock, R.string.iptv_settings_a_clock_in_the_corner_while_you_watch)
         row(R.string.iptv_settings_captions_on_by_default, R.string.iptv_settings_turns_captions_on_when_a_channel_has_them)
         row(R.string.iptv_audio_sync_settings, R.string.iptv_audio_sync_settings_hint)
         row(R.string.iptv_settings_audio_passthrough, R.string.iptv_settings_sends_dolby_audio_untouched_to_your_tv_or)
@@ -167,6 +172,28 @@ internal fun settingsSearchCatalogue(
         row(R.string.iptv_settings_reconnect_automatically, R.string.iptv_settings_tries_the_stream_again_by_itself_if_it)
         row(R.string.iptv_settings_switch_to_a_backup_channel, R.string.iptv_settings_backup_channel_description)
     }
+    live(SettingsCategory.LIVE_TV, LiveTvPage.PLAYBACK, "opens") {
+        row(R.string.choice_name_start_group, R.string.iptv_settings_open_live_tv_on_summary, was = R.string.iptv_settings_open_live_tv_on)
+        row(R.string.choice_name_start_page, R.string.mui_set_open_tab_summary, was = R.string.mui_set_open_tab)
+        row(R.string.iptv_settings_play_last_channel_in_the_preview, R.string.iptv_settings_opening_live_tv_starts_the_channel_you_watched)
+        row(R.string.iptv_settings_start_in_full_screen, R.string.iptv_settings_the_first_time_you_open_live_tv_after)
+    }
+    live(SettingsCategory.LIVE_TV, LiveTvPage.PLAYBACK, "home_preview") {
+        row(R.string.home_live_keep, R.string.home_live_keep_hint)
+        row(R.string.home_live_rows, R.string.home_live_rows_hint)
+        row(R.string.home_live_mute, R.string.home_live_mute_hint)
+        row(R.string.home_live_timeout, R.string.home_live_timeout_hint)
+    }
+    live(SettingsCategory.LIVE_TV, LiveTvPage.PLAYBACK, "clock") {
+        row(R.string.iptv_settings_show_clock, R.string.iptv_settings_a_clock_in_the_corner_while_you_watch)
+        row(R.string.iptv_settings_24_hour_clock, R.string.iptv_settings_times_like_20_30_instead_of_8_30)
+    }
+    live(SettingsCategory.ON_DEMAND, LiveTvPage.ON_DEMAND, "on_demand_more") {
+        row(R.string.iptv_settings_clean_vod_group_names, R.string.iptv_settings_clean_vod_group_names_description)
+        row(R.string.iptv_settings_on_demand_in_streams, R.string.iptv_settings_your_provider_s_copy_offered_with_your_addon)
+        row(R.string.iptv_settings_on_demand_tab_position, R.string.iptv_settings_where_its_tab_goes_in_the_stream_list)
+        row(R.string.iptv_settings_let_auto_play_pick_on_demand, R.string.iptv_settings_only_when_its_tab_is_first_and_auto)
+    }
     live(SettingsCategory.LIVE_TV, LiveTvPage.GUIDE, "listings") {
         row(R.string.iptv_settings_days_ahead, R.string.iptv_settings_how_far_into_the_future_the_guide_keeps)
         row(R.string.iptv_settings_past_shows_kept, R.string.iptv_settings_how_far_back_the_guide_keeps_shows_for)
@@ -178,11 +205,33 @@ internal fun settingsSearchCatalogue(
     }
     live(SettingsCategory.LIVE_TV, LiveTvPage.INTEGRATION, "search_streams") {
         row(R.string.iptv_settings_preview_channels_behind_search, R.string.iptv_settings_ok_on_a_channel_plays_it_behind_the)
-        row(R.string.iptv_settings_on_demand_in_streams, R.string.iptv_settings_your_provider_s_copy_offered_with_your_addon)
-        row(R.string.iptv_settings_on_demand_tab_position, R.string.iptv_settings_where_its_tab_goes_in_the_stream_list)
-        row(R.string.iptv_settings_let_auto_play_pick_on_demand, R.string.iptv_settings_only_when_its_tab_is_first_and_auto)
+    }
+    group(SettingsCategory.ON_DEMAND, "sources") {
+        row(R.string.stream_sort_sources, R.string.stream_sort_sources_sub)
+        row(R.string.quality_low_groups_title, R.string.quality_low_groups_subtitle)
+        row(R.string.quality_trusted_groups_title, R.string.quality_trusted_groups_subtitle)
+        row(R.string.debrid_stream_size_range_title, R.string.debrid_stream_size_range_subtitle)
+        row(R.string.quality_rules_reset_title, R.string.quality_rules_reset_subtitle)
+    }
+    group(SettingsCategory.ON_DEMAND, "seek_thumbnails") {
+        row(R.string.iptv_thumbs_title, R.string.iptv_thumbs_subtitle)
+        row(R.string.iptv_thumbs_include_4k, R.string.iptv_thumbs_include_4k_desc)
+        row(R.string.iptv_thumbs_when_to_make)
+        row(R.string.iptv_thumbs_storage_limit, R.string.iptv_thumbs_storage_limit_desc)
+        row(R.string.iptv_thumbs_clear, R.string.iptv_thumbs_clear_desc)
+    }
+    group(SettingsCategory.ON_DEMAND, "watch_stats") {
+        row(R.string.watch_stats_title, R.string.watch_stats_entry_detail)
+    }
+    live(SettingsCategory.LIVE_TV, LiveTvPage.MAIN, "tv_setup") {
+        row(R.string.tv_setup_apply_title)
+        row(R.string.playback_buffer_adaptive, R.string.playback_buffer_adaptive_sub)
+    }
+    live(SettingsCategory.LIVE_TV, LiveTvPage.MAIN, "webhooks") {
+        row(R.string.webhook_title, R.string.webhook_local)
     }
     live(SettingsCategory.LIVE_TV, LiveTvPage.MAIN, "parental") {
+        row(R.string.extras_parental, R.string.iptv_settings_locked_groups_and_categories_need_the_pin_to)
     }
     live(SettingsCategory.LIVE_TV, LiveTvPage.GUIDE, "reminders") {
         row(R.string.iptv_settings_upcoming_reminders, R.string.iptv_settings_set_from_a_show_s_info_in_the)
@@ -197,6 +246,9 @@ internal fun settingsSearchCatalogue(
         row(R.string.iptv_settings_keep_recording_after, R.string.iptv_settings_keeps_going_this_long_after_the_show_in)
         row(R.string.iptv_settings_when_storage_runs_low)
         row(R.string.iptv_recording_optimization, R.string.iptv_recording_optimization_note)
+    }
+    live(SettingsCategory.LIVE_TV, LiveTvPage.MAIN, "connection") {
+        row(R.string.iptv_settings_dns, R.string.iptv_settings_dns_subtitle)
     }
     live(SettingsCategory.LIVE_TV, LiveTvPage.WEBVIEW, "webview") {
         row(R.string.web_view_on, R.string.web_view_on_desc)
@@ -222,29 +274,41 @@ internal fun settingsSearchCatalogue(
         row(VpnR.string.vpn_scope_title)
         row(VpnR.string.vpn_apply_title)
         row(VpnR.string.vpn_allow_lan, VpnR.string.vpn_allow_lan_detail)
+        row(R.string.iptv_vpn_trailers_outside, R.string.iptv_vpn_trailers_outside_detail)
     }
-    group(SettingsCategory.SPORTS) {
-        row("Channel Checks", "Checks channel availability, resolution and FPS.")
-        row("Teams and Leagues I Follow")
-        row("Arrange My Sports", "The order of your teams' and leagues' rows on My Sports")
-        row("Your Region", "All Events shows your region's leagues, plus anything you follow")
-        row("Hide Scores", "For when you're watching on catch-up or later. Games show who's playing and when, but not the score")
-        row("Score on the Info Bar", "Shows the live score on Live TV's info bar while you watch a game")
-        row("Pinned Scoreboards", "Pin up to 3 live games (from the info bar or a game's page) and their scores stay in the top-left corner while you watch. Off: the pin button is hidden")
-        row("Goal Pop-ups While Watching", "Show score changes from other games during full-screen Live TV. The game you are watching stays silent.")
-        row("Video Window in Sports", "Games play in a window on the Sports page while you browse. Off: games open full screen, and the page uses the whole width")
-        row("Only Games on My Channels", "Leaves out games none of your channels show. Games of teams you follow always show")
-        row("Best Channel First", "Sorts by resolution, then FPS. With checks on, working feeds come first.")
-        row("Remind Me About My Teams", "A message before your teams play, with a button to watch. Games you set a reminder on are always reminded")
-        row("Switch to the Game Automatically", "When a reminder goes off, Nuvio switches to the game a minute before it starts (with 10 seconds to cancel). Only while Nuvio is open. Each game's own choice on its page comes first")
-        row("Scoring Alerts for My Teams", "A small card in the corner when one of your teams scores, and the final score when the game ends, wherever you are in the app")
-        row("Find Channels Again", "Looks through your channels and guide for today's games now")
-        row("Channels From")
-        row("Preferred Channel Groups")
-        row("Your Channel Links", "Channels you picked with Fix Channel for a network, a team, a league or one game. See them, or remove one")
-        row("Forget My Channel Fixes", "All channels you picked (or took off) with Fix Channel, including the ones used for whole networks")
-        row("Show Highlights", "A finished game's page lists highlights, recaps and big plays. Off: only replays of the whole game (and condensed games, if they're on)")
-        row("Show Condensed Games", "A finished game's page lists condensed games: the whole game cut down to the action")
+    group(SettingsCategory.SPORTS, "teams") {
+        row(R.string.iptv_sports_teams_leagues_follow)
+        row(R.string.iptv_sports_arrange_my_sports, R.string.iptv_sports_arrange_my_sports_hint)
+        row(R.string.choice_name_leagues_from, R.string.iptv_sports_your_region_hint, was = R.string.iptv_sports_your_region)
+    }
+    group(SettingsCategory.SPORTS, "watching") {
+        row(R.string.iptv_sports_channel_checks, R.string.iptv_sports_channel_checks_hint)
+        row(R.string.sports_hub_hide_scores, R.string.iptv_sports_hide_scores_hint)
+        row(R.string.iptv_sports_score_info_bar, R.string.iptv_sports_score_info_bar_hint)
+        row(R.string.iptv_sports_pinned_scoreboards, R.string.iptv_sports_pinned_scoreboards_hint)
+        row(R.string.iptv_sports_goal_popups, R.string.iptv_sports_goal_popups_hint)
+        row(R.string.choice_name_simple_cards, R.string.iptv_sports_plain_rows_hint, was = R.string.iptv_sports_plain_rows)
+        row(R.string.iptv_sports_spread, R.string.iptv_sports_spread_hint)
+        row(R.string.iptv_sports_video_window, R.string.iptv_sports_video_window_hint)
+        row(R.string.iptv_sports_only_my_channels, R.string.iptv_sports_only_my_channels_hint)
+        row(R.string.iptv_sports_best_channel_first, R.string.iptv_sports_best_channel_first_hint)
+    }
+    group(SettingsCategory.SPORTS, "reminders") {
+        row(R.string.iptv_sports_remind_my_teams, R.string.iptv_sports_remind_my_teams_hint)
+        row(R.string.iptv_sports_auto_switch_game, R.string.iptv_sports_auto_switch_game_hint)
+        row(R.string.iptv_sports_scoring_alerts, R.string.iptv_sports_scoring_alerts_hint)
+        row(R.string.iptv_sports_league_alerts, R.string.iptv_sports_league_alerts_hint)
+    }
+    group(SettingsCategory.SPORTS, "channels") {
+        row(R.string.iptv_sports_find_channels_again, R.string.iptv_sports_find_channels_again_hint)
+        row(R.string.iptv_sports_channels_from_title)
+        row(R.string.iptv_sports_preferred_groups)
+        row(R.string.iptv_sports_your_channel_links, R.string.iptv_sports_your_channel_links_hint)
+        row(R.string.iptv_sports_forget_fixes, R.string.iptv_sports_forget_fixes_hint)
+    }
+    group(SettingsCategory.SPORTS, "replays") {
+        row(R.string.iptv_sports_show_highlights, R.string.iptv_sports_show_highlights_hint)
+        row(R.string.iptv_sports_show_condensed, R.string.iptv_sports_show_condensed_hint)
     }
     group(SettingsCategory.DOWNLOADS) {
         row(R.string.dls_movies, R.string.dls_movies_hint)
@@ -253,39 +317,41 @@ internal fun settingsSearchCatalogue(
         if (com.nuvio.tv.mediaextras.VIDEOS_AVAILABLE) row(R.string.dls_video_quality, R.string.dls_video_quality_hint)
         row(R.string.dls_song_quality, R.string.dls_song_quality_hint)
         row(R.string.dls_drive, R.string.dls_drive_hint)
+        row(R.string.dls_show_button, R.string.dls_show_button_hint)
     }
     group(SettingsCategory.MUSIC) {
         row(R.string.media_music_enabled, R.string.media_music_hint)
         row(R.string.media_music_while_browsing, R.string.media_browse_hint)
         row(R.string.media_music_background_play, R.string.media_music_background_play_hint)
-        row("Audio quality", "Playback quality for streamed music")
-        row("Sleep timer", "Pauses music after a set time")
-        row("Equalizer", "Sound preset for music")
+        row(R.string.music_settings_audio_quality)
+        row(R.string.music_settings_sleep_timer, R.string.music_settings_pauses_after)
+        row(R.string.music_settings_equalizer)
+        row(R.string.music_settings_download_quality)
         row(R.string.music_integrations_title, R.string.music_integrations_subtitle)
     }
     if (com.nuvio.tv.mediaextras.VIDEOS_AVAILABLE) group(SettingsCategory.NUTUBE) {
         row(R.string.media_videos_enabled, R.string.media_videos_hint)
-        row("Sign in", "Get a code to enter at youtube.com/activate")
-        row("Default quality", "The video size to start at")
-        row("Hide Shorts", "Short vertical videos")
+        row(R.string.nutube_sign_in, R.string.nutube_set_sign_in_sub)
+        row(R.string.nutube_set_quality, R.string.nutube_set_quality_sub)
+        row(R.string.nutube_set_hide_shorts, R.string.nutube_set_hide_shorts_sub)
     }
     group(SettingsCategory.SIDE_MENU) {
-        row("Open the App On", "The app opens straight on this page; Back opens the menu as usual. Takes effect the next time the app starts.")
+        row(R.string.iptv_settings_open_the_app_on, R.string.iptv_settings_open_the_app_on_subtitle)
         if (com.nuvio.tv.mediaextras.VIDEOS_AVAILABLE) row(R.string.media_videos_enabled, R.string.media_videos_hint)
         row(R.string.media_music_enabled, R.string.media_music_hint)
-        row("Line Above Live TV", "The thin line between Nuvio's pages and the Live TV pages. Off: the pages sit a little closer together.")
-        row("Shrink the Menu to Fit", "When there are more pages than fit on screen, the menu gets a little smaller so everything shows without scrolling. Off: the menu scrolls.")
+        row(R.string.iptv_settings_line_above_live_tv, R.string.iptv_settings_line_above_live_tv_subtitle)
+        row(R.string.iptv_settings_shrink_the_menu_to_fit, R.string.iptv_settings_shrink_the_menu_to_fit_subtitle)
     }
     group(SettingsCategory.CALENDAR) {
-        row("New Episode Cards", "A card in Continue Watching when a new episode of a show whose bell you rang is out. OK finds its sources.")
-        row("Your Shows in the Upcoming Row", "The next episodes of your shows in the coming week, in Home's Upcoming row")
-        row("Games for Teams You Follow", "Your Sports teams' games, with the channel showing them (not whole leagues). Scores follow Hide Scores in Sports settings")
-        row("Hide Spoilers", "Episodes past the next one you'd watch don't show their titles or pictures")
-        row("Opens In", "The list by day, a week, or a month at a time")
-        row("Picking an Episode in Your Guide", "OK on an episode that's in your Live TV guide opens its Live TV options (watch, record, remind) or the show's page")
-        row("Saved Channels", "Channels you told the Calendar to use, for a network or for one show: change or forget them")
-        row("Your Country", "For Airing Today and movie release dates")
-        row("Airing Today: Leave Out News and Talk Shows", "Also sports and panel shows")
+        row(R.string.iptv_settings_new_episode_cards, R.string.iptv_settings_new_episode_cards_subtitle)
+        row(R.string.iptv_settings_your_shows_in_upcoming_row, R.string.iptv_settings_your_shows_in_upcoming_row_subtitle)
+        row(R.string.iptv_settings_games_for_teams_you_follow, R.string.iptv_settings_games_for_teams_you_follow_subtitle)
+        row(R.string.iptv_settings_hide_spoilers, R.string.iptv_settings_hide_spoilers_subtitle)
+        row(R.string.iptv_settings_opens_in, R.string.iptv_settings_opens_in_subtitle)
+        row(R.string.iptv_settings_picking_an_episode_in_your_guide, R.string.iptv_settings_picking_an_episode_subtitle)
+        row(R.string.iptv_settings_saved_channels, R.string.iptv_settings_saved_channels_subtitle)
+        row(R.string.iptv_settings_your_country, R.string.iptv_settings_your_country_subtitle)
+        row(R.string.iptv_settings_airing_today_leave_out_news, R.string.iptv_settings_also_sports_and_panel_shows)
     }
     if (essentialMode) {
         group(SettingsCategory.PLAYBACK) {
@@ -309,6 +375,8 @@ internal fun settingsSearchCatalogue(
         }
         playback(PlaybackSection.SKIP_SEGMENTS) {
             row(R.string.playback_skip_intro, R.string.playback_skip_intro_sub)
+            row(R.string.playback_recognize_openings, R.string.playback_recognize_openings_sub)
+            row(R.string.playback_share_openings, R.string.playback_share_openings_sub)
         }
         playback(PlaybackSection.PLAYER_INTERFACE) {
             row(R.string.playback_loading_overlay, R.string.playback_loading_overlay_sub)
@@ -342,13 +410,6 @@ internal fun settingsSearchCatalogue(
             row(R.string.sub_hdr_dim_player_controls, R.string.sub_hdr_dim_player_controls_sub)
             row(R.string.sub_libass, R.string.sub_libass_sub)
         }
-        playback(PlaybackSection.SEEK_THUMBNAILS) {
-            row(R.string.iptv_thumbs_title, R.string.iptv_thumbs_subtitle)
-            row(R.string.iptv_thumbs_include_4k, R.string.iptv_thumbs_include_4k_desc)
-            row(R.string.iptv_thumbs_when_to_make)
-            row(R.string.iptv_thumbs_storage_limit, R.string.iptv_thumbs_storage_limit_desc)
-            row(R.string.iptv_thumbs_clear, R.string.iptv_thumbs_clear_desc)
-        }
         playback(PlaybackSection.VIDEO) {
             row(R.string.playback_afr_mode)
             row(R.string.playback_resolution_matching)
@@ -363,7 +424,6 @@ internal fun settingsSearchCatalogue(
         playback(PlaybackSection.BUFFER_NETWORK) {
             row(R.string.playback_net_nuvio_performance_mode, R.string.playback_net_nuvio_performance_mode_sub)
             row(R.string.playback_buffer_custom, R.string.playback_buffer_custom_sub)
-            row(R.string.playback_buffer_adaptive, R.string.playback_buffer_adaptive_sub)
             row(R.string.playback_net_custom, R.string.playback_net_custom_sub)
         }
         playback(PlaybackSection.STREAM_SELECTION) {
@@ -383,12 +443,10 @@ internal fun settingsSearchCatalogue(
             row(R.string.autoplay_reuse_binge_group, R.string.autoplay_reuse_binge_group_sub)
             row(R.string.autoplay_post_play_recommendations, R.string.autoplay_post_play_recommendations_sub)
         }
-        playback(PlaybackSection.TV_SETUP) {
-            row(R.string.tv_setup_apply_title)
-        }
     }
     if (!essentialMode) layout(LayoutSection.HOME_LAYOUT) {
             row(R.string.layout_fullscreen_hero_backdrop, R.string.layout_fullscreen_hero_backdrop_sub)
+            row(R.string.layout_background_mode, R.string.layout_background_mode_sub)
             row(R.string.layout_classic_focus_gradient, R.string.layout_classic_focus_gradient_sub)
             row(R.string.layout_show_hero, R.string.layout_show_hero_sub)
     }
@@ -418,6 +476,7 @@ internal fun settingsSearchCatalogue(
             row(R.string.layout_always_show_landscape_clearlogo, R.string.layout_always_show_landscape_clearlogo_sub)
     }
     if (!essentialMode) layout(LayoutSection.DETAIL_PAGE) {
+            row(R.string.layout_background_mode, R.string.layout_background_mode_sub)
             row(R.string.layout_episode_options_overlay, R.string.layout_episode_options_overlay_sub)
             row(R.string.random_episode_title, R.string.layout_random_episode_sub)
             row(R.string.layout_season_posters, R.string.layout_season_posters_sub)
@@ -448,10 +507,11 @@ private class SettingsSearchGroup(
     private val string: (Int) -> String,
     private val add: (SettingsSearchResult) -> Unit,
 ) {
-    fun row(@StringRes title: Int, @StringRes description: Int? = null) =
-        row(string(title), description?.let(string).orEmpty())
+    /** [was] is the row's earlier name, which search still finds. */
+    fun row(@StringRes title: Int, @StringRes description: Int? = null, @StringRes was: Int? = null) =
+        row(string(title), description?.let(string).orEmpty(), was?.let(string).orEmpty())
 
-    fun row(title: String, description: String = "") {
-        add(SettingsSearchResult(destination.category, title, breadcrumb, description, destination))
+    fun row(title: String, description: String = "", was: String = "") {
+        add(SettingsSearchResult(destination.category, title, breadcrumb, description, destination, was))
     }
 }

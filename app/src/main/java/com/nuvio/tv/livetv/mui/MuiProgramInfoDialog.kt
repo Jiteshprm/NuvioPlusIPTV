@@ -35,8 +35,6 @@ import com.nuvio.tv.livetv.model.EpgProgram
 import com.nuvio.tv.livetv.model.LiveChannel
 import com.nuvio.tv.livetv.record.LiveTvNotice
 import com.nuvio.tv.livetv.ui.LiveTvViewModel
-import java.text.DateFormat
-import java.util.Date
 import kotlinx.coroutines.delay
 
 /** A small coloured tag (LIVE, CATCH-UP). */
@@ -64,7 +62,8 @@ internal fun MuiProgramInfoDialog(
     onCloseAll: () -> Unit,
 ) {
     val now = vm.now.value
-    val fmt = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
+    // The app's own 12 / 24-hour setting, as everywhere in Live TV.
+    val use24h = vm.settings.value.use24HourClock
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { muiTakeFocus(first) }
     MuiDialogFrame(title = program?.let { com.nuvio.tv.livetv.ui.titleMarks(it.title).title } ?: channel.name, subtitle = if (program == null) null else channel.name, onClose = onBack, width = 680.dp) {
@@ -82,7 +81,7 @@ internal fun MuiProgramInfoDialog(
             if (channel.catchup != null && !upcoming) InfoTag(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.iptv_panel_catch_up), Mui.Star, Color(0x33F5B041))
         }
         val facts = listOfNotNull(
-            fmt.format(Date(program.startMs)) + " – " + fmt.format(Date(program.stopMs)),
+            com.nuvio.tv.livetv.ui.formatRange(program.startMs, program.stopMs, use24h),
             program.category, program.episode, program.year?.toString(),
         ).filter { it.isNotBlank() }
         MuiText(facts.joinToString(" · "), size = 16, weight = FontWeight.SemiBold, color = Mui.Dim, maxLines = 2)
@@ -97,7 +96,7 @@ internal fun MuiProgramInfoDialog(
             MuiText(people.take(8).joinToString(", "), size = 14, color = Mui.Dim, modifier = Modifier.padding(top = 8.dp), maxLines = 2)
         }
         Spacer(Modifier.height(18.dp))
-        val reminded = upcoming && vm.userState.value.reminders.any { it.channelKey == channel.key && it.startMs == program.startMs }
+        val reminded = upcoming && vm.userState.value.reminders.any { it.channelKey == com.nuvio.tv.livetv.model.ChannelPlacement.baseKeyOf(channel.key) && it.startMs == program.startMs }
         val series = vm.isSeries(channel, program)
         val cantReplay = androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.mui_guide_replay_unavailable)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
@@ -118,12 +117,21 @@ internal fun MuiProgramInfoDialog(
                     onClick = { vm.toggleReminder(channel, program); onBack() })
             }
             if (!past) {
-                MuiPill(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.livetv_backups_record), selected = false, off = Mui.Raised, vector = Icons.Filled.FiberManualRecord, height = 46.dp,
-                    onClick = { onCloseAll(); vm.askToRecord(channel, program) })
+                MuiPill(androidx.compose.ui.res.stringResource(if (upcoming && vm.scheduler.isScheduled(channel.key, program)) com.nuvio.tv.R.string.livetv_backups_cancel_recording else com.nuvio.tv.R.string.livetv_backups_record), selected = false, off = Mui.Raised, vector = Icons.Filled.FiberManualRecord, height = 46.dp,
+                    onClick = {
+                        // One set already is canceled; else the times are asked for first.
+                        onCloseAll()
+                        vm.askToRecord(channel, program)
+                    })
                 MuiPill(androidx.compose.ui.res.stringResource(if (series) com.nuvio.tv.R.string.livetv_backups_stop_recording_series else com.nuvio.tv.R.string.livetv_backups_record_series), selected = false, off = Mui.Raised, vector = Icons.Filled.Subscriptions, height = 46.dp,
                     onClick = { LiveTvNotice.show(vm.toggleSeries(channel, program)); onCloseAll() })
                 if (!series) MuiPill(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.livetv_backups_record_new_episodes), selected = false, off = Mui.Raised, vector = Icons.Filled.Subscriptions, height = 46.dp,
                     onClick = { LiveTvNotice.show(vm.toggleSeries(channel, program, newOnly = true)); onCloseAll() })
+            }
+            // Already aired: saved from catch-up, while the channel still keeps it.
+            if (past && com.nuvio.tv.livetv.data.CatchupUrlBuilder.isAvailable(channel, program, now)) {
+                MuiPill(androidx.compose.ui.res.stringResource(if (vm.scheduler.isScheduled(channel.key, program)) com.nuvio.tv.R.string.livetv_backups_cancel_recording else com.nuvio.tv.R.string.iptv_guide_save_to_recordings), selected = false, off = Mui.Raised, vector = Icons.Filled.FiberManualRecord, height = 46.dp,
+                    onClick = { vm.toggleScheduled(channel, program); onCloseAll() })
             }
             MuiPill(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.iptv_guide_find_stream), selected = false, off = Mui.Raised, vector = Icons.Filled.Search, height = 46.dp, onClick = { onCloseAll(); onFindInNuvio(program) })
             MuiPill(androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.action_close), selected = false, requester = if (past && channel.catchup == null) first else null, off = Mui.Raised, vector = Icons.Filled.Check, height = 46.dp, onClick = onBack)

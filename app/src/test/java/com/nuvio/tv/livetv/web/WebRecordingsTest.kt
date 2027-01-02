@@ -48,7 +48,7 @@ class WebRecordingsTest {
     private val schedules = MutableStateFlow(listOf(set("s1", now + hour), set("s2", now + 2 * hour, "m1"), set("old", now - 3 * hour)))
     private val series = MutableStateFlow(listOf(SeriesRule("r1", ChannelSnapshot.of(channel), "Show", keepLast = 3, newOnly = true), SeriesRule("k1", ChannelSnapshot.of(channel), "football", matchKeyword = true)))
     private val repeats = MutableStateFlow(listOf(RepeatRule("m1", ChannelSnapshot.of(channel), "Daily", 600, 30, setOf(2, 3))))
-    private val recorder = mockk<LiveTvRecorder>(relaxed = true) { every { recordings } returns this@WebRecordingsTest.recordings; every { freeBytes() } returns (5L shl 30) }
+    private val recorder = mockk<LiveTvRecorder>(relaxed = true) { every { recordings } returns this@WebRecordingsTest.recordings; every { openRecordings } returns this@WebRecordingsTest.recordings; every { freeBytes() } returns (5L shl 30) }
     private val scheduler = mockk<LiveTvRecordingScheduler>(relaxed = true) {
         every { schedules } returns this@WebRecordingsTest.schedules; every { series } returns this@WebRecordingsTest.series; every { repeats } returns this@WebRecordingsTest.repeats
         every { change(any(), any(), any(), any(), any()) } returns "one"; every { changeRepeat(any(), any(), any(), any(), any()) } returns "all"; every { addManual(any(), any(), any(), any(), any()) } returns "added"

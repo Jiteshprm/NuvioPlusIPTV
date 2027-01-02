@@ -1,5 +1,6 @@
 package com.nuvio.tv.livetv.player
 
+import com.nuvio.tv.livetv.inAppLanguage
 import android.content.Context
 import androidx.annotation.OptIn
 import androidx.media3.common.C
@@ -32,6 +33,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -54,7 +56,10 @@ data class LivePlaybackState(
     val userPaused: Boolean = false,
     /** First-frame evidence for observers; reset with the rest of the state on channel changes. */
     val hasRenderedVideoFrame: Boolean = false
-)
+) {
+    /** [key] is playing as it airs: not one of its past shows. */
+    fun playsLive(key: String): Boolean = channelKey == key && catchupTitle == null
+}
 
 data class LiveTrackOption(
     val groupIndex: Int,
@@ -212,9 +217,9 @@ class LiveTvPlaybackController @Inject constructor(
         com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Catch-up on ${currentChannel?.name} refused by the provider (HTTP $code)")
         reconnectJob?.cancel()
         _player?.stop()
-        val who = catchupProvider?.takeIf { it.isNotBlank() } ?: context.getString(com.nuvio.tv.R.string.iptv_player_err_the_provider)
+        val who = catchupProvider?.takeIf { it.isNotBlank() } ?: context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_player_err_the_provider)
         _state.value = _state.value.copy(
-            error = context.getString(if (code == 404) com.nuvio.tv.R.string.iptv_player_err_replay_not_there else com.nuvio.tv.R.string.iptv_player_err_replay_refused, who, code),
+            error = context.inAppLanguage().getString(if (code == 404) com.nuvio.tv.R.string.iptv_player_err_replay_not_there else com.nuvio.tv.R.string.iptv_player_err_replay_refused, who, code),
             isBuffering = false,
         )
     }
@@ -228,13 +233,27 @@ class LiveTvPlaybackController @Inject constructor(
         set(value) { field = value; timeshift.shareConnections = value }
     @Volatile private var bufferStorageId: String? = null
 
-    /** The buffer goes on the drive set for recordings (a USB drive has far more room). */
+    /**
+     * The buffer goes on the drive set for recordings (a USB drive has far more room). Looked up
+     * off the main thread: a drive that's asleep takes seconds to answer, and the app opens
+     * meanwhile. Until it answers, the buffer uses this device.
+     */
     fun setBufferStorage(id: String) {
         if (id == bufferStorageId) return
         val first = bufferStorageId == null
         bufferStorageId = id
+        scope.launch {
+            val dir = withContext(Dispatchers.IO) {
+                runCatching { com.nuvio.tv.livetv.record.RecordingStorage.resolve(context, id).timeshiftDir }.getOrNull()
+            } ?: return@launch
+            // Another place was chosen while this one was being looked up.
+            if (bufferStorageId == id) useBufferDir(dir, first)
+        }
+    }
+
+    private fun useBufferDir(dir: java.io.File, first: Boolean) {
         val old = timeshift.baseDir
-        timeshift.baseDir = com.nuvio.tv.livetv.record.RecordingStorage.resolve(context, id).timeshiftDir
+        timeshift.baseDir = dir
         // The drive's own leftovers on first use this session (nothing is recording yet), and
         // the old place's when the setting changes.
         timeshift.cleanLeftovers(listOf(timeshift.baseDir), olderThanMs = if (first) 60_000L else 15 * 60_000L)
@@ -297,10 +316,19 @@ class LiveTvPlaybackController @Inject constructor(
     private fun startAlwaysBuffer(channel: LiveChannel, url: String, fastTs: Boolean, handoff: Boolean): Boolean {
         val p = _player ?: return false
         // Short on space: a shorter buffer rather than none.
-        val minutes = if (fastTs) timeshiftMinutes else timeshift.minutesThatFit(timeshiftMinutes).coerceAtLeast(1)
+        val minutes = if (fastTs && !timeshift.answersWithPlaylist(url)) timeshiftMinutes else timeshift.minutesThatFit(timeshiftMinutes).coerceAtLeast(1)
         if (minutes < timeshiftMinutes) com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Rewind buffer: room for $minutes of $timeshiftMinutes min; using $minutes")
+        var started: LiveTvTimeshift.Session? = null
+        val onPlaylist: (() -> Unit)? = if (stalkerMediaPolicy == null && hlsFallback?.mayBePlaylist(url) == true) {
+            { scope.launch { playlistInBuffer(channel, url, started) } }
+        } else null
+        // A ".ts" link known to be HLS is still asked as TS: the buffer goes by the answer, and
+        // reading a stream that has turned back into TS as a playlist would never end.
+        val bufferMime = forcedMime?.takeUnless { it == MimeTypes.APPLICATION_M3U8 && LiveStreamFormats.isTsLink(url) }
         val session = timeshift.start(url, channel.headers, minutes, refreshStream = bufferResolver(channel),
-            policy = stalkerMediaPolicy, mimeType = forcedMime ?: stalkerMimeType, fastTs = fastTs, fastTsHandoff = handoff) ?: return false
+            policy = stalkerMediaPolicy, mimeType = bufferMime ?: stalkerMimeType, fastTs = fastTs, fastTsHandoff = handoff,
+            onPlaylist = onPlaylist) ?: return false
+        started = session
         alwaysBuffer = true
         bufferStartedAt = System.currentTimeMillis()
         shiftPrepared = false
@@ -345,11 +373,23 @@ class LiveTvPlaybackController @Inject constructor(
         return true
     }
 
+    /** The rewind buffer asked for a ".ts" link and got a playlist. */
+    private fun playlistInBuffer(channel: LiveChannel, url: String, session: LiveTvTimeshift.Session?) {
+        if (currentChannel?.key != channel.key || currentUrl != url) return
+        // Remembered, so the next direct start goes straight to HLS without asking twice.
+        hlsFallback?.started(url, MimeTypes.APPLICATION_M3U8)
+        // The shared live view ended: start a buffer that saves it as HLS. Others carry on by themselves.
+        if (session != null && timeshift.session === session && session.restartForPlaylist) bufferFailed()
+    }
+
     /** The buffer couldn't keep up (or the stream won't record): play this channel directly. */
     private fun bufferFailed() {
         val ch = currentChannel ?: return
-        bufferFailedKey = ch.key
-        com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Rewind buffer failed on ${ch.name}; playing it directly")
+        // The shared start got a playlist: the next buffer saves it as HLS, so don't rule it out.
+        if (timeshift.session?.restartForPlaylist != true) {
+            bufferFailedKey = ch.key
+            com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Rewind buffer failed on ${ch.name}; playing it directly")
+        }
         goLiveFresh()
     }
 
@@ -359,7 +399,17 @@ class LiveTvPlaybackController @Inject constructor(
         val url = currentUrl
         stopShift()
         currentUrl = null
-        play(ch, overrideUrl = url.takeIf { it != ch.url })
+        keepingAddon { play(ch, overrideUrl = url.takeIf { it != ch.url }) }
+    }
+
+    /**
+     * Plays the channel already on again with the link it has. An add-on channel stays one, so a
+     * later retry still asks its add-on for a new link instead of repeating an expired one.
+     */
+    private inline fun keepingAddon(replay: () -> Unit) {
+        val addon = activeAddonChannel?.takeIf { it.key == currentChannel?.key }
+        replay()
+        if (addon != null && currentChannel?.key == addon.key) activeAddonChannel = addon
     }
 
     /** Going full screen with Rewind Anytime on: switch the channel over to the buffer. */
@@ -400,6 +450,19 @@ class LiveTvPlaybackController @Inject constructor(
         return System.currentTimeMillis() - pos > 20_000
     }
 
+    /**
+     * Changing channel now would lose your place: live TV is paused, or playing more than 20
+     * seconds behind live, on the pause buffer (or an add-on game's own rewind window). False at live.
+     */
+    fun losesPausedSpot(): Boolean {
+        if (_recordingPlayback.value != null || _state.value.catchupTitle != null) return false
+        if (_ownTimeline.value) return _player?.isCurrentMediaItemDynamic == true && shiftIsBehind()
+        if (_shiftStartedAt.value == null) return false
+        if (_state.value.userPaused) return true
+        val position = shiftPositionWallMs() ?: return false
+        return System.currentTimeMillis() - position > 20_000
+    }
+
     @Volatile private var shiftReloads = 0
 
     /** Plays the buffer again from [positionMs] (after it ran dry or a read error). */
@@ -415,8 +478,10 @@ class LiveTvPlaybackController @Inject constructor(
             if (timeshift.session != session) return@launch
             // Never below what's actually still in the buffer (older parts may have been
             // trimmed since): a position earlier than that would just fail the same way again.
-            val startAt = if (session.liveTs != null) (absolutePosition - timeshift.trimmedMs).coerceAtLeast(0L)
-                else positionMs.coerceAtLeast(timeshift.trimmedMs)
+            // The player counts from the first part still in the buffer, so take off what has been
+            // trimmed by now. (Comparing the two as they stood asked for a place past the newest part
+            // once more had been trimmed than the buffer holds.)
+            val startAt = (absolutePosition - timeshift.trimmedMs).coerceAtLeast(0L)
             shiftStartPending = startAt == 0L
             p.setMediaSource(localRecordingSource(session.playUri), startAt)
             p.prepare()
@@ -738,7 +803,7 @@ class LiveTvPlaybackController @Inject constructor(
         sharedRecording = null
         if (currentChannel?.let { ChannelPlacement.baseKeyOf(it.key) } != shared.channelKey || _state.value.catchupTitle != null) return
         com.nuvio.tv.livetv.data.ProviderConnections.hold(com.nuvio.tv.livetv.data.ProviderConnections.PLAYER, channel.sourceId) {
-            context.getString(com.nuvio.tv.R.string.iptv_connections_watching, channel.name)
+            context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_connections_watching, channel.name)
         }
     }
 
@@ -885,7 +950,7 @@ class LiveTvPlaybackController @Inject constructor(
             com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Recording: $why; still not playing after $recordingReloads reloads")
             recordingWatch.reset()
             p.stop()
-            _state.value = _state.value.copy(error = context.getString(com.nuvio.tv.R.string.iptv_player_recording_stopped), isBuffering = false)
+            _state.value = _state.value.copy(error = context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_player_recording_stopped), isBuffering = false)
             return
         }
         recordingReloads++
@@ -1000,19 +1065,19 @@ class LiveTvPlaybackController @Inject constructor(
             recordingFailedAt = now
             if (++recordingFailures > MAX_RECORDING_RELOADS) {
                 _player?.stop()
-                _state.value = _state.value.copy(error = context.getString(com.nuvio.tv.R.string.iptv_player_recording_stopped), isBuffering = false)
+                _state.value = _state.value.copy(error = context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_player_recording_stopped), isBuffering = false)
                 return
             }
             _state.value = _state.value.copy(error = null, isBuffering = true)
             reconnectJob?.cancel()
             reconnectJob = scope.launch {
                 delay(recordingFailures * 1_000L)
-                if (currentChannel?.key == ch.key && _recordingPlayback.value == null) play(ch)
+                if (currentChannel?.key == ch.key && _recordingPlayback.value == null) keepingAddon { play(ch) }
             }
             return
         }
         // Finished: its connection is free again, so this is the channel itself.
-        play(ch, useRecording = false)
+        keepingAddon { play(ch, useRecording = false) }
     }
 
     /**
@@ -1073,7 +1138,7 @@ class LiveTvPlaybackController @Inject constructor(
         val now = System.currentTimeMillis()
         if (now - noRoomNoticeAt < 10 * 60_000L) return
         noRoomNoticeAt = now
-        com.nuvio.tv.livetv.record.LiveTvNotice.show(context.getString(com.nuvio.tv.R.string.iptv_pause_buffer_no_room))
+        com.nuvio.tv.livetv.record.LiveTvNotice.show(context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_pause_buffer_no_room))
     }
 
     /**
@@ -1086,7 +1151,7 @@ class LiveTvPlaybackController @Inject constructor(
         plainPausedLive = false
         if (wasPlain && _state.value.catchupTitle == null && runCatching { p.isCurrentMediaItemLive && p.currentPosition < 0 }.getOrDefault(false)) {
             com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Pause: the channel no longer has the paused spot (it keeps ${p.duration.takeIf { it > 0 }?.div(1000) ?: -1}s); back to live")
-            com.nuvio.tv.livetv.record.LiveTvNotice.show(context.getString(com.nuvio.tv.R.string.iptv_pause_spot_gone))
+            com.nuvio.tv.livetv.record.LiveTvNotice.show(context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_pause_spot_gone))
             p.seekToDefaultPosition()
         }
         p.play()
@@ -1115,7 +1180,7 @@ class LiveTvPlaybackController @Inject constructor(
             }
             if (!(f.exists() && f.length() > 0)) {
                 com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Pause buffer: nothing recorded after ${waited / 1000}s; back to live")
-                com.nuvio.tv.livetv.record.LiveTvNotice.show(context.getString(com.nuvio.tv.R.string.iptv_pause_couldnt_record))
+                com.nuvio.tv.livetv.record.LiveTvNotice.show(context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_pause_couldnt_record))
                 goLive()
                 return@launch
             }
@@ -1249,7 +1314,7 @@ class LiveTvPlaybackController @Inject constructor(
         stopShift()
         if (ch != null) {
             currentUrl = null
-            play(ch, overrideUrl = url.takeIf { it != ch.url })
+            keepingAddon { play(ch, overrideUrl = url.takeIf { it != ch.url }) }
         }
     }
 
@@ -1283,7 +1348,7 @@ class LiveTvPlaybackController @Inject constructor(
     private var currentUrl: String? = null
     /** The link playing now (a backup or catch-up link when one is in use), or null. */
     val playingUrl: String? get() = currentUrl
-    /** Profile and channel offered by the Guide for the next trip to Modern Home. */
+    /** Profile and channel offered by the Guide or the Sports window for the next trip to Modern Home. */
     internal var guidePreview: Pair<Int, String>? = null
     private var attachCount = 0
     /** A screen is showing this player; without one, anything started would only be heard. */
@@ -1324,9 +1389,13 @@ class LiveTvPlaybackController @Inject constructor(
             val url = currentUrl
             val title = _state.value.catchupTitle
             val providerRef = activeStalkerRef
+            val addon = activeAddonChannel
             val wasPlaying = p.playWhenReady
             release()
-            if (ch != null && wasPlaying) play(ch, overrideUrl = url.takeIf { it != ch.url }, catchupTitle = title, stalkerStream = providerRef)
+            if (ch != null && wasPlaying) {
+                play(ch, overrideUrl = url.takeIf { it != ch.url }, catchupTitle = title, stalkerStream = providerRef)
+                activeAddonChannel = addon?.takeIf { it.key == ch.key }
+            }
         }
 
     var audioPassthrough: Boolean = true
@@ -1338,9 +1407,13 @@ class LiveTvPlaybackController @Inject constructor(
             val url = currentUrl
             val title = _state.value.catchupTitle
             val providerRef = activeStalkerRef
+            val addon = activeAddonChannel
             val wasPlaying = p.playWhenReady
             release()
-            if (ch != null && wasPlaying) play(ch, overrideUrl = url.takeIf { it != ch.url }, catchupTitle = title, stalkerStream = providerRef)
+            if (ch != null && wasPlaying) {
+                play(ch, overrideUrl = url.takeIf { it != ch.url }, catchupTitle = title, stalkerStream = providerRef)
+                activeAddonChannel = addon?.takeIf { it.key == ch.key }
+            }
         }
 
     @Volatile private var watchingFullscreen = false
@@ -1400,7 +1473,7 @@ class LiveTvPlaybackController @Inject constructor(
         // The pane's provider connection is the player's now (the pane let go of its count).
         if (!resolved.url.startsWith("file:") && !resolved.url.contains("127.0.0.1"))
             com.nuvio.tv.livetv.data.ProviderConnections.hold(com.nuvio.tv.livetv.data.ProviderConnections.PLAYER, source.sourceId,
-                { context.getString(com.nuvio.tv.R.string.iptv_connections_watching, source.name) })
+                { context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_connections_watching, source.name) })
         _player = p
         currentChannel = source.copy(headers = resolved.headers)
         currentUrl = resolved.url
@@ -1417,6 +1490,7 @@ class LiveTvPlaybackController @Inject constructor(
         triedBackups.clear()
         triedBackupUrls.clear()
         recentStalls.clear()
+        stablePlaybackSince = 0L
         fallbackUrls.clear()
         decoderFallback.reset()
         neverStartedCount = 0
@@ -1511,7 +1585,7 @@ class LiveTvPlaybackController @Inject constructor(
         else {
             val denied = com.nuvio.tv.livetv.data.ProviderConnections.tryHold(
                 com.nuvio.tv.livetv.data.ProviderConnections.PLAYER, channel.sourceId
-            ) { context.getString(com.nuvio.tv.R.string.iptv_connections_watching, channel.name) }
+            ) { context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_connections_watching, channel.name) }
             if (denied != null && recording != null) fromRecording = true
             else if (denied != null) {
                 com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Connections: not opening ${channel.name} (${denied.inUse} of ${denied.max} in use on ${denied.providerName})")
@@ -1596,6 +1670,8 @@ class LiveTvPlaybackController @Inject constructor(
         stalkerResolveJob = scope.launch {
             try {
                 val resolved = stalker.prepare(channel.sourceId, ref)
+                // Left the app while the link was being made: start it on the way back.
+                awaitForeground()
                 if (generation != stalkerGeneration) { resolved.policy.retire(); return@launch }
                 stalkerMediaPolicy = resolved.policy
                 stalkerMimeType = resolved.mimeType
@@ -1642,6 +1718,7 @@ class LiveTvPlaybackController @Inject constructor(
                 // Every link tried once: ask the add-on again (links from some add-ons expire).
                 if (reconnectAttempt > 0 && reconnectAttempt % 3 == 0) com.nuvio.tv.livetv.data.AddonChannels.forget(channel)
                 val link = com.nuvio.tv.livetv.data.AddonChannels.pick(channel, reconnectAttempt)
+                awaitForeground()
                 if (generation != stalkerGeneration) return@launch
                 playResolved(channel.copy(url = link.url, headers = link.headers), fallback = fallback, fallbacks = fallbacks,
                     previousChannelKey = previousChannelKey, reconnectAttempt = reconnectAttempt,
@@ -1684,7 +1761,9 @@ class LiveTvPlaybackController @Inject constructor(
             hlsFallback?.takeIf {
                 it.matches(channel.key, originalUrl) && currentUrl == it.source.url && _state.value.error == null &&
                     _player?.playbackState?.let { state -> state == Player.STATE_READY || state == Player.STATE_BUFFERING } == true
-            } ?: LiveStreamFormats.HlsFallback(channel.key, originalUrl, useRemembered = overrideUrl == null)
+            } ?: LiveStreamFormats.HlsFallback(channel.key, originalUrl, useRemembered = overrideUrl == null,
+                // A portal or add-on names the format itself, or hands out a new link each time.
+                playlist = channel.sourceId.takeIf { stalkerMediaPolicy == null && activeAddonChannel == null })
         } else null
         val requestedUrl = nextHlsFallback?.source?.url ?: originalUrl
         // Fullscreen can claim the active preview without replacing its decoder or its upstream response.
@@ -1693,10 +1772,15 @@ class LiveTvPlaybackController @Inject constructor(
             _player?.playbackState?.let { it != Player.STATE_IDLE && it != Player.STATE_ENDED } == true
         ) return
         val sameSource = currentChannel?.key == channel.key && currentUrl == requestedUrl
+        // A ".ts" link that played as HLS before. Known before the fast TS start and the rewind
+        // buffer are chosen: neither can read HLS from such a link.
+        val knownTsMime = nextHlsFallback?.takeIf {
+            !sameSource && stalkerMediaPolicy == null && LiveStreamFormats.isTsLink(requestedUrl)
+        }?.rememberedMime()
         val nextMime = when {
             nextHlsFallback?.source?.forceTs == true -> MimeTypes.VIDEO_MP2T
             sameSource -> forcedMime ?: stalkerMimeType
-            else -> stalkerMimeType
+            else -> stalkerMimeType ?: knownTsMime
         }
         val fastTs = com.nuvio.tv.BuildConfig.FAST_TS_REWIND && !sourceLater &&
             catchupTitle == null && fastTsCandidate(channel, requestedUrl, nextMime)
@@ -1767,7 +1851,8 @@ class LiveTvPlaybackController @Inject constructor(
         hlsFallback = nextHlsFallback
         val url = requestedUrl
         if (previousChannelKey != channel.key || currentUrl != url) {
-            forcedMime = stalkerMimeType
+            forcedMime = stalkerMimeType ?: knownTsMime
+            if (knownTsMime != null) com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Channel ${channel.name}: reading it as HLS, as before")
             formatGuess = 0
             // A new stream (catch-up, another link): ask for the saved audio language again.
             audioPrefPending = true
@@ -1847,6 +1932,12 @@ class LiveTvPlaybackController @Inject constructor(
         // file first could fail on a recording joined into one file (its pieces aren't there).
         if (sourceLater) return
         archiveStartPending = catchupTitle != null
+        // A link with no ending that played as HLS before is read that way at once. Only when
+        // opened directly: the rewind buffer above makes its own choice.
+        if (forcedMime == null && stalkerMediaPolicy == null) {
+            forcedMime = nextHlsFallback?.rememberedMime()
+            if (forcedMime != null) com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Channel ${channel.name}: reading it as HLS, as before")
+        }
         p.setMediaSource(buildMediaSource(url, channel.headers, isLive = catchupTitle == null))
         p.prepare()
         p.playWhenReady = true
@@ -1961,11 +2052,11 @@ class LiveTvPlaybackController @Inject constructor(
         while (cause != null) {
             if (cause is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
                 return when (cause.responseCode) {
-                    401, 403 -> context.getString(com.nuvio.tv.R.string.iptv_player_err_http_refused, cause.responseCode)
-                    404 -> context.getString(com.nuvio.tv.R.string.iptv_player_err_http_not_found)
-                    429, 456, 458, 509 -> context.getString(com.nuvio.tv.R.string.iptv_player_err_http_too_many, cause.responseCode)
-                    in 500..599 -> context.getString(com.nuvio.tv.R.string.iptv_player_err_http_server, cause.responseCode)
-                    else -> context.getString(com.nuvio.tv.R.string.iptv_player_err_http_other, cause.responseCode)
+                    401, 403 -> context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_player_err_http_refused, cause.responseCode)
+                    404 -> context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_player_err_http_not_found)
+                    429, 456, 458, 509 -> context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_player_err_http_too_many, cause.responseCode)
+                    in 500..599 -> context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_player_err_http_server, cause.responseCode)
+                    else -> context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_player_err_http_other, cause.responseCode)
                 }
             }
             cause = cause.cause
@@ -1977,12 +2068,12 @@ class LiveTvPlaybackController @Inject constructor(
             PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
             PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED,
             PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ->
-                context.getString(com.nuvio.tv.R.string.iptv_player_err_bad_stream)
+                context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_player_err_bad_stream)
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ->
-                context.getString(com.nuvio.tv.R.string.iptv_player_err_no_connection)
+                context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_player_err_no_connection)
             PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ->
-                context.getString(com.nuvio.tv.R.string.iptv_player_err_no_stream)
+                context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_player_err_no_stream)
             PlaybackException.ERROR_CODE_DRM_SYSTEM_ERROR,
             PlaybackException.ERROR_CODE_DRM_LICENSE_ACQUISITION_FAILED,
             PlaybackException.ERROR_CODE_DRM_PROVISIONING_FAILED,
@@ -1990,7 +2081,7 @@ class LiveTvPlaybackController @Inject constructor(
             PlaybackException.ERROR_CODE_DRM_DISALLOWED_OPERATION,
             PlaybackException.ERROR_CODE_DRM_DEVICE_REVOKED,
             PlaybackException.ERROR_CODE_DRM_LICENSE_EXPIRED ->
-                context.getString(com.nuvio.tv.R.string.iptv_player_err_protected)
+                context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_player_err_protected)
             PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
             PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
             PlaybackException.ERROR_CODE_DECODING_FAILED,
@@ -1999,8 +2090,8 @@ class LiveTvPlaybackController @Inject constructor(
             PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED,
             PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
             PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED ->
-                context.getString(com.nuvio.tv.R.string.iptv_player_err_cant_play)
-            else -> context.getString(com.nuvio.tv.R.string.iptv_player_err_not_playing)
+                context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_player_err_cant_play)
+            else -> context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_player_err_not_playing)
         }
     }
 
@@ -2020,11 +2111,16 @@ class LiveTvPlaybackController @Inject constructor(
         val at = System.currentTimeMillis() + minutes * 60_000L
         _sleepAtMs.value = at
         sleepJob = scope.launch {
-            delay(at - System.currentTimeMillis())
-            _sleepAtMs.value = null
-            stop()
-            _sleepFired.value++
+            // In short steps: one long wait doesn't count the time the TV is in standby.
+            while (System.currentTimeMillis() < at) delay((at - System.currentTimeMillis()).coerceIn(1L, SLEEP_CHECK_MS))
+            sleepNow()
         }
+    }
+
+    private fun sleepNow() {
+        _sleepAtMs.value = null
+        stop()
+        _sleepFired.value++
     }
 
     /** What was playing has stopped because the TV is off. Until something plays again, or the TV is on. */
@@ -2078,6 +2174,9 @@ class LiveTvPlaybackController @Inject constructor(
         com.nuvio.tv.livetv.web.WebStream.nothing()
         _player?.stop()
         _player?.clearMediaItems()
+        // Stopped while the app is away (the sleep timer): coming back doesn't start it again.
+        resumeAfterBackground = null
+        pausedForBackground = false
         guidePreview = null
         currentChannel = null
         LiveWatching.sourceId = null
@@ -2142,6 +2241,7 @@ class LiveTvPlaybackController @Inject constructor(
         if (ch == null || !p.playWhenReady || pausedForBackground || _state.value.error != null ||
             p.playbackState == Player.STATE_IDLE || p.playbackState == Player.STATE_ENDED
         ) {
+            stablePlaybackSince = 0L
             lastProgressAt = now
             lastPosition = p.currentPosition
             return
@@ -2154,10 +2254,15 @@ class LiveTvPlaybackController @Inject constructor(
         val stillLoading = p.playbackState == Player.STATE_BUFFERING && lastBuffered >= 0 && buffered > lastBuffered
         lastBuffered = buffered
         if (moving) {
+            if (stablePlaybackSince == 0L) stablePlaybackSince = now
+            if (now - stablePlaybackSince >= stablePlaybackRequiredMs && _state.value.reconnectAttempt != 0) {
+                _state.value = _state.value.copy(reconnectAttempt = 0)
+            }
             lastProgressAt = now
             if (_state.value.catchupTitle != null) { archiveStarted = true; catchupRestarts = 0 }
             return
         }
+        stablePlaybackSince = 0L
         // A Dispatcharr channel that's slow to load but still coming in gets extra time before
         // it's reloaded: a reload drops the connection, and Dispatcharr can then move to the
         // channel's next, lower-quality stream. Other channels reload on time, as before.
@@ -2189,7 +2294,7 @@ class LiveTvPlaybackController @Inject constructor(
                 p.prepare()
                 p.playWhenReady = true
             } else {
-                scheduleReconnect(context.getString(com.nuvio.tv.R.string.iptv_player_catchup_no_show))
+                scheduleReconnect(context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_player_catchup_no_show))
             }
             return
         }
@@ -2204,7 +2309,7 @@ class LiveTvPlaybackController @Inject constructor(
                 com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Catch-up on ${ch.name} kept freezing; stopped after 3 tries")
                 catchupRestarts = 0
                 p.stop()
-                _state.value = _state.value.copy(error = context.getString(com.nuvio.tv.R.string.iptv_player_catchup_provider_stopped), isBuffering = false)
+                _state.value = _state.value.copy(error = context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_player_catchup_provider_stopped), isBuffering = false)
                 return
             }
             catchupRestarts++
@@ -2287,6 +2392,11 @@ class LiveTvPlaybackController @Inject constructor(
     private var pausedForBackground = false
     private var appInBackground = false
 
+    /** A link that arrives while the app is away must not start playing behind the launcher. */
+    private suspend fun awaitForeground() {
+        while (appInBackground) delay(500)
+    }
+
     private var backgroundJob: Job? = null
     /** Set when the channel's connection was let go in the background: how to pick it up again. */
     private var resumeAfterBackground: (() -> Unit)? = null
@@ -2316,7 +2426,7 @@ class LiveTvPlaybackController @Inject constructor(
         val p = _player ?: return
         val ch = currentChannel ?: return
         // A recording on this device: nothing to let go of.
-        if (_recordingPlayback.value != null) return
+        if (_recordingPlayback.value != null || savedRecordingId != null) return
         if (resumeAfterBackground != null) return
         val wasPlaying = pausedForBackground
         val url = currentUrl
@@ -2324,6 +2434,7 @@ class LiveTvPlaybackController @Inject constructor(
         val start = archiveStartWallMs
         val pos = p.currentPosition
         val clip = playingClip()
+        val addon = activeAddonChannel?.takeIf { it.key == ch.key && title == null }
         val stoppedVideoMime = p.videoFormat?.sampleMimeType
         resumeAfterBackground = {
             if (decoderFallback.retryAfterBackgroundStop(ch.key, stoppedVideoMime)) {
@@ -2339,7 +2450,11 @@ class LiveTvPlaybackController @Inject constructor(
                 }
             } else {
                 currentUrl = null
-                play(ch, overrideUrl = url.takeIf { it != ch.url })
+                if (addon != null) {
+                    // Its link may have expired while you were away: ask the add-on again.
+                    com.nuvio.tv.livetv.data.AddonChannels.forget(addon)
+                    play(addon)
+                } else play(ch, overrideUrl = url.takeIf { it != ch.url })
                 // A replay or highlight: back where it was, and still paused if it was.
                 if (clip) {
                     if (!wasPlaying) _player?.playWhenReady = false
@@ -2366,6 +2481,8 @@ class LiveTvPlaybackController @Inject constructor(
         adaptiveBuffer.setForeground(true)
         backgroundJob?.cancel()
         backgroundJob = null
+        // The sleep time passed while the TV was away: stop now rather than play on until noticed.
+        _sleepAtMs.value?.let { if (System.currentTimeMillis() >= it) { sleepJob?.cancel(); sleepNow() } }
         resumeAfterBackground?.let { r ->
             resumeAfterBackground = null
             pausedForBackground = false
@@ -2375,7 +2492,10 @@ class LiveTvPlaybackController @Inject constructor(
         if (!pausedForBackground) return
         pausedForBackground = false
         val p = _player ?: return
-        if (_state.value.catchupTitle == null && p.isCurrentMediaItemLive) p.seekToDefaultPosition()
+        // A running recording or the pause buffer also looks live, but has a place to keep.
+        if (_state.value.catchupTitle == null && _recordingPlayback.value == null && _shiftStartedAt.value == null &&
+            p.isCurrentMediaItemLive
+        ) p.seekToDefaultPosition()
         p.play()
     }
 
@@ -2401,6 +2521,13 @@ class LiveTvPlaybackController @Inject constructor(
     /** Explicit remote Play/Pause follows intent even while the decoder is buffering. */
     fun setPaused(paused: Boolean) {
         val p = _player ?: return
+        // Rewind anytime's live feed has its own pause and resume, as in [togglePause].
+        fastLive?.let { session ->
+            if (!paused) {
+                if (!p.playWhenReady || fastPausePosition != null) resumeFastLive(session, p)
+            } else if (p.playWhenReady || shiftJob?.isActive == true) pauseFastLive(p)
+            return
+        }
         if (p.playWhenReady == !paused) return
         if (paused) {
             if (_shiftStartedAt.value != null || _recordingPlayback.value != null ||
@@ -2559,7 +2686,7 @@ class LiveTvPlaybackController @Inject constructor(
     /** For an empty Subtitles menu: why. */
     fun captionsNote(): String? = when {
         subtitleTracks().isNotEmpty() || moreCaptionTracks().isNotEmpty() -> null
-        else -> context.getString(com.nuvio.tv.R.string.iptv_player_no_captions)
+        else -> context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_player_no_captions)
     }
 
     /** Stream Info: what the provider calls the stream ("234.ts"), of the link that's playing or else [channel]'s own. */
@@ -2573,10 +2700,10 @@ class LiveTvPlaybackController @Inject constructor(
         val subs = tracksOf(C.TRACK_TYPE_TEXT).filter { it.kind == null }
         if (subs.isNotEmpty()) return subs.joinToString(", ") { it.label }
         return when {
-            LiveCaptions.noneFound() -> context.getString(com.nuvio.tv.R.string.iptv_player_captions_none_found)
-            LiveCaptions.watching() -> context.getString(com.nuvio.tv.R.string.iptv_player_captions_checking)
-            tracksOf(C.TRACK_TYPE_TEXT).isEmpty() -> context.getString(com.nuvio.tv.R.string.iptv_player_captions_none)
-            else -> context.getString(com.nuvio.tv.R.string.iptv_player_captions_not_checked)
+            LiveCaptions.noneFound() -> context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_player_captions_none_found)
+            LiveCaptions.watching() -> context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_player_captions_checking)
+            tracksOf(C.TRACK_TYPE_TEXT).isEmpty() -> context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_player_captions_none)
+            else -> context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_player_captions_not_checked)
         }
     }
 
@@ -2612,7 +2739,7 @@ class LiveTvPlaybackController @Inject constructor(
     }
 
     /** The audio track playing, short ("English 5.1"), for the panel. */
-    fun audioLabel(): String = tracksOf(C.TRACK_TYPE_AUDIO).firstOrNull { it.selected }?.label?.take(18) ?: context.getString(com.nuvio.tv.R.string.iptv_player_audio_fallback)
+    fun audioLabel(): String = tracksOf(C.TRACK_TYPE_AUDIO).firstOrNull { it.selected }?.label?.take(18) ?: context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_player_audio_fallback)
 
     fun audioTracks(): List<LiveTrackOption> = tracksOf(C.TRACK_TYPE_AUDIO)
 
@@ -2751,7 +2878,7 @@ class LiveTvPlaybackController @Inject constructor(
         val primary = primaryCaption(all)
         // Closed captions stay on offer even when none have been seen yet (some streams carry
         // them in ways the check misses): just labelled so.
-        val shown = primary?.let { if (LiveCaptions.noneFound() && !it.selected) it.copy(label = context.getString(com.nuvio.tv.R.string.iptv_player_captions_none_seen, it.label)) else it }
+        val shown = primary?.let { if (LiveCaptions.noneFound() && !it.selected) it.copy(label = context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_player_captions_none_seen, it.label)) else it }
         val subs = all.filter { it.kind == null }
         return when {
             shown == null -> subs
@@ -2792,7 +2919,7 @@ class LiveTvPlaybackController @Inject constructor(
                     if (f.channelCount > 0) "${f.channelCount}ch" else null
                 )
                 out += LiveTrackOption(
-                    gi, ti, parts.distinct().joinToString(" · ").ifBlank { context.getString(com.nuvio.tv.R.string.iptv_player_track_number, out.size + 1) }, group.isTrackSelected(ti), kind,
+                    gi, ti, parts.distinct().joinToString(" · ").ifBlank { context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_player_track_number, out.size + 1) }, group.isTrackSelected(ti), kind,
                     language = f.language, channels = f.channelCount.coerceAtLeast(0)
                 )
             }
@@ -2944,6 +3071,9 @@ class LiveTvPlaybackController @Inject constructor(
     }
 
     private fun ExoPlayer.bindLivePlayer() {
+        if (com.nuvio.tv.livetv.multiview.MultiviewVideoWindows.isAmlogic) {
+            addAnalyticsListener(Mpeg2Report(context))
+        }
         playWhenReady = true
         addListener(listener)
         // Choppy video ("slide show"): how many frames the box couldn't show in time,
@@ -3138,6 +3268,11 @@ class LiveTvPlaybackController @Inject constructor(
         val key = currentChannel?.key ?: return
         motionJob = scope.launch {
             delay(MOTION_SETTLE_MS)
+            // MPEG-2 on Amlogic: only count frames. Copying the screen there is suspected of
+            // corrupting interlaced video and restarting the box (Discord #226).
+            val framesOnly = p.videoFormat?.sampleMimeType == MimeTypes.VIDEO_MPEG2 &&
+                com.nuvio.tv.livetv.multiview.MultiviewVideoWindows.isAmlogic
+            if (framesOnly) com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Picture check: counting frames only, no screen copies (MPEG-2 on Amlogic)")
             var lastFrames = -1
             var lastPicture: IntArray? = null
             var still = 0
@@ -3146,7 +3281,7 @@ class LiveTvPlaybackController @Inject constructor(
                     p.playbackState != Player.STATE_READY || _state.value.error != null) return@launch
                 // Frames the decoder put on screen, and a tiny copy of what the screen shows.
                 val frames = p.videoDecoderCounters?.let { c -> c.ensureUpdated(); c.renderedOutputBufferCount } ?: -1
-                val picture = LivePictureCheck.sample(p)
+                val picture = if (framesOnly) null else LivePictureCheck.sample(p)
                 val noNewFrames = frames >= 0 && lastFrames >= 0 && frames == lastFrames
                 val samePicture = picture != null && lastPicture != null && picture.contentEquals(lastPicture)
                 still = if (noNewFrames || samePicture) still + 1 else 0
@@ -3165,8 +3300,8 @@ class LiveTvPlaybackController @Inject constructor(
 
     private fun stuck(p: ExoPlayer, requireReady: Boolean): Boolean {
         if (!awaitingFrame || !p.playWhenReady || currentChannel == null || _state.value.error != null) return false
-        // A radio channel: no picture is going to come.
-        if (p.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO) && !p.currentTracks.containsType(C.TRACK_TYPE_VIDEO)) return false
+        // Radio and other sound-only channels never draw a picture: nothing to wait for.
+        if (videoTrackAbsent(p)) return false
         return if (requireReady) p.playbackState == Player.STATE_READY && p.isPlaying
         else p.playbackState == Player.STATE_BUFFERING || p.playbackState == Player.STATE_READY
     }
@@ -3290,8 +3425,7 @@ class LiveTvPlaybackController @Inject constructor(
             if (pendingProviderTune?.isActive == true) return
             _state.value = _state.value.copy(
                 isBuffering = playbackState == Player.STATE_BUFFERING,
-                error = if (playbackState == Player.STATE_READY) null else _state.value.error,
-                reconnectAttempt = if (playbackState == Player.STATE_READY) 0 else _state.value.reconnectAttempt
+                error = if (playbackState == Player.STATE_READY) null else _state.value.error
             )
             // The scrubber needs the video's own timeline (position and length). The timeline
             // change that carries the length can arrive before the player knows it, so a video
@@ -3309,7 +3443,7 @@ class LiveTvPlaybackController @Inject constructor(
             }
             if (playbackState == Player.STATE_ENDED && _shiftStartedAt.value != null && !alwaysBuffer) {
                 com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Pause buffer: playback ended (recording stopped); back to live")
-                if (timeshift.endedByProblem) com.nuvio.tv.livetv.record.LiveTvNotice.show(context.getString(com.nuvio.tv.R.string.iptv_pause_buffer_channel_stopped))
+                if (timeshift.endedByProblem) com.nuvio.tv.livetv.record.LiveTvNotice.show(context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_pause_buffer_channel_stopped))
                 goLive()
                 return
             }
@@ -3333,7 +3467,7 @@ class LiveTvPlaybackController @Inject constructor(
                     return
                 }
                 // A live stream should never end; treat it as a dropped connection.
-                scheduleReconnect(context.getString(com.nuvio.tv.R.string.iptv_player_stream_ended))
+                scheduleReconnect(context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_player_stream_ended))
             }
         }
 
@@ -3400,6 +3534,15 @@ class LiveTvPlaybackController @Inject constructor(
                     return
                 }
             }
+            // A replay that had been playing lost its connection: ask for it again from where it
+            // stopped, as for a freeze, rather than reload a link from its beginning.
+            if (_state.value.catchupTitle != null && archiveStarted && autoReconnect && catchupRestarts < 3 &&
+                error.errorCode in IO_ERRORS
+            ) {
+                catchupRestarts++
+                com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Catch-up lost its connection (${error.errorCodeName}); asking again from this point (try $catchupRestarts)")
+                if (onCatchupStalled?.invoke() == true) return
+            }
             val p = _player
             val refused = if (_state.value.catchupTitle != null && !archiveStarted) httpStatus(error) else 0
             if (p != null && noOtherLinkWillDo(refused)) {
@@ -3434,6 +3577,29 @@ class LiveTvPlaybackController @Inject constructor(
             if (ch != null && p != null && _state.value.catchupTitle == null &&
                 error.errorCode != PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW
             ) {
+                // A ".ts" link that answered with a playlist: no need to guess.
+                val asked = currentUrl
+                if (asked != null && PlaylistAnswered.causes(error) && hlsFallback?.takePlaylistAnswer(asked) == true) {
+                    com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Channel ${ch.name}: the link answered with a playlist; reading it as HLS")
+                    forcedMime = MimeTypes.APPLICATION_M3U8
+                    p.setMediaSource(buildMediaSource(asked, ch.headers, isLive = true))
+                    p.prepare()
+                    p.playWhenReady = true
+                    return
+                }
+                // The format remembered from an earlier start no longer fits: start over without it.
+                val formatError = LiveStreamFormats.isMalformedManifest(error) || isUnrecognizedFormat(error)
+                val remembered = currentUrl
+                if (remembered != null && formatError && hlsFallback?.dropRemembered(remembered, forcedMime) == true) {
+                    com.nuvio.tv.livetv.model.LiveTvLoadReport.add(
+                        "Channel ${ch.name}: the format used before didn't play (${error.errorCodeName}); trying again"
+                    )
+                    forcedMime = stalkerMimeType
+                    p.setMediaSource(buildMediaSource(remembered, ch.headers, isLive = true))
+                    p.prepare()
+                    p.playWhenReady = true
+                    return
+                }
                 val alternate = hlsFallback?.afterFailure(LiveStreamFormats.isMalformedManifest(error), currentUrl)
                 if (alternate != null) {
                     com.nuvio.tv.livetv.model.LiveTvLoadReport.add(
@@ -3644,6 +3810,8 @@ class LiveTvPlaybackController @Inject constructor(
      * when none are left, or when "Switch to a backup channel" is off. Asked before [onLiveFailure].
      */
     var gameFailover: ((failedKey: String, canTry: (LiveChannel) -> Boolean) -> LiveChannel?)? = null
+    /** Sports: a game's stream from an add-on failed: the same stream with a new link from its add-on, or null. */
+    internal var renewGameStream: (suspend (LiveChannel) -> LiveChannel?)? = null
     /** Called after automatic playback has accepted a different channel. */
     internal var onBackupSwitched: ((LiveChannel) -> Unit)? = null
     private val triedBackups = HashSet<String>()
@@ -3659,15 +3827,21 @@ class LiveTvPlaybackController @Inject constructor(
         directBackupUrl(ch)?.let(triedBackupUrls::add)
         // Format fallback can replace an HLS URL with a TS URL while retaining the channel key.
         if (currentChannel?.key == ch.key && ch.stalkerRef == null) currentUrl?.let(triedBackupUrls::add)
+        val pickedGame = com.nuvio.tv.livetv.sports.SportsLaunch.pickedGame(ch.key)
         val next = runCatching { gameFailover?.invoke(ch.key, ::canTryBackup) }.getOrNull()
         switchingToBackup = true
         try {
             val switched = if (next != null && canTryBackup(next)) {
                 com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Channel ${ch.name} $why: switched to ${next.name} (${next.group}), same game")
-                com.nuvio.tv.livetv.record.LiveTvNotice.show(context.getString(com.nuvio.tv.R.string.iptv_player_channel_switched, ch.name, next.name))
+                com.nuvio.tv.livetv.record.LiveTvNotice.show(context.inAppLanguage().getString(com.nuvio.tv.R.string.iptv_player_channel_switched, ch.name, next.name))
                 play(next)
                 true
             } else allowStationBackup && onLiveFailure?.invoke(ch.key, ::canTryBackup) == true
+            // A channel with the same name stands in for the one you picked a game on.
+            val now = currentChannel?.key
+            if (switched && next == null && pickedGame != null && now != null) {
+                com.nuvio.tv.livetv.sports.SportsLaunch.pickGame(pickedGame, now)
+            }
             if (switched && failed != null) onBackupSwitched?.invoke(failed)
             return switched
         } finally {
@@ -3684,6 +3858,8 @@ class LiveTvPlaybackController @Inject constructor(
     }
     /** Times the channel playing sat loading with nothing coming in. */
     private var neverStartedCount = 0
+    private var stablePlaybackSince = 0L
+    private val stablePlaybackRequiredMs = 30_000L
 
     private fun scheduleReconnect(reason: String, error: PlaybackException? = null) {
         val attempt = _state.value.reconnectAttempt + 1
@@ -3710,6 +3886,7 @@ class LiveTvPlaybackController @Inject constructor(
         reconnectJob?.cancel()
         reconnectJob = scope.launch {
             delay((attempt * 2_000L).coerceAtMost(10_000L))
+            awaitForeground()
             val ch = currentChannel ?: return@launch
             if (activeStalkerRef != null) {
                 restartStalker(if (_state.value.catchupTitle != null) _player?.currentPosition ?: 0L else 0L)
@@ -3719,6 +3896,21 @@ class LiveTvPlaybackController @Inject constructor(
             activeAddonChannel?.takeIf { it.key == ch.key && _state.value.catchupTitle == null }?.let { original ->
                 play(original, reconnectAttempt = attempt)
                 return@launch
+            }
+            // A game's stream from a sports add-on: its link may have run out, so the add-on is
+            // asked once for a new one before another channel takes over.
+            if (attempt == 1 && _state.value.catchupTitle == null && _recordingPlayback.value == null && !replayLocal &&
+                ch.sourceId == com.nuvio.tv.livetv.sports.SportsAddonSource.SOURCE_ID
+            ) {
+                val fresh = kotlinx.coroutines.withTimeoutOrNull(RENEW_WAIT_MS) { renewGameStream?.invoke(ch) }
+                awaitForeground()
+                if (currentChannel?.key != ch.key) return@launch
+                if (fresh != null && fresh.url != currentUrl) {
+                    com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Channel ${ch.name}: trying a new link from its add-on")
+                    stopShift()
+                    playResolved(fresh, reconnectAttempt = attempt)
+                    return@launch
+                }
             }
             val url = currentUrl ?: return@launch
             val p = _player ?: return@launch
@@ -3774,6 +3966,7 @@ class LiveTvPlaybackController @Inject constructor(
                         channel.sourceId != com.nuvio.tv.livetv.sports.SportsAddonSource.SOURCE_ID
                 } == true,
             mediaMetadata = nowPlayingMetadata(),
+            detectPlaylistAnswer = isLive && stalkerMediaPolicy == null && hlsFallback?.mayBePlaylist(url) == true,
         ).build(url, headers, isLive).let(::withAudioSync)
     }
 
@@ -3955,6 +4148,12 @@ class LiveTvPlaybackController @Inject constructor(
         /** This much further behind live than it normally plays counts as "behind live" in a sports addon game. */
         private const val OWN_BEHIND_MS = 8_000L
         private const val MAX_RECONNECTS = 8
+        /** How long a sports add-on gets to give a new link. */
+        private const val RENEW_WAIT_MS = 5_000L
+        /** How often the sleep timer looks at the clock. */
+        private const val SLEEP_CHECK_MS = 15_000L
+        /** Media3 keeps its network and read errors in the 2000s. */
+        private val IO_ERRORS = 2000..2999
         /** A recording from Recordings: reloads after an error or a freeze before saying it stopped. */
         private const val MAX_RECORDING_RELOADS = 3
         /** A channel watched from its running recording plays this far behind the newest piece. */

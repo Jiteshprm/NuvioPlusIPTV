@@ -49,7 +49,6 @@ object NetworkFolderStore {
             // A Full app VPN lets the network folder through (in case it was set up before that existed).
             runCatching { tellVpn(context, config(context)) }
         }
-        root(context)
     }
 
     /** Back to the saved folder's address for the VPN (a Test of another address was left unsaved). */
@@ -154,11 +153,19 @@ object NetworkFolderStore {
             if (owned) info(context).edit().putBoolean(OWN, true).apply()
             cached = config
             loaded = true
-            folder?.let { old -> if (old.config != config) { runCatching { old.close() }; folder = null } }
+            folder?.let { old -> if (old.config != config) { closeSoon(old); folder = null } }
             if (config == null) info(context).edit().remove("free").remove("total").apply()
         }
         runCatching { tellVpn(context, config) }
         return true
+    }
+
+    /**
+     * Closes a connection that's no longer used, on its own thread: closing waits for a connection
+     * try under way (seconds when the computer doesn't answer), and the screen must not.
+     */
+    private fun closeSoon(old: SmbFolder) {
+        Thread({ runCatching { old.close() } }, "network-folder-close").start()
     }
 
     /** The connection to the folder set up, or null when there isn't one. */
@@ -167,7 +174,7 @@ object NetworkFolderStore {
         synchronized(this) {
             val c = config(context) ?: return null
             folder?.takeIf { it.config == c }?.let { return it }
-            runCatching { folder?.close() }
+            folder?.let { closeSoon(it) }
             return SmbFolder(c).also { folder = it }
         }
     }
@@ -194,7 +201,7 @@ object NetworkFolderStore {
      * and its newest pieces until they're copied across.
      */
     fun root(context: Context): File {
-        val base = runCatching { context.getExternalFilesDir(null) }.getOrNull() ?: context.filesDir
+        val base = RecordingStorage.deviceFolder(context) ?: runCatching { context.getExternalFilesDir(null) }.getOrNull() ?: context.filesDir
         return File(base, "recordings-network").also { rootPath = it.absolutePath }
     }
 

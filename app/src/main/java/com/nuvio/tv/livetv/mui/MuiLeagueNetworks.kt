@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.tv.R
 import com.nuvio.tv.livetv.model.EpgProgram
@@ -58,6 +59,10 @@ import com.nuvio.tv.livetv.ui.LivePlayerSurface
 import com.nuvio.tv.livetv.ui.formatClock
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+
+/** The network described beside the list: the highlighted one, or the one playing until a row has been highlighted. */
+internal fun <T> networkShown(networks: List<T>, focusedId: String?, playing: T?, id: (T) -> String): T? =
+    networks.firstOrNull { id(it) == focusedId } ?: playing
 
 /*
  * League Networks in the Modern Interface (board 5): each league's own channel as a row (its mark,
@@ -118,7 +123,7 @@ internal fun MuiLeagueNetworks(
             }
         }
         Spacer(Modifier.width(28.dp))
-        val shown = playingTile ?: ordered.firstOrNull { it.network.id == focusedId }
+        val shown = networkShown(ordered, focusedId, playingTile) { it.network.id }
         Column(Modifier.weight(1f).fillMaxHeight().padding(top = 4.dp)) {
             if (videoOn) {
                 MuiSportsVideo(vm, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
@@ -134,8 +139,12 @@ internal fun MuiLeagueNetworks(
                     MuiText(listOfNotNull(times, next).joinToString(" · "), size = 15, color = Mui.Dim, maxLines = 2, modifier = Modifier.padding(top = 4.dp))
                 }
                 Spacer(Modifier.height(14.dp))
-                Hint(if (videoOn && playingTile !== t) stringResource(R.string.msp_ok_play_here) else stringResource(R.string.msp_ok_full_screen))
-                Hint(stringResource(R.string.msp_hold_ok_networks))
+                val lead = t.lead
+                if (lead == null) Hint(stringResource(R.string.msp_not_in_playlists))
+                else {
+                    Hint(if (videoOn && playingKey != lead.key) stringResource(R.string.msp_ok_play_here) else stringResource(R.string.msp_ok_full_screen))
+                    Hint(stringResource(R.string.msp_hold_ok_networks))
+                }
             }
         }
     }
@@ -276,6 +285,16 @@ internal fun MuiSportsVideo(vm: SportsViewModel, modifier: Modifier) {
             playerRef = null
         }
     }
+    // Going to Home from here keeps this channel playing there. Run again on each resume: coming back from
+    // full screen, the Guide's own offer is withdrawn as it closes.
+    val keepOnHome by remember(vm) { vm.liveSettings.map { it.keepLiveOnHome }.distinctUntilChanged() }
+        .collectAsStateWithLifecycle(initialValue = false)
+    val windowChannel by vm.windowChannelState.collectAsStateWithLifecycle()
+    val profile by vm.profile.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(keepOnHome, windowChannel, profile) {
+        vm.offerWindowToHome(keepOnHome)
+        onPauseOrDispose { }
+    }
     val playingNow by vm.playingNow.collectAsStateWithLifecycle()
     com.nuvio.tv.livetv.ui.KeepScreenAwake(playingNow)
     val subtitleAppearance by remember(vm) { vm.liveSettings.map { it.subtitleAppearance }.distinctUntilChanged() }
@@ -283,6 +302,8 @@ internal fun MuiSportsVideo(vm: SportsViewModel, modifier: Modifier) {
     val radius = with(androidx.compose.ui.platform.LocalDensity.current) { 18.dp.toPx() }
     Box(modifier.clip(RoundedCornerShape(18.dp)).background(Color.Black)) {
         LivePlayerSurface(player = playerRef, subtitleAppearance = subtitleAppearance, useSurfaceView = true, modifier = Modifier.fillMaxSize(),
-            onAttached = { vm.onSurfaceAttached() }, cornerRadiusPx = radius)
+            onAttached = { vm.onSurfaceAttached() }, cornerRadiusPx = radius,
+            channelChanging = com.nuvio.tv.livetv.ui.rememberChannelChanging(vm.windowPlayback))
+        Box(Modifier.align(Alignment.Center)) { com.nuvio.tv.livetv.sports.SportsWindowMessage(vm) }
     }
 }

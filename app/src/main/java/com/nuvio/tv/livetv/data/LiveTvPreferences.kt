@@ -23,6 +23,8 @@ import com.nuvio.tv.livetv.model.CustomGroup
 import com.nuvio.tv.livetv.model.EpgSource
 import com.nuvio.tv.livetv.model.GuideChannelFilters
 import com.nuvio.tv.livetv.model.GuideListings
+import com.nuvio.tv.livetv.model.GuideRowCounts
+import com.nuvio.tv.livetv.model.GuideTimeSlots
 import com.nuvio.tv.livetv.model.LiveSubtitleAppearance
 import com.nuvio.tv.livetv.model.LiveTvSettings
 import com.nuvio.tv.livetv.model.LiveUserState
@@ -120,6 +122,8 @@ class LiveTvPreferences @Inject internal constructor(
         val showNames = booleanPreferencesKey("show_channel_names")
         val twoLineNames = booleanPreferencesKey("two_line_channel_names")
         val detailedRows = booleanPreferencesKey("detailed_guide_rows")
+        val modernGuideFavoriteBadge = booleanPreferencesKey("modern_guide_favorite_badge")
+        val modernGuideCatchupBadge = booleanPreferencesKey("modern_guide_catchup_badge")
         val showNumbers = booleanPreferencesKey("show_channel_numbers")
         val markPlaying = booleanPreferencesKey("mark_playing_channel")
         val showLogos = booleanPreferencesKey("show_channel_logos")
@@ -133,6 +137,9 @@ class LiveTvPreferences @Inject internal constructor(
         val showRecentGroup = booleanPreferencesKey("show_recent_group")
         val compactRows = booleanPreferencesKey("compact_rows")
         val showProgramTimes = booleanPreferencesKey("show_program_times")
+        val guideTimeSlots = intPreferencesKey("guide_time_slots")
+        val guideRows = intPreferencesKey("guide_rows")
+        val twoLineProgramTitles = booleanPreferencesKey("two_line_program_titles")
         val showEpisodeNumbers = booleanPreferencesKey("show_episode_numbers")
         val guideSize = stringPreferencesKey("guide_size")
         val epgOffset = intPreferencesKey("epg_offset_minutes")
@@ -169,6 +176,7 @@ class LiveTvPreferences @Inject internal constructor(
         val showGroupCounts = booleanPreferencesKey("show_group_counts")
         val groupIcons = booleanPreferencesKey("group_icons")
         val openLiveTvTab = stringPreferencesKey("open_live_tv_tab")
+        val showDownloadButton = booleanPreferencesKey("show_download_button")
         val smallHeader = booleanPreferencesKey("small_header")
         val aspectMode = stringPreferencesKey("aspect_mode")
         val groupDuplicateChannels = booleanPreferencesKey("group_duplicate_channels")
@@ -709,6 +717,7 @@ class LiveTvPreferences @Inject internal constructor(
         com.nuvio.tv.livetv.model.LiveTvLoadReport.settingsSource = {
             val profile = profileManager.activeProfile?.name?.takeIf { it.isNotBlank() }
                 ?: "profile ${profileManager.activeProfileId.value}"
+            com.nuvio.tv.livetv.player.Mpeg2Report.lines(context) +
             com.nuvio.tv.livetv.model.LiveTvLoadReport.describeSettings(
                 profile, playlists.first(), userState.first(), settings.first()
             )
@@ -718,6 +727,14 @@ class LiveTvPreferences @Inject internal constructor(
         }
         CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
             profileManager.activeProfileId.collect { id -> runCatching { seedProfile(id) } }
+        }
+        // What was opened with the PIN locks again on another profile or after a new PIN.
+        CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
+            com.nuvio.tv.livetv.parental.ParentalControls.relockOnChange(
+                kotlinx.coroutines.flow.combine(store.data, profileManager.activeProfileId) { p, id ->
+                    id to p[Keys.parentalPin].orEmpty()
+                }
+            )
         }
         // Keeps the matched-profiles list current (it also arrives with a cloud restore).
         CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
@@ -833,6 +850,8 @@ class LiveTvPreferences @Inject internal constructor(
             showChannelNames = p[Keys.showNames] ?: d.showChannelNames,
             twoLineChannelNames = p[Keys.twoLineNames] ?: d.twoLineChannelNames,
             detailedGuideRows = p[Keys.detailedRows] ?: d.detailedGuideRows,
+            showGuideFavoriteBadge = p[Keys.modernGuideFavoriteBadge] ?: d.showGuideFavoriteBadge,
+            showGuideCatchupBadge = p[Keys.modernGuideCatchupBadge] ?: d.showGuideCatchupBadge,
             showChannelNumbers = p[Keys.showNumbers] ?: d.showChannelNumbers,
             markPlayingChannel = p[Keys.markPlaying] ?: d.markPlayingChannel,
             showChannelLogos = p[Keys.showLogos] ?: d.showChannelLogos,
@@ -846,6 +865,9 @@ class LiveTvPreferences @Inject internal constructor(
             showRecentGroup = p[Keys.showRecentGroup] ?: d.showRecentGroup,
             compactRows = p[Keys.compactRows] ?: d.compactRows,
             showProgramTimes = p[Keys.showProgramTimes] ?: d.showProgramTimes,
+            guideTimeSlots = GuideTimeSlots.normalize(p[Keys.guideTimeSlots] ?: d.guideTimeSlots),
+            guideRows = GuideRowCounts.normalize(p[Keys.guideRows] ?: d.guideRows),
+            twoLineProgramTitles = p[Keys.twoLineProgramTitles] ?: d.twoLineProgramTitles,
             showEpisodeNumbers = p[Keys.showEpisodeNumbers] ?: d.showEpisodeNumbers,
             guideSize = p[Keys.guideSize] ?: d.guideSize,
             epgOffsetMinutes = p[Keys.epgOffset] ?: d.epgOffsetMinutes,
@@ -884,6 +906,7 @@ class LiveTvPreferences @Inject internal constructor(
             showGroupCounts = p[Keys.showGroupCounts] ?: d.showGroupCounts,
             groupIcons = p[Keys.groupIcons] ?: d.groupIcons,
             openLiveTvTab = p[Keys.openLiveTvTab] ?: d.openLiveTvTab,
+            showDownloadButton = p[Keys.showDownloadButton] ?: d.showDownloadButton,
             smallHeader = p[Keys.smallHeader] ?: d.smallHeader,
             aspectMode = p[Keys.aspectMode] ?: d.aspectMode,
             groupDuplicateChannels = p[Keys.groupDuplicateChannels] ?: d.groupDuplicateChannels,
@@ -1152,7 +1175,7 @@ class LiveTvPreferences @Inject internal constructor(
         noteRemovedSources(removed)
     }
 
-    suspend fun updateEpgSources(transform: (List<EpgSource>) -> List<EpgSource>) {
+    suspend fun updateEpgSources(transform: (List<EpgSource>) -> List<EpgSource>) = sourceMutations.withLock {
         var removed = emptySet<String>()
         store.edit { p ->
             val before = decodeEpgs(p[Keys.epgs])
@@ -1292,6 +1315,14 @@ class LiveTvPreferences @Inject internal constructor(
         listings = GuideListings.entries.firstOrNull { it.name == values[Keys.guideFilterListings] } ?: GuideListings.ALL,
     )
 
+    internal suspend fun toggleModernGuideFavoriteBadge() {
+        store.edit { it[Keys.modernGuideFavoriteBadge] = !(it[Keys.modernGuideFavoriteBadge] ?: true) }
+    }
+
+    internal suspend fun toggleModernGuideCatchupBadge() {
+        store.edit { it[Keys.modernGuideCatchupBadge] = !(it[Keys.modernGuideCatchupBadge] ?: true) }
+    }
+
     suspend fun updateSettings(transform: (LiveTvSettings) -> LiveTvSettings) {
         store.edit { p ->
             val previous = buildSettings(withMyMenu(p, currentProfile))
@@ -1321,6 +1352,13 @@ class LiveTvPreferences @Inject internal constructor(
         p[Keys.showNames] = s.showChannelNames
         p[Keys.twoLineNames] = s.twoLineChannelNames
         p[Keys.detailedRows] = s.detailedGuideRows
+        if (s.showGuideFavoriteBadge != seenMenu.showGuideFavoriteBadge) {
+            p[Keys.modernGuideFavoriteBadge] = s.showGuideFavoriteBadge
+        }
+
+        if (s.showGuideCatchupBadge != seenMenu.showGuideCatchupBadge) {
+            p[Keys.modernGuideCatchupBadge] = s.showGuideCatchupBadge
+        }
         p[Keys.showNumbers] = s.showChannelNumbers
         p[Keys.markPlaying] = s.markPlayingChannel
         p[Keys.showLogos] = s.showChannelLogos
@@ -1334,6 +1372,9 @@ class LiveTvPreferences @Inject internal constructor(
         p[Keys.showRecentGroup] = s.showRecentGroup
         p[Keys.compactRows] = s.compactRows
         p[Keys.showProgramTimes] = s.showProgramTimes
+        p[Keys.guideTimeSlots] = GuideTimeSlots.normalize(s.guideTimeSlots)
+        p[Keys.guideRows] = GuideRowCounts.normalize(s.guideRows)
+        p[Keys.twoLineProgramTitles] = s.twoLineProgramTitles
         p[Keys.showEpisodeNumbers] = s.showEpisodeNumbers
         p[Keys.guideSize] = s.guideSize
         p[Keys.epgOffset] = s.epgOffsetMinutes
@@ -1370,6 +1411,7 @@ class LiveTvPreferences @Inject internal constructor(
         p[Keys.showGroupCounts] = s.showGroupCounts
         p[Keys.groupIcons] = s.groupIcons
         p[Keys.openLiveTvTab] = s.openLiveTvTab
+        p[Keys.showDownloadButton] = s.showDownloadButton
         p[Keys.smallHeader] = s.smallHeader
         p[Keys.aspectMode] = s.aspectMode
         p[Keys.groupDuplicateChannels] = s.groupDuplicateChannels
@@ -1786,6 +1828,7 @@ class LiveTvPreferences @Inject internal constructor(
         store.edit { p ->
             val cur = p[Keys.lockedGroups] ?: emptySet()
             p[Keys.lockedGroups] = if (locked) cur + groupId else cur - groupId
+            if (locked) com.nuvio.tv.livetv.parental.ParentalControls.relock(groupId)
         }
     }
 
@@ -1807,12 +1850,58 @@ class LiveTvPreferences @Inject internal constructor(
         }
     }
 
-    /** Drops reminders for shows that started more than [graceMs] ago. */
-    suspend fun pruneReminders(now: Long, graceMs: Long = 30 * 60_000L) {
-        store.edit { p ->
-            val cur = decodeReminders(p[my(Keys.reminders)])
-            val kept = cur.filter { it.startMs + graceMs > now }
-            if (kept.size != cur.size) p[my(Keys.reminders)] = encodeReminders(kept)
+    // ---------- reminders of every profile (a show can start while any of them is in use) ----------
+
+    private val reminderOwner = Regex("^(?:reminders|sports_mine)_p(\\d+)$")
+
+    /** The profiles that may have reminders of their own, the active one included. */
+    private fun reminderProfiles(p: Preferences): Set<Int> =
+        setOf(1, currentProfile) + p.asMap().keys.mapNotNull { reminderOwner.matchEntire(it.name)?.groupValues?.get(1)?.toIntOrNull() }
+
+    suspend fun allReminders(): List<Reminder> {
+        val p = rawStore.data.first()
+        val groups = groupsOf(p)
+        return reminderProfiles(p).flatMap { decodeReminders(p[my(Keys.reminders, it, groups)]) }
+            .distinctBy { it.channelKey to it.startMs }.sortedBy { it.startMs }
+    }
+
+    private suspend fun editEveryProfilesReminders(keep: (Reminder) -> Boolean) {
+        rawStore.edit { p ->
+            val groups = groupsOf(p)
+            reminderProfiles(p).forEach { id ->
+                val key = my(Keys.reminders, id, groups)
+                val cur = decodeReminders(p[key])
+                val kept = cur.filter(keep)
+                if (kept.size != cur.size) p[key] = encodeReminders(kept)
+            }
+        }
+    }
+
+    /** A reminder that was shown is done, on every profile that had it. */
+    suspend fun removeReminderEverywhere(channelKey: String, startMs: Long) {
+        val base = ChannelPlacement.baseKeyOf(channelKey)
+        editEveryProfilesReminders { it.channelKey != base || it.startMs != startMs }
+    }
+
+    /** Drops reminders for shows that started more than [graceMs] ago, on every profile. */
+    suspend fun pruneEveryProfilesReminders(now: Long, graceMs: Long = 30 * 60_000L) =
+        editEveryProfilesReminders { it.startMs + graceMs > now }
+
+    private fun othersSportsKeys(p: Preferences): Set<Preferences.Key<String>> {
+        val groups = groupsOf(p)
+        return reminderProfiles(p).mapTo(LinkedHashSet()) { my(Keys.sportsMine, it, groups) } - my(Keys.sportsMine, currentProfile, groups)
+    }
+
+    /** The Sports follows (with their game reminders) of every profile but the active one. */
+    suspend fun othersSportsMine(): List<String> {
+        val p = rawStore.data.first()
+        return othersSportsKeys(p).mapNotNull { p[it] }
+    }
+
+    /** Changes the Sports follows of every profile but the active one; null leaves one as it is. */
+    suspend fun editOthersSportsMine(transform: (String) -> String?) {
+        rawStore.edit { p ->
+            othersSportsKeys(p).forEach { key -> p[key]?.let(transform)?.let { p[key] = it } }
         }
     }
 
@@ -1967,20 +2056,23 @@ class LiveTvPreferences @Inject internal constructor(
     }
 
     /**
-     * Takes out everything kept for channels and groups of playlists that no longer exist: hidden
+     * Takes out everything kept for channels and groups of the deleted playlists [deletedIds]: hidden
      * groups and channels, favorites, recents, custom groups' channels, channel copies and orders,
      * group order, reminders, renames and per-channel choices, for every profile. Deleting a
      * playlist used to leave all of it behind (hundreds of hidden groups still listed in
      * Settings, custom groups counting channels that were gone).
+     *
+     * Never "every playlist this device doesn't have": with playlists left out of sync, another
+     * device's favorites are for playlists only it has, and taking them out here wiped them there.
      *
      * Only what clearly belongs to a deleted playlist goes: channel keys start with the
      * playlist's id ("<id>|…") and its group ids with "<id>::" when there is more than one
      * playlist. Group names without a playlist id (a single playlist's) can't be told apart and
      * are left alone. Returns how many entries were taken out.
      */
-    suspend fun forgetDeletedPlaylists(existingIds: Set<String>): Int {
+    suspend fun forgetDeletedPlaylists(deletedIds: Set<String>): Int {
         var removed = 0
-        fun deadOwner(owner: String) = owner.isNotEmpty() && owner !in existingIds && PLAYLIST_ID.matches(owner)
+        fun deadOwner(owner: String) = owner in deletedIds
         fun deadChannel(key: String) = deadOwner(key.substringBefore('|', ""))
         fun deadGroup(id: String) = deadOwner(id.substringBefore("::", ""))
         fun <T> keep(list: List<T>, dead: (T) -> Boolean): List<T> = list.filterNot(dead).also { removed += list.size - it.size }
@@ -2281,14 +2373,14 @@ class LiveTvPreferences @Inject internal constructor(
     // ---------- Channels renamed in the playlist ----------
     // Everything kept per channel key, in every profile: favorites, recents, last channels,
     // hidden channels, groups you made, channel order and copies, reminders, and the per-channel
-    // renames, logos, numbers, guide choices, picture shapes, audio and quality.
+    // renames, logos, numbers, guide choices, picture shapes, audio, quality and captions.
 
     private val keyLists = setOf("favorites", "recent")
     private val keySingles = setOf("last_channel", "previous_channel")
     private val keyListMaps = setOf("channel_order", "channel_copies")
     private val keyMaps = setOf(
         "channel_names", "channel_logos", "channel_numbers", "epg_overrides",
-        "picture_shapes", "channel_audio", "channel_quality"
+        "picture_shapes", "channel_audio", "channel_quality", "channel_captions", "recent_groups"
     )
 
     suspend fun renamedChannelsChecked(): Boolean = deviceStore.data.first()[Keys.renamedChannelsChecked] == true
@@ -2463,8 +2555,13 @@ class LiveTvPreferences @Inject internal constructor(
         }
     }
 
-    /** [addToRecent] false: adult channels, which never go in Recently watched. */
-    suspend fun recordWatched(key: String, addToRecent: Boolean = true) {
+    /**
+     * [addToRecent] false: adult channels, which never go in Recently watched. [backupOf]: the
+     * channel this one is a backup of (it wouldn't play, or the copy was picked from Backups).
+     * The channel before stays the one watched before that, so Last Channel doesn't go back to
+     * the channel that was just left for its backup.
+     */
+    suspend fun recordWatched(key: String, addToRecent: Boolean = true, backupOf: String? = null) {
         // Last/previous/recent are kept on the original channel, whichever spot was watched.
         val base = ChannelPlacement.baseKeyOf(key)
         // A game must not replace the last/previous Live TV channel, even for auto-resume.
@@ -2472,7 +2569,8 @@ class LiveTvPreferences @Inject internal constructor(
         if (currentPlaylists().any { it.id == sourceId && it.sportsOnly }) return
         store.edit { p ->
             val last = p[my(Keys.lastChannel)]
-            if (last != null && last != base) p[my(Keys.previousChannel)] = last
+            val stoodInFor = backupOf?.let { ChannelPlacement.baseKeyOf(it) }
+            if (last != null && last != base && last != stoodInFor) p[my(Keys.previousChannel)] = last
             p[my(Keys.lastChannel)] = base
             if (addToRecent) {
                 val recent = decodeStringList(p[my(Keys.recent)]).filter { it != base }
@@ -2610,7 +2708,8 @@ class LiveTvPreferences @Inject internal constructor(
                 (it.profiled || profile == 1) &&
                     (if (backup) !it.ownerManaged && (it.owner != "live" || it.profiled) else it.canBridge) &&
                     (backup || rules.canSync(it, profile)) &&
-                    (backup || rules.isManaged(it, profile) || it.directBridge)
+                    (backup || rules.isManaged(it, profile) || it.directBridge) &&
+                    (backup || !rules.handledByNuvio(it, profile))
             }
             val values=sharingNative.read(profile,fields.filter { it.owner!="live" })+sharingRead(profile,fields.filter { it.owner=="live" })
             for(field in fields) {
@@ -2752,7 +2851,7 @@ class LiveTvPreferences @Inject internal constructor(
                 if (SyncParts.partOf(name) !in setOf(SyncPart.LOGINS, SyncPart.VPN)) current.put(name, data.get(name))
             }
         } else data
-        val changed = importFromSync(com.nuvio.tv.livetv.sync.projectXtreamBackupHosts(setup, currentPlaylists()))
+        val changed = importFromSync(setup)
         DeviceSettingsBackup.networkFolder(device)?.let { folder ->
             check(kotlinx.coroutines.withContext(Dispatchers.IO) { NetworkFolderStore.restoreFromBackup(context, folder) }) {
                 "Unable to restore the network folder"
@@ -2864,15 +2963,17 @@ class LiveTvPreferences @Inject internal constructor(
                             v = encodePlaylists(decodePlaylists(v).map { r ->
                                 localPlaylists[r.id]?.let { l ->
                                     if (l.url != r.url || l.xtreamServer != r.xtreamServer || l.xtreamUsername != r.xtreamUsername ||
-                                        l.xtreamPassword != r.xtreamPassword || l.xtreamBackupHosts != r.xtreamBackupHosts || l.sourceType != r.sourceType || l.stalkerConfig != r.stalkerConfig || l.userAgent != r.userAgent || l.streamFormat != r.streamFormat
+                                        l.xtreamPassword != r.xtreamPassword || l.sourceType != r.sourceType || l.stalkerConfig != r.stalkerConfig || l.userAgent != r.userAgent || l.streamFormat != r.streamFormat
                                     ) changed += r.id
-                                    val lineupUrl = r.lineupM3uUrl ?: l.lineupM3uUrl.takeIf {
-                                        l.isXtream && r.isXtream && l.xtreamServer == r.xtreamServer &&
-                                            l.xtreamUsername == r.xtreamUsername && l.xtreamPassword == r.xtreamPassword
-                                    }
+                                    val sameLogin = l.isXtream && r.isXtream && l.xtreamServer == r.xtreamServer &&
+                                        l.xtreamUsername == r.xtreamUsername && l.xtreamPassword == r.xtreamPassword
+                                    val lineupUrl = r.lineupM3uUrl ?: l.lineupM3uUrl.takeIf { sameLogin }
+                                    val backupHosts = r.xtreamBackupHosts ?: l.xtreamBackupHosts.takeIf { sameLogin }
+                                    if (l.xtreamBackupHosts.orEmpty() != backupHosts.orEmpty()) changed += r.id
                                     if (l.lineupM3uUrl != lineupUrl) changed += r.id
                                     r.copy(
                                         lineupM3uUrl = lineupUrl,
+                                        xtreamBackupHosts = backupHosts,
                                         lastUpdatedMs = l.lastUpdatedMs, lastError = l.lastError, channelCount = l.channelCount,
                                         serverTimezone = l.serverTimezone, catchupNoHlsSince = l.catchupNoHlsSince,
                                         dispatcharr = l.dispatcharr || r.dispatcharr,
@@ -2929,7 +3030,7 @@ class LiveTvPreferences @Inject internal constructor(
                     xtreamPassword = o.optString("xtreamPassword"),
                     xtreamBackupHosts = o.optJSONArray("xtreamBackupHosts")?.let { hosts ->
                         (0 until hosts.length()).map { hosts.optString(it) }
-                    }.orEmpty(),
+                    },
                     lastUpdatedMs = o.optLong("lastUpdatedMs"),
                     lastError = o.optString("lastError").ifBlank { null },
                     channelCount = o.optInt("channelCount"),
@@ -2977,7 +3078,7 @@ class LiveTvPreferences @Inject internal constructor(
                     .put("useEmbeddedEpg", s.useEmbeddedEpg)
                     .put("xtreamServer", s.xtreamServer).put("xtreamUsername", s.xtreamUsername)
                     .put("xtreamPassword", s.xtreamPassword)
-                    .apply { if (s.xtreamBackupHosts.isNotEmpty()) put("xtreamBackupHosts", org.json.JSONArray(s.xtreamBackupHosts)) }
+                    .apply { s.xtreamBackupHosts?.let { put("xtreamBackupHosts", org.json.JSONArray(it)) } }
                     .put("linkServer", s.linkServer).put("linkUsername", s.linkUsername)
                     .put("linkPassword", s.linkPassword).put("vodInPlaylist", s.vodInPlaylist).put("vodSwitchSet", s.vodSwitchSet)
                     .put("lastUpdatedMs", s.lastUpdatedMs).put("lastError", s.lastError ?: "")
@@ -3069,8 +3170,6 @@ class LiveTvPreferences @Inject internal constructor(
             "stop_when_tv_off", "tv_off_minutes"
         )
         private val PROFILE_SUFFIX = Regex("""_p\d+$""")
-        /** A playlist id (they are random UUIDs). */
-        private val PLAYLIST_ID = Regex("""[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}""")
         /** Also matches each profile's own copy ("recent_p2"). */
         val SYNC_EXCLUDED = object : AbstractSet<String>() {
             override val size get() = SYNC_EXCLUDED_BASE.size

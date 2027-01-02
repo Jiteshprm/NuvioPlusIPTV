@@ -45,8 +45,8 @@ internal class LenientHlsPlaylistParserFactory : HlsPlaylistParserFactory {
 
 /** The repairs themselves (plain text in, plain text out: no player parts, so they can be checked anywhere). */
 internal object HlsRepair {
-    /** Reject a mislabeled binary/live stream at its header, before reading a whole response. */
-    fun readPlaylist(input: InputStream): ByteArray? {
+    /** Reject a mislabeled binary/live stream at its header, before reading a whole response. [dash]: a DASH list (XML) will do too. */
+    fun readPlaylist(input: InputStream, dash: Boolean = false): ByteArray? {
         val out = java.io.ByteArrayOutputStream()
         fun next(): Int = input.read().also { if (it >= 0) out.write(it) }
         var b = next()
@@ -58,14 +58,15 @@ internal object HlsRepair {
             if (out.size() > 2048) return null
             b = next()
         }
-        if (b != '#'.code) return null
-        val tag = StringBuilder("#")
+        if (b != '#'.code && !(dash && b == '<'.code)) return null
+        val tag = StringBuilder().append(b.toChar())
         repeat(6) {
             val c = next()
             if (c < 0) return null
             tag.append(c.toChar())
         }
-        if (tag.toString() !in setOf("#EXTM3U", "#EXTINF", "#EXT-X-")) return null
+        if (tag.toString() !in setOf("#EXTM3U", "#EXTINF", "#EXT-X-") &&
+            !(dash && listOf("<?xml", "<MPD", "<!--").any { tag.startsWith(it) })) return null
         val buf = ByteArray(16 * 1024)
         while (out.size() <= MAX_BYTES) {
             val n = input.read(buf, 0, minOf(buf.size, MAX_BYTES + 1 - out.size()))

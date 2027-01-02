@@ -107,7 +107,10 @@ internal fun ProviderDetailDialog(
         value = runCatching { vodDownloads(context).canSave(item) }.getOrDefault(false)
     }
     val download = rememberPlaylistDownloadAction()
-    val info by produceState<VodInfo?>(initialValue = null, item.uid) { value = viewModel.info(item) }
+    // Asked and answered, so a provider that gave nothing doesn't read "Loading details…" for good.
+    var asked by remember(item.uid) { mutableStateOf(false) }
+    var attempt by remember(item.uid) { mutableStateOf(0) }
+    val info by produceState<VodInfo?>(initialValue = null, item.uid, attempt) { asked = false; value = viewModel.info(item); asked = true }
     val poster by produceState<String?>(initialValue = item.icon, item.uid) { viewModel.posterFor(item)?.let { value = it } }
     var season by remember { mutableStateOf<Int?>(null) }
     val first = remember { FocusRequester() }
@@ -138,7 +141,7 @@ internal fun ProviderDetailDialog(
                     DialogPill(removeLabel, selected = false, onClick = remove)
                 }
                 Spacer(Modifier.height(8.dp))
-                LiveText(info?.plot ?: if (info == null) stringResource(R.string.iptv_od_loading_details) else "", color = NuvioTheme.colors.TextSecondary, size = 13.sp, maxLines = 6)
+                LiveText(info?.plot ?: if (info == null && !asked) stringResource(R.string.iptv_od_loading_details) else "", color = NuvioTheme.colors.TextSecondary, size = 13.sp, maxLines = 6)
                 Spacer(Modifier.height(12.dp))
                 if (item.kind == VodKind.MOVIE) {
                     val versions by produceState<List<OnDemandRepository.Version>>(initialValue = emptyList(), item.uid) {
@@ -178,7 +181,7 @@ internal fun ProviderDetailDialog(
                         }
                         Spacer(Modifier.height(8.dp))
                         LazyColumn(modifier = Modifier.heightIn(max = 220.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            items(episodes.filter { it.season == current }, key = { it.id }) { ep ->
+                            items(episodes.filter { it.season == current }, key = { it.listKey }) { ep ->
                                 ProviderPlayRow(
                                     label = "${ep.episode}.  ${ep.title}",
                                     playModifier = if (ep == episodes.firstOrNull { it.season == current }) Modifier.focusRequester(first) else Modifier,
@@ -190,26 +193,32 @@ internal fun ProviderDetailDialog(
                                 }
                             }
                         }
-                    } else if (info != null) {
+                    } else if (info == null && (asked || attempt > 0)) {
+                        // The provider couldn't be asked, which isn't the same as having no episodes.
+                        LiveText(stringResource(if (asked) R.string.iptv_od_episodes_failed else R.string.iptv_od_loading_details), color = NuvioTheme.colors.TextSecondary, size = 13.sp)
+                        Spacer(Modifier.height(8.dp))
+                        DialogPill(stringResource(R.string.action_retry), selected = false, focusRequester = first, onClick = { if (asked) attempt++ })
+                    } else if (asked) {
                         LiveText(stringResource(R.string.iptv_od_no_episodes), color = NuvioTheme.colors.TextSecondary, size = 13.sp)
                     }
                 }
             }
         }
     }
-    LaunchedEffect(info) { delay(80); runCatching { first.requestFocus() } }
+    LaunchedEffect(info, asked) { delay(80); runCatching { first.requestFocus() } }
 }
 
 @Composable
 private fun ProviderPlayRow(label: String, playModifier: Modifier, download: (() -> Unit)?, play: () -> Unit) {
     val playFocus = remember { FocusRequester() }
     val downloadFocus = remember { FocusRequester() }
+    val showDownload = download != null && downloadButtonShown()
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         MenuItem(label, Modifier.weight(1f).then(playModifier).focusRequester(playFocus)
-            .focusProperties { if (download != null) right = downloadFocus }, onClick = play)
-        if (download != null) {
+            .focusProperties { if (showDownload) right = downloadFocus }, onClick = play)
+        if (showDownload) {
             DialogPill(stringResource(R.string.iptv_od_download), selected = false, focusRequester = downloadFocus,
-                modifier = Modifier.focusProperties { left = playFocus }, onClick = download)
+                modifier = Modifier.focusProperties { left = playFocus }, onClick = { download?.invoke() })
         }
     }
 }
