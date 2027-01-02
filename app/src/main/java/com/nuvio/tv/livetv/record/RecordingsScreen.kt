@@ -894,6 +894,8 @@ fun RecordingsScreen(
     // Watch on the Recording now strip (Up from the list lands there).
     // Watch on the strips shown (Settings > Live TV > Recordings > Active recordings shown): back from watching one lands on it.
     val nowShown = activeRecordingsShown(now, look.activeRecordingsShown)
+    val stripsNow by androidx.compose.runtime.rememberUpdatedState(nowShown)
+    val runningNow by androidx.compose.runtime.rememberUpdatedState(now)
     val nowReqs = remember { HashMap<String, FocusRequester>() }
     fun nowReq(rec: LiveTvRecording) = nowReqs.getOrPut(rec.id) { FocusRequester() }
     val returnReq = remember { FocusRequester() }
@@ -1118,7 +1120,7 @@ fun RecordingsScreen(
                             showsState = recordedList,
                             rowReqs = recordedRows,
                             // Not while a show's page is open on top: that one takes the highlight itself.
-                            returnToId = returnTo.takeIf { id -> openShowKey == null && nowShown.none { it.id == id } },
+                            returnToId = returnTo.takeIf { id -> openShowKey == null && now.none { it.id == id } },
                             returnToRow = returnToRow,
                             onReturned = { returnTo = null },
                             onHighlight = { id, episode -> RecordingsHighlight.recorded = RecordingsHighlight.Recorded(id, episode) },
@@ -1383,11 +1385,12 @@ fun RecordingsScreen(
         // Back from the player: to Watch on its strip while it still records, else to it in the
         // list (the Modern list does that itself). When it's gone, the top as usual.
         if (back != null) {
-            val strip = nowShown.indexOfFirst { it.id == back }
+            val strip = if (runningNow.any { it.id == back }) stripOf(back, androidx.compose.runtime.snapshotFlow { stripsNow }) else null
             val at = if (tab == TAB_RECORDED) entries.indexOfFirst { e -> e.recordings.any { it.id == back } } else -1
             when {
-                strip >= 0 -> {
-                    runCatching { nowReq(nowShown[strip]).requestFocus() }
+                strip != null -> {
+                    kotlinx.coroutines.delay(16)
+                    runCatching { nowReq(strip).requestFocus() }
                     returnTo = null
                     return@LaunchedEffect
                 }
@@ -2344,6 +2347,17 @@ private fun ScheduleRow(
 /** The recordings running now that are listed at the top: the first [count], or all of them for 0. */
 internal fun activeRecordingsShown(now: List<LiveTvRecording>, count: Int): List<LiveTvRecording> =
     if (count <= 0) now else now.take(count)
+
+/**
+ * The strip of recording [id], from the strips as they're [shown]; null when it has none. On a page just opened the
+ * picked number of strips is read a moment after the first ones show (two until then), so a further one is waited for.
+ */
+internal suspend fun stripOf(id: String, shown: kotlinx.coroutines.flow.Flow<List<LiveTvRecording>>): LiveTvRecording? =
+    kotlinx.coroutines.withTimeoutOrNull(STRIP_WAIT_MS) {
+        shown.map { strips -> strips.firstOrNull { it.id == id } }.first { it != null }
+    }
+
+private const val STRIP_WAIT_MS = 500L
 
 /** No taller than half of the space there is. */
 private fun Modifier.atMostHalfHeight(): Modifier = layout { measurable, constraints ->

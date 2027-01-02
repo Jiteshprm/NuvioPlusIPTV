@@ -9,6 +9,7 @@ uses the box instead and leaves this file alone.
 -->
 
 ## Live TV
+- With three or more shows recording and Active recordings shown on All, open Recordings and press Watch or Live on the third strip, then Back: the highlight is on that strip's Watch again. (It went to the first recording in the list below; only the first two strips got it back.)
 - Settings: the WebView page is under Live TV & extras › Internet & app, next to Connection.
 - WebView page: recordings of channels that are locked (Parental controls) aren't listed there either, until the PIN is entered on the TV.
 - WebView page, the guide on the right: the show that's on now has Record, which asks for a name and an end (the show's own to begin with). While it records there are Stop recording and Change recording stop time, there and under Recordings. A channel without a guide has Record beside its name.
